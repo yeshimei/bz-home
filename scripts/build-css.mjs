@@ -1,0 +1,33 @@
+// 样式聚合：core 基座 + 首页 + 宿主形态适配 → 根 styles.css（Obsidian 只加载这一个）
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "E:/Obsidian/bz/.obsidian/plugins/bz-home";
+
+const SOURCES = [
+  "src/styles.css",
+  "src/host.css",
+];
+
+const HEADER = [
+  "/* ============================================================",
+  " * bz home — 内容首页的独立宿主版",
+  " * 本文件是构建聚合产物，请勿手改：",
+  " *   基座 → src/core/*；内容 → src/home/styles.css；宿主形态 → src/host.css",
+  " * 重新生成：node scripts/build-css.mjs",
+  " * ============================================================ */",
+  "",
+].join("\n");
+
+const parts = [HEADER];
+for (const rel of SOURCES) {
+  const file = path.join(ROOT, rel);
+  if (!fs.existsSync(file)) continue;
+  parts.push(`\n/* ---------- ${rel} ---------- */\n`, fs.readFileSync(file, "utf8"));
+}
+fs.mkdirSync(OUT_DIR, { recursive: true });
+fs.writeFileSync(path.join(ROOT, "styles.css"), parts.join(""));
+fs.copyFileSync(path.join(ROOT, "styles.css"), path.join(OUT_DIR, "styles.css"));
+console.log(`[bz-home:css] styles.css -> ${OUT_DIR}`);
