@@ -1,14 +1,17 @@
 /**
  * 入口面板：Home 唯一的内容形态——一张「入口清单」。
  *
- * 浮窗按 bz 内容首页的版式复刻：同样的 880×680 面板、同样的周历头行、
- * 同样的三栏 grid（入口列 / 主区 / 提示卡）、同样的入口行与字号。
- * 差别只在内容：入口来自 EntryRegistry，不承载任何域的内容。
+ * 版式逐项对齐 bz 内容首页（880×680 纸面板 / 周历头行 / 232-1fr-224 三栏 /
+ * 入口行 12.5px + 11px 灰字 / 白卡空态 / 紫卡提示）。
+ * 差别只在内容：入口来自 EntryRegistry，中右两栏不承载任何域的数据。
+ *
+ * 类名统一用 bzhm- 前缀：bz 首页也用 .bz-home-* 一套，两个插件同时启用时同名会互相
+ * 覆盖（实测头行 padding、关闭钮、周历都被对方的样式表抢走），故这里刻意不复用它的类名。
  *
  * 结构：
- *   横杠（拖动换停靠形态）
- *   头行：本周周历 + 日期（与 bz 首页同款）
- *   三栏：左 = 入口行列表；中 = 白卡空态；右 = 紫卡（当前形态与换形态提示）
+ *   拖动横杠（hover 才现，不占布局）
+ *   头行：近 7 天周历（今天在最左）+ 日期
+ *   三栏：左 = 入口行；中 = 白卡空态；右 = 紫卡（当前形态 / 换形态）
  */
 import { setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
@@ -24,12 +27,12 @@ export interface PanelApi {
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
 export class Panel {
   root: HTMLElement | null = null;
   private api: PanelApi;
-  private query = '';
   private hostLabel = '浮窗';
-  private selectedDay = 0;
 
   constructor(api: PanelApi) {
     this.api = api;
@@ -43,7 +46,6 @@ export class Panel {
     root.innerHTML = this.frameHtml();
     this.root = root;
     this.bind(root);
-    this.paintWeek();
     this.installTilt(root);
     this.render();
     return root;
@@ -61,33 +63,32 @@ export class Panel {
 
   setHostLabel(label: string): void {
     this.hostLabel = label;
-    const el = this.root?.querySelector<HTMLElement>('.bz-home-now');
+    const el = this.root?.querySelector<HTMLElement>('.bzhm-now');
     if (el) el.textContent = `当前：${label}`;
   }
 
-  /** 重新渲染（注册表变化 / 搜索 / 显示时） */
+  /** 重新渲染（注册表变化 / 显示时） */
   render(): void {
     const root = this.root;
     if (!root) return;
-    const list = root.querySelector<HTMLElement>('.bz-home-entries');
+    const list = root.querySelector<HTMLElement>('.bzhm-entries');
+    const tiles = root.querySelector<HTMLElement>('.bzhm-tiles');
     if (!list) return;
     const all = this.api.entries();
-    const q = this.query.trim().toLowerCase();
-    const shown = q
-      ? all.filter((e) => e.name.toLowerCase().includes(q) || (e.desc || '').toLowerCase().includes(q))
-      : all;
-    const count = root.querySelector<HTMLElement>('.bz-home-n');
-    if (count) count.textContent = String(shown.length);
-    if (!shown.length) {      list.innerHTML = this.emptyHtml(q, all.length);
-      const empty = list.querySelector<HTMLElement>('.bz-home-empty');
-      if (empty) setIcon(empty.querySelector('.bz-home-empty-ic') as HTMLElement, q ? 'search-x' : 'inbox');
+    if (!all.length) {
+      list.innerHTML = this.emptyHtml();
+      if (tiles) tiles.innerHTML = '';
+      const ic = list.querySelector<HTMLElement>('.bzhm-empty-ic');
+      if (ic) setIcon(ic, 'inbox');
       return;
     }
-    list.innerHTML = shown.map((e) => this.entryHtml(e)).join('');
-    for (const btn of Array.from(list.querySelectorAll<HTMLElement>('.bz-home-erow'))) {
-      const id = btn.dataset.entryId || '';
+    list.innerHTML = all.map((e) => this.entryHtml(e, false)).join('');
+    if (tiles) tiles.innerHTML = all.map((e) => this.entryHtml(e, true)).join('');
+    for (const row of Array.from(root.querySelectorAll<HTMLElement>('[data-entry-id]'))) {
+      const id = row.dataset.entryId || '';
       const entry = all.find((e) => e.id === id);
-      if (entry) setIcon(btn.querySelector('.bz-home-eic') as HTMLElement, entry.icon || 'box');
+      const slot = row.querySelector<HTMLElement>('.bzhm-eic');
+      if (entry && slot) setIcon(slot, entry.icon || 'box');
     }
   }
 
@@ -95,67 +96,72 @@ export class Panel {
 
   private frameHtml(): string {
     return `
-      <div class="bz-home-panel">
-        <div class="bz-home-grip" role="button" aria-label="拖动切换停靠形态" title="拖动：浮窗 / 左栏页 / 右栏页 / 标签页 / 底栏 / 灵动岛">
-          <span class="bz-home-grip-bar"></span>
+      <div class="bzhm-panel">
+        <div class="bzhm-grip" role="button" aria-label="拖动切换停靠形态" title="拖动：浮窗 / 左栏页 / 右栏页 / 标签页 / 底栏 / 灵动岛">
+          <span class="bzhm-grip-bar"></span>
         </div>
-        <header class="bz-home-head">
-          <div class="bz-home-week" role="group" aria-label="本周">${this.weekHtml()}</div>
-          <div class="bz-home-date">${this.dateText()}</div>
-          <button type="button" class="bz-home-close" data-home-close aria-label="关闭" title="关闭"></button>
-        </header>
-        <div class="bz-home-body">
-          <div class="bz-home-grid">
-            <section class="bz-home-entries" role="list" aria-label="入口"></section>
-            <section class="bz-home-flow bz-home-main">
-              <div class="bz-home-flow-empty">
-                <b>入口都在左边。</b><br />
-                点一行打开对应功能；没装好的行会灰掉，点一下就能装。
+        <div class="bzhm-head">
+          <div class="bzhm-week" role="group" aria-label="近七天">${this.weekHtml()}</div>
+          <span class="bzhm-date">${this.dateText()}</span>
+          <button type="button" class="bzhm-close" data-home-close aria-label="关闭" title="关闭"></button>
+        </div>
+        <div class="bzhm-body">
+          <div class="bzhm-grid">
+            <div class="bzhm-entries" aria-label="入口"></div>
+            <div class="bzhm-tiles"></div>
+            <div class="bzhm-flow">
+              <div class="bzhm-timeline">
+                <div class="bzhm-flow-empty">
+                  这里只放入口，不放内容。<br />
+                  点左边任意一行——<b>读书</b>、复习、记账本，<br />
+                  都在各自的窗里打开。
+                </div>
               </div>
-            </section>
-            <aside class="bz-home-next">
-              <div class="bz-home-pr">
-                <div class="bz-home-pr-h">换形态</div>
-                <div class="bz-home-pr-body">拖住顶部横杠，松手落在侧栏、标签页、底栏或灵动岛。</div>
-                <div class="bz-home-pr-go bz-home-now">当前：浮窗</div>
+            </div>
+            <div class="bzhm-next">
+              <div class="bzhm-sec-t bzhm-sec-t--ai">换 个 形 态</div>
+              <div class="bzhm-pr" role="button" tabindex="0" title="拖动顶部横杠换形态">
+                <div class="bzhm-pr-h">拖住顶部横杠</div>
+                <div>松手落在侧栏、标签页、底栏或者灵动岛。</div>
+                <span class="bzhm-pr-go bzhm-now">当前：${this.hostLabel}</span>
               </div>
-            </aside>
+            </div>
           </div>
         </div>
       </div>`;
   }
 
+  /** 近 7 天倒排：今天在最左，往右越早（bz 首页同款；今天用墨块标记） */
   private weekHtml(): string {
-    return WEEKDAYS.map((name, i) => `
-      <button type="button" class="bz-home-wk" data-day="${i}" aria-label="周${name}">
-        <span class="bz-home-wk-n">${name}</span><i></i>
-      </button>`).join('');
+    const now = new Date();
+    const out: string[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const wd = WEEKDAYS[(d.getDay() + 6) % 7];
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const today = i === 0;
+      out.push(
+        `<div role="button" tabindex="0" class="bzhm-wk${today ? ' bzhm-wk--sel' : ''}"`
+        + ` data-day="${key}" aria-pressed="${today}" aria-label="${today ? '今天' : `周${wd}`}">`
+        + `<i></i><span class="bzhm-wk-n">${wd}</span></div>`,
+      );
+    }
+    return out.join('');
   }
 
   private dateText(): string {
     const now = new Date();
-    const label = `周${WEEKDAYS[(now.getDay() + 6) % 7]}`;
-    const pad = (n: number): string => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${label} · ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} `
+      + `周${WEEKDAYS[(now.getDay() + 6) % 7]} · ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
   }
 
-  /** 今天高亮（与 bz 首页同一套类名：--hit 有动静 / --sel 选中） */
-  private paintWeek(): void {
-    const today = (new Date().getDay() + 6) % 7;
-    this.selectedDay = today;
-    this.root?.querySelectorAll<HTMLElement>('.bz-home-wk').forEach((el) => {
-      const day = Number(el.dataset.day || 0);
-      el.classList.toggle('bz-home-wk--sel', day === today);
-    });
-  }
-
-  /** 右栏提示卡：3D 倾斜 + 跟手光斑（bz 首页明天预告卡同款动效） */
+  /** 右栏提示卡：3D 倾斜 + 跟手光斑（bz 首页预告卡同款动效） */
   private installTilt(root: HTMLElement): void {
-    const card = root.querySelector<HTMLElement>('.bz-home-pr');
+    const card = root.querySelector<HTMLElement>('.bzhm-pr');
     if (!card) return;
-    card.classList.add('bz-hm-tilt');
+    card.classList.add('bzhm-tilt');
     const glare = document.createElement('div');
-    glare.className = 'bz-hm-glare';
+    glare.className = 'bzhm-glare';
     card.appendChild(glare);
     if (!(window.matchMedia?.('(hover: hover)').matches ?? false)) return;
     card.addEventListener('pointermove', (e) => {
@@ -171,44 +177,45 @@ export class Panel {
     });
   }
 
-  private entryHtml(e: BzHomeEntry): string {
+  private entryHtml(e: BzHomeEntry, tile: boolean): string {
     const dim = this.api.dim?.(e) === true;
-    const badge = this.api.badge?.(e) || e.desc || '';
+    const badge = this.api.badge?.(e) || '';
+    const cls = tile ? 'bzhm-m-tile' : 'bzhm-erow';
+    // 彩点只在「今天有动静」时落色；通用入口拿不到这个口径，统一给未着色的空圈
+    // （bz 首页数据到位但当天没动静时就是这个观感）
     return `
-      <button type="button" class="bz-home-erow${dim ? ' bz-home-erow--dim' : ''}" role="listitem" data-entry-id="${escapeAttr(e.id)}" title="${escapeAttr(e.desc || e.name)}">
-        <span class="bz-home-dot${dim ? ' bz-home-dot--off' : ''}" aria-hidden="true"></span>
-        <span class="bz-home-eic"${e.color ? ` style="color:${escapeAttr(e.color)}"` : ''} aria-hidden="true"></span>
-        <span class="bz-home-enm">${escapeHtml(e.name)}</span>
-        <span class="bz-home-ect">${escapeHtml(badge)}</span>
-      </button>`;
+      <div role="button" tabindex="0" class="${cls}${dim ? ` ${cls}--dim` : ''}" data-entry-id="${escapeAttr(e.id)}" title="${escapeAttr(e.desc || e.name)}">
+        <span class="bzhm-dot bzhm-dot--off" aria-hidden="true"></span>
+        <span class="bzhm-eic"${e.color ? ` style="color:${escapeAttr(e.color)}"` : ''} aria-hidden="true"></span>
+        <span class="bzhm-enm">${escapeHtml(e.name)}</span>
+        ${badge ? `<span class="bzhm-ect">${escapeHtml(badge)}</span>` : ''}
+      </div>`;
   }
 
-  private emptyHtml(q: string, total: number): string {
-    if (total > 0 && q) {
-      return `<div class="bz-home-empty"><span class="bz-home-empty-ic"></span><span class="bz-home-empty-t">没有匹配「${escapeHtml(q)}」的入口</span></div>`;
-    }
-    return `<div class="bz-home-empty">
-      <span class="bz-home-empty-ic"></span>
-      <span class="bz-home-empty-t">还没有入口</span>
-      <span class="bz-home-empty-d">其他插件可用 <code>window.bzHome.register({ id, name, icon, command })</code> 注册；装了 bz 会自动收它的域入口。</span>
+  private emptyHtml(): string {
+    return `<div class="bzhm-empty">
+      <span class="bzhm-empty-ic"></span>
+      <span class="bzhm-empty-t">还没有入口</span>
+      <span class="bzhm-empty-d">其他插件可用 <code>window.bzHome.register({ id, name, icon, command })</code> 注册；装了 bz 会自动收它的域入口。</span>
     </div>`;
   }
 
   private bind(root: HTMLElement): void {
-    const closeBtn = root.querySelector<HTMLElement>('.bz-home-close');
+    const closeBtn = root.querySelector<HTMLElement>('.bzhm-close');
     if (closeBtn) setIcon(closeBtn, 'x');
-    root.querySelectorAll<HTMLElement>('.bz-home-wk').forEach((el) => {
+    root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((el) => {
       el.addEventListener('click', () => {
-        this.selectedDay = Number(el.dataset.day || 0);
-        root.querySelectorAll<HTMLElement>('.bz-home-wk').forEach((x) => {
-          x.classList.toggle('bz-home-wk--sel', x === el);
+        root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((x) => {
+          const on = x === el;
+          x.classList.toggle('bzhm-wk--sel', on);
+          x.setAttribute('aria-pressed', String(on));
         });
       });
     });
     root.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('.bz-home-erow') as HTMLElement | null;
-      if (!btn) return;
-      const id = btn.dataset.entryId || '';
+      const row = (e.target as HTMLElement).closest('.bzhm-erow, .bzhm-m-tile') as HTMLElement | null;
+      if (!row) return;
+      const id = row.dataset.entryId || '';
       const entry = this.api.entries().find((x) => x.id === id);
       if (entry) this.api.run(entry);
     });

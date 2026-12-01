@@ -3,12 +3,14 @@
  *
  * 两个来源：
  *  1. 自动发现——启动时扫一遍 Obsidian 命令表，把各插件注册的 `*-open` 类命令
- *     （bz 的 21 个域入口就是这样来的）收成入口；
+ *     （bz 的域入口就是这样来的，`bz-diary-open` 这种扁平写法也认）收成入口；
  *  2. 主动注册——其他插件通过全局桥 `window.bzHome.register(...)` 把自己的入口
  *     （图标 / 名称 / 命令或回调）交给 Home。
  *
  * 注册表只管「收」，不碰 DOM；记不住「用户隐藏了哪些」由插件数据层负责。
  */
+
+import { FALLBACK_ORDER, SKIP_COMMANDS, knownOf } from './known';
 
 export interface BzHomeEntry {
   /** 唯一 id（自动发现用命令 id；外部注册用对方给的 id） */
@@ -33,8 +35,18 @@ export interface BzHomeEntry {
 /** 自动发现时的命令判定：插件注册的「打开」类命令（核心命令不收） */
 function looksLikeEntryCommand(bare: string): boolean {
   if (!(bare === 'open' || /-open$/.test(bare) || /^open-/.test(bare))) return false;
-  if (/settings|setup|guide|changelog|help|vault|sandbox|another/i.test(bare)) return false;
+  // 报告 / 分析 / 统计 / 练习 这类是某个域的子入口，不是首页上的一行
+  if (/(^|-)(quiz|report|analysis|stats|checkup|guide|changelog|help|sandbox|another)(-|$)/i.test(bare)) return false;
+  // 设置面板是 bz 首页的一行，其余「设置」类命令仍是子入口
+  if (/settings|setup/i.test(bare) && bare !== 'settings-panel-open') return false;
   return true;
+}
+
+/** 剥掉命令名里的插件前缀：`bz · 日记本` → `日记本`，`Foo: 打开…` → `打开…` */
+function stripPrefix(name: string, prefix: string): string {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const out = name.replace(new RegExp(`^\\s*${escaped}\\s*[·:：\\-]\\s*`, 'i'), '').trim();
+  return out || name;
 }
 
 export class EntryRegistry {
@@ -65,15 +77,11 @@ export class EntryRegistry {
     return this.entries.has(id);
   }
 
-  /** 全部入口（按 order / 名称排序，隐藏项不出现） */
+  /** 全部入口（按 order 排；同 order 保持注册顺序，不再按名字重排） */
   list(): BzHomeEntry[] {
     const all = [...this.entries.values()].filter((e) => !this.hidden.has(e.id));
-    all.sort((a, b) => {
-      const oa = a.order ?? 999;
-      const ob = b.order ?? 999;
-      if (oa !== ob) return oa - ob;
-      return a.name.localeCompare(b.name, 'zh-Hans-CN');
-    });
+    // Array.prototype.sort 是稳定排序：order 相同即保持 Map 的插入序（= bz 命令表的注册序）
+    all.sort((a, b) => (a.order ?? FALLBACK_ORDER) - (b.order ?? FALLBACK_ORDER));
     return all;
   }
 
@@ -103,6 +111,11 @@ export class EntryRegistry {
    * 从 Obsidian 命令表自动收入口。
    * 只收「已装插件」注册的「打开」类命令（核心命令的前缀不在插件清单里，天然排除），
    * 已注册的同 id 不覆盖（外部注册优先）；`exclude` 里的命令（内置配套插件）不重复收。
+   *
+   * 命令 id 有两种写法，都要认：
+   *   - `插件id:命令id`（Obsidian 标准）；
+   *   - `插件id-命令id`（bz 系的扁平写法，如 `bz-diary-open`）。
+   * 扁平写法没有冒号，但第一段仍是插件 id，故按第一段去插件清单里核。
    */
   discover(app: unknown, exclude?: ReadonlySet<string>): number {
     const a = app as {
@@ -114,26 +127,40 @@ export class EntryRegistry {
     const pluginIds = new Set(Object.keys(manifests));
     if (!commands || typeof commands !== 'object') return 0;
     let added = 0;
+    let fallback = 0;
     for (const [id, raw] of Object.entries(commands)) {
       if (exclude?.has(id)) continue;
+      if (SKIP_COMMANDS.has(id)) continue;
       const cmd = raw as { name?: string; icon?: string } | null;
       if (!cmd || typeof cmd.name !== 'string') continue;
       const sep = id.indexOf(':');
-      if (sep <= 0) continue; // 没有插件前缀 = 核心命令
-      const prefix = id.slice(0, sep);
+      let prefix: string;
+      let bare: string;
+      if (sep > 0) {
+        prefix = id.slice(0, sep);
+        bare = id.slice(sep + 1);
+      } else {
+        const flat = /^([a-z0-9]+)-(.+)$/.exec(id);
+        if (!flat) continue;
+        prefix = flat[1];
+        bare = flat[2];
+      }
       if (!pluginIds.has(prefix)) continue;
       if (prefix === 'bz-home') continue; // 不收自己
-      const bare = id.slice(sep + 1);
+      if (prefix === 'bz' && bare === 'home-open') continue; // bz 的内容首页与 Home 同义，别收成入口
       if (!looksLikeEntryCommand(bare)) continue;
       if (this.entries.has(id)) continue;
+      const known = knownOf(id);
       this.register({
         id,
-        name: cmd.name,
+        name: known?.name ?? stripPrefix(cmd.name, prefix),
         icon: cmd.icon || 'box',
-        desc: `来自 ${prefix}`,
+        color: known?.color,
+        // 表外入口没有可信的副题（命令名已经说了是干什么的），留空比「来自 bz」干净
+        desc: '',
         command: id,
         owner: prefix,
-        order: 100,
+        order: known?.order ?? FALLBACK_ORDER + fallback++,
       });
       added++;
     }

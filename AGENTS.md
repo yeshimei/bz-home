@@ -49,10 +49,12 @@ Obsidian 插件：一个可停靠的「入口面板」。本身不渲染任何�
 1. **不渲染域内容**：首页只列入口，不嵌入 bz / reader / review / bill 的任何界面或数据。
 2. 视觉与 bz 内容首页同源：纸感 `--h-*` 令牌、入口行（彩点 + 域色图标 + 名称 + 行尾灰字）、
    圆点弹跳与 hover 暖色。改样式先对照 `D:\Obsidian\bz\src\home\styles.css`。
+   **面板类名一律 `bzhm-` 前缀**：bz 首页也有一整套 `.bz-home-*` 同名类，两个插件同时启用时
+   同名规则会互相覆盖（实测头行 padding、关闭钮、周历格都被对方抢走过），所以只对齐数值、不共用类名。
 3. 内置入口只有三个：读书（bz-reader）、复习（bz-review）、记账本（bz-bill）。
    安装链路与 bz 的 `core/reader-install` 同构：GitHub 主通道 → 码云备用，
    写 `main.js / styles.css / manifest.json`，manifest 最后写，再软加载启用。
-4. 同一个面板 DOM 只搬不重建；切换形态不丢搜索词与滚动位置。
+4. 同一个面板 DOM 只搬不重建；切换形态不丢滚动位置。
 5. 生成物不手改：根 `main.js` / `styles.css` 由 esbuild 与 `scripts/build-css.mjs` 产出。
 6. 中文输出；改完先跑 `tsc --noEmit`，再构建，再按 skill `obsidian-visual-test` 真机截图。
 

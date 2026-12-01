@@ -24,6 +24,7 @@ import {
   type CompanionSpec,
 } from './companions';
 import { CompanionInstallModal } from './install-modal';
+import { COMPANION_ORDER } from './known';
 
 interface PluginData {
   kind?: string;
@@ -54,6 +55,12 @@ export default class BzHomePlugin extends Plugin {
       run: (entry) => this.host.runEntry(entry),
       badge: (entry) => this.badgeOf(entry),
       dim: (entry) => this.isDim(entry),
+    });
+    // 布局就绪后再扫一次：别的插件可能比本插件晚 onload，那时命令表还没铺满。
+    // 注册必须放在面板建好之后——布局已就绪时这个回调会同步执行。
+    this.app.workspace.onLayoutReady(() => {
+      this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
+      this.panel.render();
     });
     this.host = new HostManager(this, this.panel);
 
@@ -101,7 +108,7 @@ export default class BzHomePlugin extends Plugin {
 
   /** 三条内置入口：名字 / 图标 / 命令固定，状态异步补上（先渲染，读完再灰） */
   private registerCompanions(): void {
-    COMPANIONS.forEach((spec, index) => {
+    COMPANIONS.forEach((spec) => {
       this.registry.register({
         id: spec.id,
         name: spec.entryName,
@@ -109,16 +116,16 @@ export default class BzHomePlugin extends Plugin {
         color: COMPANION_COLOR[spec.id],
         desc: spec.desc,
         owner: 'companion',
-        order: index,
+        order: COMPANION_ORDER[spec.id] ?? 900,
         run: () => void this.openCompanion(spec),
       });
     });
   }
 
-  /** 行尾灰字：内置插件看安装状态，其余用副题 */
+  /** 行尾灰字：内置插件看安装状态；其余入口不给灰字（没有可信口径就不编） */
   private badgeOf(entry: BzHomeEntry): string {
     const spec = companionOf(entry.id);
-    if (!spec) return entry.desc || '';
+    if (!spec) return '';
     return companionBadge(this.companionStates.get(entry.id), spec);
   }
 
@@ -146,6 +153,9 @@ export default class BzHomePlugin extends Plugin {
     const now = Date.now();
     if (now - this.companionRefreshAt < 4000) return;
     this.companionRefreshAt = now;
+    // 顺带补扫入口：用户可能在面板关着的时候启用了别的插件
+    const added = this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
+    if (added > 0) this.panel.render();
     void this.refreshCompanions();
   }
 

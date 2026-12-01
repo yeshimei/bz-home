@@ -2,3 +2,6 @@ node_modules/
 *.tsbuildinfo
 tsconfig.tsbuildinfo
 debug.log
+
+# 未定稿探索稿（对照截图、临时脚本）
+.scratch/

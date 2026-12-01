@@ -20,7 +20,7 @@
 }
 
 /* 浮窗可自由拉伸（拖右下角；尺寸由浏览器内联到面板上） */
-.bz-home-host--float .bz-home-panel {
+.bz-home-host--float .bzhm-panel {
   resize: both;
   min-width: 300px;
   min-height: 260px;
@@ -45,27 +45,7 @@
 }
 .bz-home-float-layer > * { pointer-events: auto; }
 
-/* ---------- 拖动横杠 ---------- */
-
-.bz-home-grip {
-  flex: none;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-  touch-action: none;
-  border-bottom: 1px solid transparent;
-}
-.bz-home-grip:active { cursor: grabbing; }
-.bz-home-grip-bar {
-  width: 46px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--h-line, #e5e2d6);
-  transition: background .15s ease, width .15s ease;
-}
-.bz-home-grip:hover .bz-home-grip-bar { width: 60px; background: var(--h-dim, #8b8778); }
+/* ---------- 拖动横杠：形状与显隐见 src/styles.css（绝对定位、默认透明） ---------- */
 
 /* ---------- 原生宿主：侧栏页 / 标签页 ---------- */
 
@@ -81,7 +61,7 @@
   flex-direction: column;
   min-height: 0;
 }
-.bz-home-host--embedded .bz-home-panel {
+.bz-home-host--embedded .bzhm-panel {
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -95,12 +75,11 @@
 }
 
 /* 嵌入容器不需要窗口投影 */
-.bz-home-host--embedded .bz-home-panel,
-.bz-home-host--edge .bz-home-panel { box-shadow: none; }
+.bz-home-host--embedded .bzhm-panel,
+.bz-home-host--edge .bzhm-panel { box-shadow: none; }
 
 /* 嵌入态：视图头已由标签条显示名字，内容区不再重复标题；横杠收窄不抢视线 */
 .workspace-leaf-content[data-type="bz-home-view"] .view-header-title { display: none; }
-.bz-home-host--embedded .bz-home-grip { height: 12px; }
 
 /* ---------- 贴边自动显隐 ---------- */
 
@@ -147,7 +126,7 @@
   display: flex;
   flex-direction: column;
 }
-.bz-home-host--edge .bz-home-panel {
+.bz-home-host--edge .bzhm-panel {
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -302,13 +281,16 @@
     left: 0;
     top: 0;
   }
-  .bz-home-host--float .bz-home-panel {
+  .bz-home-host--float .bzhm-panel {
     width: 100vw;
     height: var(--bz-vvh, 100vh);
     max-height: var(--bz-vvh, 100vh);
     border-radius: 0;
+    /* 避让 Obsidian 移动端头部（bz 全站 .bz-panel-mtop 同口径） */
+    padding-top: max(44px, env(safe-area-inset-top, 0px));
+    box-sizing: border-box;
   }
-  .bz-home-grip { display: none; }
+  .bzhm-grip { display: none; }
   .bz-home-bottom,
   .bz-home-island,
   .bz-home-edge { display: none; }
