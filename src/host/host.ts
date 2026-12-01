@@ -24,21 +24,27 @@ import { HOME_VIEW_TYPE, HomeView } from './view';
 
 export type HostKind =
   | 'float' | 'left' | 'right' | 'tab'
-  | 'dock' | 'island' | 'edge-left' | 'edge-right'
-  | 'ribbon' | 'status' | 'header';
+  | 'bottom' | 'island' | 'edge-left' | 'edge-right'
+  | 'ribbon' | 'statusbar' | 'header';
 
 const KIND_NAME: Record<HostKind, string> = {
-  float: '自由浮窗',
-  left: '左侧边栏',
-  right: '右侧边栏',
+  float: '浮窗',
+  left: '左栏页',
+  right: '右栏页',
   tab: '标签页',
-  dock: '底部工具条',
-  island: '顶部灵动岛',
-  'edge-left': '左侧贴边',
-  'edge-right': '右侧贴边',
-  ribbon: '左侧图标区',
-  status: '状态栏',
-  header: '右上角图标区',
+  bottom: '底栏',
+  island: '灵动岛',
+  'edge-left': '左贴边',
+  'edge-right': '右贴边',
+  ribbon: '图标区',
+  statusbar: '状态栏',
+  header: '页眉图标',
+};
+
+/** 旧版 data.json 里的形态 id（dock / status）→ 现行 id，读到时静默迁移 */
+const LEGACY_KIND: Record<string, HostKind> = {
+  dock: 'bottom',
+  status: 'statusbar',
 };
 
 interface HostData {
@@ -69,12 +75,12 @@ export class HostManager {
     root: HTMLElement;
   } | null = null;
   private zone: DropZone | null = null;
-  private dockEl: HTMLElement | null = null;
+  private bottomEl: HTMLElement | null = null;
   private islandEl: HTMLElement | null = null;
   private edgeEl: HTMLElement | null = null;
   private edgeCloseTimer = 0;
   private ribbonEl: HTMLElement | null = null;
-  private statusEl: HTMLElement | null = null;
+  private statusbarEl: HTMLElement | null = null;
   private headerViews = new Set<unknown>();
   private headerActions: HTMLElement[] = [];
   private saveTimer: number | null = null;
@@ -91,21 +97,22 @@ export class HostManager {
 
   /* ==================== 生命周期 ==================== */
 
-  /** 启动恢复：只挂常驻形态（dock / island / edge / 图标入口），内容不自动打开 */
+  /** 启动恢复：只挂常驻形态（底栏 / 灵动岛 / 贴边 / 图标入口），内容不自动打开 */
   async restore(): Promise<void> {
     const data = this.plugin.getData() as HostData;
     if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
       this.floatPos = { x: data.float.x, y: data.float.y };
     }
-    const kind = data?.kind as HostKind | undefined;
+    const raw = String(data?.kind || '');
+    const kind = (LEGACY_KIND[raw] ?? raw) as HostKind | '';
     if (!kind) return;
-    this.kind = kind;
-    if (kind === 'dock') this.mountDock();
+    this.kind = kind as HostKind;
+    if (kind === 'bottom') this.mountBottom();
     else if (kind === 'island') this.mountIsland();
     else if (kind === 'edge-left') this.mountEdge('left');
     else if (kind === 'edge-right') this.mountEdge('right');
     else if (kind === 'ribbon') this.mountRibbonEntry();
-    else if (kind === 'status') this.mountStatusEntry();
+    else if (kind === 'statusbar') this.mountStatusbarEntry();
     else if (kind === 'header') this.mountHeaderEntry();
   }
 
@@ -128,10 +135,10 @@ export class HostManager {
       case 'edge-right':
         this.openEdge();
         return;
-      case 'dock':
+      case 'bottom':
       case 'island':
       case 'ribbon':
-      case 'status':
+      case 'statusbar':
       case 'header':
       case 'float':
       default:
@@ -174,7 +181,7 @@ export class HostManager {
   /* ==================== 浮窗 ==================== */
 
   showFloat(): void {
-    this.clearPeripheral('dock', 'island', 'edge');
+    this.clearPeripheral('bottom', 'island', 'edge');
     this.detachAllLeaves();
     const root = this.panel.ensure();
     const layer = this.ensureFloatLayer();
@@ -193,6 +200,7 @@ export class HostManager {
     this.persist();
     this.installGrip(root);
     this.installEsc();
+    this.plugin.refreshCompanionStates();
     this.panel.render();
   }
 
@@ -219,7 +227,7 @@ export class HostManager {
   /* ==================== 原生侧栏 / 标签页 ==================== */
 
   async openSide(side: 'left' | 'right'): Promise<void> {
-    this.clearPeripheral('dock', 'island', 'edge');
+    this.clearPeripheral('bottom', 'island', 'edge');
     this.detachAllLeaves();
     const leaf = await this.app.workspace.ensureSideLeaf(HOME_VIEW_TYPE, side, {
       active: true,
@@ -228,11 +236,12 @@ export class HostManager {
     await this.ensureView(leaf);
     if (leaf.view instanceof HomeView) this.attachToView(leaf.view);
     this.kind = side;
+    this.plugin.refreshCompanionStates();
     this.persist();
   }
 
   async openTab(): Promise<void> {
-    this.clearPeripheral('dock', 'island', 'edge');
+    this.clearPeripheral('bottom', 'island', 'edge');
     // 只复用主区域的首页标签；侧栏里那份不算（否则「拖到标签栏」会把面板留在侧栏）
     const existing = (this.app.workspace.getLeavesOfType(HOME_VIEW_TYPE) as WorkspaceLeaf[])
       .find((l) => this.sideOf(l) === null);
@@ -244,6 +253,7 @@ export class HostManager {
     this.detachAllLeaves(leaf);
     this.kind = 'tab';
     this.panel.setHostLabel(KIND_NAME.tab);
+    this.plugin.refreshCompanionStates();
     this.persist();
   }
 
@@ -266,6 +276,7 @@ export class HostManager {
     const leaf = (view as unknown as { leaf?: WorkspaceLeaf }).leaf;
     this.kind = leaf ? (this.sideOf(leaf) ?? 'tab') : 'tab';
     this.panel.setHostLabel(KIND_NAME[this.kind]);
+    this.plugin.refreshCompanionStates();
     this.panel.render();
     this.persist();
   }
@@ -285,24 +296,25 @@ export class HostManager {
 
   /* ==================== 底部 Dock ==================== */
 
-  mountDock(): void {
+  mountBottom(): void {
     this.detachAllLeaves();
-    this.clearPeripheral('island', 'edge', 'ribbon', 'status', 'header');
+    this.clearPeripheral('island', 'edge', 'ribbon', 'statusbar', 'header');
     this.hideFloat();
     this.hidePanel();
-    if (this.dockEl?.isConnected) return;
+    if (this.bottomEl?.isConnected) return;
     const dock = document.createElement('div');
-    dock.className = 'bz-home-dock';
+    dock.className = 'bz-home-bottom';
     const items = document.createElement('div');
-    items.className = 'bz-home-dock-items';
+    items.className = 'bz-home-bottom-items';
     for (const e of this.plugin.registry.list().slice(0, 12)) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'bz-home-dock-item';
+      btn.className = 'bz-home-bottom-item';
       btn.title = e.name;
       btn.setAttribute('aria-label', e.name);
       const ic = document.createElement('span');
-      ic.className = 'bz-home-dock-ic';
+      ic.className = 'bz-home-bottom-ic';
+      if (e.color) ic.style.color = e.color;
       setIcon(ic, e.icon || 'box');
       btn.appendChild(ic);
       btn.addEventListener('click', (ev) => {
@@ -313,11 +325,11 @@ export class HostManager {
     }
     const home = document.createElement('button');
     home.type = 'button';
-    home.className = 'bz-home-dock-item bz-home-dock-item--home';
+    home.className = 'bz-home-bottom-item bz-home-bottom-item--home';
     home.title = '入口';
     home.setAttribute('aria-label', '入口');
     const hic = document.createElement('span');
-    hic.className = 'bz-home-dock-ic';
+    hic.className = 'bz-home-bottom-ic';
     setIcon(hic, 'layout-grid');
     home.appendChild(hic);
     home.addEventListener('click', (ev) => {
@@ -326,8 +338,8 @@ export class HostManager {
     });
     dock.append(items, home);
     document.body.appendChild(dock);
-    this.dockEl = dock;
-    this.kind = 'dock';
+    this.bottomEl = dock;
+    this.kind = 'bottom';
     this.persist();
   }
 
@@ -335,7 +347,7 @@ export class HostManager {
 
   mountIsland(): void {
     this.detachAllLeaves();
-    this.clearPeripheral('dock', 'edge', 'ribbon', 'status', 'header');
+    this.clearPeripheral('bottom', 'edge', 'ribbon', 'statusbar', 'header');
     this.hideFloat();
     this.hidePanel();
     if (this.islandEl?.isConnected) return;
@@ -365,7 +377,7 @@ export class HostManager {
 
   mountEdge(side: 'left' | 'right'): void {
     this.detachAllLeaves();
-    this.clearPeripheral('dock', 'island', 'ribbon', 'status', 'header');
+    this.clearPeripheral('bottom', 'island', 'ribbon', 'statusbar', 'header');
     this.hideFloat();
     if (this.edgeEl?.isConnected) {
       if (this.kind === `edge-${side}`) return;
@@ -398,6 +410,7 @@ export class HostManager {
       this.installGrip(root);
       this.installEsc();
       this.panel.setHostLabel(side === 'left' ? KIND_NAME['edge-left'] : KIND_NAME['edge-right']);
+      this.plugin.refreshCompanionStates();
       this.panel.render();
     };
     const scheduleClose = (): void => {
@@ -429,6 +442,7 @@ export class HostManager {
     }
     this.installGrip(root);
     this.panel.setHostLabel(this.kind === 'edge-right' ? KIND_NAME['edge-right'] : KIND_NAME['edge-left']);
+    this.plugin.refreshCompanionStates();
     this.panel.render();
   }
 
@@ -436,7 +450,7 @@ export class HostManager {
 
   mountRibbonEntry(): void {
     this.detachAllLeaves();
-    this.clearPeripheral('dock', 'island', 'edge', 'status', 'header');
+    this.clearPeripheral('bottom', 'island', 'edge', 'statusbar', 'header');
     this.hideFloat();
     this.hidePanel();
     if (!this.ribbonEl) {
@@ -446,26 +460,26 @@ export class HostManager {
     this.persist();
   }
 
-  mountStatusEntry(): void {
+  mountStatusbarEntry(): void {
     this.detachAllLeaves();
-    this.clearPeripheral('dock', 'island', 'edge', 'ribbon', 'header');
+    this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'header');
     this.hideFloat();
     this.hidePanel();
-    if (!this.statusEl) {
+    if (!this.statusbarEl) {
       const el = this.plugin.addStatusBarItem();
-      el.addClass('bz-home-status');
+      el.addClass('bz-home-statusbar');
       el.setText('入口');
       el.title = '入口';
       el.addEventListener('click', () => this.showFloat());
-      this.statusEl = el;
+      this.statusbarEl = el;
     }
-    this.kind = 'status';
+    this.kind = 'statusbar';
     this.persist();
   }
 
   mountHeaderEntry(): void {
     this.detachAllLeaves();
-    this.clearPeripheral('dock', 'island', 'edge', 'ribbon', 'status');
+    this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar');
     this.hideFloat();
     this.hidePanel();
     this.installHeaderAction();
@@ -532,11 +546,11 @@ export class HostManager {
     return el;
   }
 
-  private clearPeripheral(...kinds: Array<'dock' | 'island' | 'edge' | 'ribbon' | 'status' | 'header'>): void {
+  private clearPeripheral(...kinds: Array<'bottom' | 'island' | 'edge' | 'ribbon' | 'statusbar' | 'header'>): void {
     for (const kind of kinds) {
-      if (kind === 'dock' && this.dockEl) {
-        this.dockEl.remove();
-        this.dockEl = null;
+      if (kind === 'bottom' && this.bottomEl) {
+        this.bottomEl.remove();
+        this.bottomEl = null;
       } else if (kind === 'island' && this.islandEl) {
         this.islandEl.remove();
         this.islandEl = null;
@@ -546,9 +560,9 @@ export class HostManager {
       } else if (kind === 'ribbon' && this.ribbonEl) {
         this.ribbonEl.remove();
         this.ribbonEl = null;
-      } else if (kind === 'status' && this.statusEl) {
-        this.statusEl.remove();
-        this.statusEl = null;
+      } else if (kind === 'statusbar' && this.statusbarEl) {
+        this.statusbarEl.remove();
+        this.statusbarEl = null;
       } else if (kind === 'header') {
         for (const el of this.headerActions) el.remove();
         this.headerActions = [];
@@ -703,7 +717,7 @@ export class HostManager {
     const within = (r: DOMRect | null): boolean => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
     const status = rectOf(q('.status-bar'));
-    if (within(status)) return { kind: 'status', rect: status! };
+    if (within(status)) return { kind: 'statusbar', rect: status! };
 
     // 窗口最顶边 = 灵动岛（先于标签条：标签条也贴着顶边）
     if (y <= 4) return { kind: 'island' };
@@ -731,7 +745,7 @@ export class HostManager {
       return { kind: 'tab', rect: tabbar ?? undefined };
     }
 
-    if (y >= window.innerHeight - 72) return { kind: 'dock' };
+    if (y >= window.innerHeight - 72) return { kind: 'bottom' };
 
     return { kind: 'float' };
   }
@@ -763,7 +777,7 @@ export class HostManager {
     if (!hint || hint.style.display === 'none') return;
     const zone = this.zone;
     if (!zone) return;
-    if (zone.kind === 'dock') {
+    if (zone.kind === 'bottom') {
       hint.style.left = '50%';
       hint.style.top = `${window.innerHeight - 120}px`;
       hint.style.transform = 'translateX(-50%)';
@@ -785,7 +799,7 @@ export class HostManager {
       case 'right': return q('.workspace-split.mod-right-split');
       case 'tab': return q('.workspace-split.mod-root .workspace-tab-header-container') ?? q('.workspace-tab-header-container');
       case 'ribbon': return q('.workspace-ribbon.mod-left');
-      case 'status': return q('.status-bar');
+      case 'statusbar': return q('.status-bar');
       case 'header': return q('.workspace-split.mod-root .workspace-tab-header-container') ?? q('.workspace-tab-header-container');
       default: return null;
     }
@@ -841,8 +855,8 @@ export class HostManager {
       case 'tab':
         await this.openTab();
         break;
-      case 'dock':
-        this.mountDock();
+      case 'bottom':
+        this.mountBottom();
         break;
       case 'island':
         this.mountIsland();
@@ -856,8 +870,8 @@ export class HostManager {
       case 'ribbon':
         this.mountRibbonEntry();
         break;
-      case 'status':
-        this.mountStatusEntry();
+      case 'statusbar':
+        this.mountStatusbarEntry();
         break;
       case 'header':
         this.mountHeaderEntry();
@@ -896,7 +910,7 @@ export class HostManager {
     this.removeEsc();
     this.clearGhost();
     this.clearZone();
-    this.clearPeripheral('dock', 'island', 'edge', 'ribbon', 'status', 'header');
+    this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
     this.floatLayer?.remove();
     this.floatLayer = null;
     this.shelf?.remove();

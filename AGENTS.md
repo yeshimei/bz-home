@@ -1,0 +1,65 @@
+# bz home —— 干活约定
+
+Obsidian 插件：一个可停靠的「入口面板」。本身不渲染任何域的内容，只做其他插件的通用入口。
+
+## 命名口径（唯一一套，代码 / 命令 / 文案 / 文档统一）
+
+### 总称
+
+- **首页**：插件本身（bz home）。不叫「内容首页」「主面板」「启动器」。
+- **入口面板**：首页唯一的内容——一页入口清单。不叫「首页面板」「主面板」。
+- **入口**：面板里的一条（图标 + 名称 + 行尾灰字）。
+- **形态**：入口面板停靠后所处的容器与样子。
+- **落点**：拖动时指针命中的区域，松手后决定变成哪种形态。
+- **停靠**：把面板从一种形态搬到另一种形态的动作。**只作动词，不作形态名**。
+
+### 形态（11 种，两类）
+
+面板形态（直接显示完整入口面板）：
+
+| 中文名 | 代码 id | 落点 |
+|---|---|---|
+| 浮窗 | `float` | 中间空白处 |
+| 左栏页 | `left` | 左侧边栏 |
+| 右栏页 | `right` | 右侧边栏 |
+| 标签页 | `tab` | 上方标签条 |
+
+缩略形态（收起成小入口，点击/悬停展开）：
+
+| 中文名 | 代码 id | 落点 |
+|---|---|---|
+| 底栏 | `bottom` | 窗口底部 |
+| 灵动岛 | `island` | 窗口最顶边 |
+| 左贴边 | `edge-left` | 左侧边栏关着时的最左边 |
+| 右贴边 | `edge-right` | 右侧边栏关着时的最右边 |
+| 图标区 | `ribbon` | 左侧图标栏 |
+| 状态栏 | `statusbar` | 右下状态栏 |
+| 页眉图标 | `header` | 标签条右端的操作图标区 |
+
+### 命名规则
+
+1. 对外一律 2–3 字中文短名；左右用「左/右」前缀，不用「左侧边栏」「右上角图标区」这类长串。
+2. 代码 id 只留一个词根；`bottom` 不叫 `dock`（`dock` 只作动词「停靠」），`statusbar` 不叫 `status`。
+3. 动作用「停靠」，位置用「落点」，一条用「入口」，整个面板用「入口面板」。
+4. 脚注统一句式：`当前：<形态名> · 拖住顶部横杠可换位置`（移动端去掉后半句）。
+5. 命令统一 `bz-home:place-<形态>`；`bz-home:open` 保留。
+
+## 硬约束
+
+1. **不渲染域内容**：首页只列入口，不嵌入 bz / reader / review / bill 的任何界面或数据。
+2. 视觉与 bz 内容首页同源：纸感 `--h-*` 令牌、入口行（彩点 + 域色图标 + 名称 + 行尾灰字）、
+   圆点弹跳与 hover 暖色。改样式先对照 `D:\Obsidian\bz\src\home\styles.css`。
+3. 内置入口只有三个：读书（bz-reader）、复习（bz-review）、记账本（bz-bill）。
+   安装链路与 bz 的 `core/reader-install` 同构：GitHub 主通道 → 码云备用，
+   写 `main.js / styles.css / manifest.json`，manifest 最后写，再软加载启用。
+4. 同一个面板 DOM 只搬不重建；切换形态不丢搜索词与滚动位置。
+5. 生成物不手改：根 `main.js` / `styles.css` 由 esbuild 与 `scripts/build-css.mjs` 产出。
+6. 中文输出；改完先跑 `tsc --noEmit`，再构建，再按 skill `obsidian-visual-test` 真机截图。
+
+## 命令
+
+- 构建：`node esbuild.config.mjs once`（产物直出测试库 `E:/Obsidian/bz/.obsidian/plugins/bz-home`，
+  可用 `BZ_HOME_VAULT_DIR` 覆盖）
+- 样式：`node scripts/build-css.mjs`
+- 类型：`node node_modules/typescript/bin/tsc --noEmit`
+- 真机：`node C:\Users\PC\.agents\skills\obsidian-visual-test\scripts\obs-test.mjs`

@@ -16,6 +16,8 @@ export interface BzHomeEntry {
   name: string;
   /** lucide 图标名；缺省 box */
   icon?: string;
+  /** 图标颜色（bz 首页按域色着色；缺省紫） */
+  color?: string;
   /** 副标题：一句话说这个入口是干嘛的 */
   desc?: string;
   /** 点击执行的命令 id（与 run 二选一；都有时优先 run） */
@@ -100,9 +102,9 @@ export class EntryRegistry {
   /**
    * 从 Obsidian 命令表自动收入口。
    * 只收「已装插件」注册的「打开」类命令（核心命令的前缀不在插件清单里，天然排除），
-   * 已注册的同 id 不覆盖（外部注册优先）。
+   * 已注册的同 id 不覆盖（外部注册优先）；`exclude` 里的命令（内置配套插件）不重复收。
    */
-  discover(app: unknown): number {
+  discover(app: unknown, exclude?: ReadonlySet<string>): number {
     const a = app as {
       commands?: { commands?: Record<string, unknown> };
       plugins?: { manifests?: Record<string, unknown> };
@@ -113,6 +115,7 @@ export class EntryRegistry {
     if (!commands || typeof commands !== 'object') return 0;
     let added = 0;
     for (const [id, raw] of Object.entries(commands)) {
+      if (exclude?.has(id)) continue;
       const cmd = raw as { name?: string; icon?: string } | null;
       if (!cmd || typeof cmd.name !== 'string') continue;
       const sep = id.indexOf(':');

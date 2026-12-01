@@ -1,7 +1,8 @@
 /* ============================================================================
    bz home · 宿主形态适配层
-   内容本体沿用 src/home/styles.css（与 bz 首页逐像素一致）；这里只放
-   「同一份内容停在不同容器里」的形状：浮窗 / 侧栏 / 标签页 / 底栏 / 岛 / 贴边 / 图标入口。
+   内容本体（纸感、入口行、动效）见 src/styles.css；这里只放「同一份内容停在不同
+   容器里」的形状：浮窗 / 侧栏页 / 标签页 / 底栏 / 灵动岛 / 贴边 / 图标入口。
+   配色一律取面板作用域的 --h-* 令牌；动效统一 bz 首页的时长与弹性曲线。
    ========================================================================== */
 
 /* ---------- 内容根与寄存抽屉 ---------- */
@@ -25,9 +26,7 @@
   min-height: 260px;
 }
 
-.bz-home-host--float.bz-home-host--positioned {
-  transform: none;
-}
+.bz-home-host--float.bz-home-host--positioned { transform: none; }
 
 .bz-home-host--dragging {
   opacity: .72;
@@ -46,7 +45,7 @@
 }
 .bz-home-float-layer > * { pointer-events: auto; }
 
-/* ---------- 顶部拖动横杠 ---------- */
+/* ---------- 拖动横杠 ---------- */
 
 .bz-home-grip {
   flex: none;
@@ -67,9 +66,8 @@
   transition: background .15s ease, width .15s ease;
 }
 .bz-home-grip:hover .bz-home-grip-bar { width: 60px; background: var(--h-dim, #8b8778); }
-.theme-dark .bz-home-grip-bar { background: #3a382f; }
 
-/* ---------- 原生宿主：侧栏 / 标签页 ---------- */
+/* ---------- 原生宿主：侧栏页 / 标签页 ---------- */
 
 .bz-home-view-content {
   padding: 0 !important;
@@ -88,54 +86,29 @@
   height: 100%;
   min-width: 0;
   max-width: none;
+  min-height: 0;
+  max-height: none;
   border: none;
   border-radius: 0;
   box-shadow: none;
-  background: var(--h-bg);
+  background: var(--h-bg, #fafaf7);
 }
 
 /* 嵌入容器不需要窗口投影 */
 .bz-home-host--embedded .bz-home-panel,
 .bz-home-host--edge .bz-home-panel { box-shadow: none; }
 
-/* ---------- 窄容器（侧栏）适配：结构走单列，字号拉回桌面档 ----------
-   容器查询在 src/home/styles.css 里已把 ≤768 切成移动布局（字号 ×1.5）；
-   侧栏是「窄但不该放大」的容器，这里逐条拉回桌面字号。 */
-
-.bz-home-panel--embedded .bz-home-m-tile .bz-home-enm { font-size: 12.5px; }
-.bz-home-panel--embedded .bz-home-m-tile .bz-home-ect { font-size: 11px; }
-.bz-home-panel--embedded .bz-home-m-tile .bz-home-eic .bz-ic { width: 17px; height: 17px; }
-.bz-home-panel--embedded .bz-home-wk { width: 26px; font-size: 10.5px; }
-.bz-home-panel--embedded .bz-home-wk i { height: 22px; }
-.bz-home-panel--embedded .bz-home-week { gap: 5px; }
-.bz-home-panel--embedded .bz-home-sec-t { font-size: 10px; }
-.bz-home-panel--embedded .bz-home-ev-tm { font-size: 11px; width: 44px; }
-.bz-home-panel--embedded .bz-home-ev-tx { font-size: 13px; }
-.bz-home-panel--embedded .bz-home-ev-dm { font-size: 10px; padding: 1px 7px; }
-.bz-home-panel--embedded .bz-home-ev-note { font-size: 11.5px; }
-.bz-home-panel--embedded .bz-home-flow-empty { font-size: 12.5px; }
-.bz-home-panel--embedded .bz-home-pr { font-size: 12px; }
-.bz-home-panel--embedded .bz-home-pr-h { font-size: 11.5px; }
-.bz-home-panel--embedded .bz-home-pr-go { font-size: 11px; }
-.bz-home-panel--embedded .bz-home-head { padding: 10px 14px 8px; }
-.bz-home-panel--embedded .bz-home-body { padding: 10px 14px 16px; }
-.bz-home-panel--embedded .bz-home-m-tile { padding: 7px 8px; }
-.bz-home-panel--embedded .bz-home-grip { height: 14px; }
-
-/* 侧栏头部：日期在窄容器里让位给周历/关闭钮 */
-.bz-home-panel--embedded .bz-home-date { display: none; }
-
-/* 极窄（< 320px）时周历只留今天 */
-@container (max-width: 320px) {
-  .bz-home-panel--embedded .bz-home-wk:not(.bz-home-wk--sel) i { opacity: .5; }
-}
+/* 嵌入态：视图头已由标签条显示名字，内容区不再重复标题；横杠收窄不抢视线 */
+.workspace-leaf-content[data-type="bz-home-view"] .view-header-title { display: none; }
+.bz-home-host--embedded .bz-home-grip { height: 12px; }
 
 /* ---------- 贴边自动显隐 ---------- */
 
 .bz-home-edge {
   position: fixed;
-  top: 0;
-  bottom: 0;
+  /* 避开顶部标签条与底部状态栏，贴边面板展开时不盖住原生控件 */
+  top: 42px;
+  bottom: 26px;
   z-index: var(--bz-z-panel, 90);
   display: flex;
   align-items: stretch;
@@ -146,15 +119,15 @@
 
 .bz-home-edge-rail {
   pointer-events: auto;
-  width: 10px;
-  margin: 12% 0;
+  width: 12px;
+  margin: 10% 0;
   border-radius: 999px;
-  background: linear-gradient(180deg, transparent, var(--h-line, #e5e2d6) 20%, var(--h-line, #e5e2d6) 80%, transparent);
-  opacity: .35;
+  background: linear-gradient(180deg, transparent, var(--h-line, #e5e2d6) 18%, var(--h-line, #e5e2d6) 82%, transparent);
+  opacity: .55;
   cursor: pointer;
   transition: opacity .18s ease, width .18s ease;
 }
-.bz-home-edge:hover .bz-home-edge-rail { opacity: .8; }
+.bz-home-edge:hover .bz-home-edge-rail { opacity: .9; }
 
 .bz-home-edge-panel {
   pointer-events: auto;
@@ -183,9 +156,9 @@
   border-radius: 0;
 }
 
-/* ---------- 底部工具条（macOS Dock 式） ---------- */
+/* ---------- 底栏（macOS Dock 式） ---------- */
 
-.bz-home-dock {
+.bz-home-bottom {
   position: fixed;
   left: 50%;
   bottom: 14px;
@@ -195,16 +168,16 @@
   align-items: flex-end;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 20px;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--h-card, #fff) 82%, transparent);
   border: 1px solid var(--h-line, #e5e2d6);
   box-shadow: 0 12px 34px rgba(0, 0, 0, .16);
   backdrop-filter: blur(14px) saturate(1.2);
 }
-.theme-dark .bz-home-dock { background: color-mix(in srgb, #26251f 82%, transparent); border-color: #3a382f; }
+.theme-dark .bz-home-bottom { background: color-mix(in srgb, #26251f 82%, transparent); border-color: #3a382f; }
 
-.bz-home-dock-items { display: flex; align-items: flex-end; gap: 6px; }
-.bz-home-dock-item {
+.bz-home-bottom-items { display: flex; align-items: flex-end; gap: 6px; }
+.bz-home-bottom-item {
   width: 38px;
   height: 38px;
   padding: 0;
@@ -217,12 +190,12 @@
   justify-content: center;
   cursor: pointer;
   transform-origin: bottom center;
-  transition: transform .16s cubic-bezier(.22, .8, .3, 1), background .16s ease;
+  transition: transform .16s var(--bz-ease-pop, cubic-bezier(.34, 1.56, .64, 1)), background .16s ease;
 }
-.bz-home-dock-item:hover { transform: translateY(-7px) scale(1.14); background: var(--h-ai-soft, #f2effc); }
-.bz-home-dock-item .bz-home-dock-ic .bz-ic,
-.bz-home-dock-item svg { width: 20px; height: 20px; }
-.bz-home-dock-item--home {
+.bz-home-bottom-item:hover { transform: translateY(-7px) scale(1.14); background: var(--h-ai-soft, #f2effc); }
+.bz-home-bottom-item .bz-home-bottom-ic .bz-ic,
+.bz-home-bottom-item svg { width: 20px; height: 20px; }
+.bz-home-bottom-item--home {
   margin-left: 6px;
   border-left: 1px solid var(--h-line, #e5e2d6);
   border-radius: 0 12px 12px 0;
@@ -232,7 +205,7 @@
   color: var(--h-ai, #7a5ce0);
 }
 
-/* ---------- 顶部灵动岛 ---------- */
+/* ---------- 灵动岛 ---------- */
 
 .bz-home-island {
   position: fixed;
@@ -252,7 +225,7 @@
   letter-spacing: .02em;
   cursor: pointer;
   box-shadow: 0 8px 22px rgba(0, 0, 0, .28);
-  transition: transform .18s ease, height .18s ease, padding .18s ease;
+  transition: transform .18s var(--bz-ease-pop, cubic-bezier(.34, 1.56, .64, 1)), height .18s ease, padding .18s ease;
   opacity: .92;
 }
 .bz-home-island:hover { transform: translateX(-50%) scale(1.04); opacity: 1; }
@@ -268,13 +241,13 @@
 
 /* ---------- 状态栏入口 ---------- */
 
-.bz-home-status {
+.bz-home-statusbar {
   cursor: pointer;
   padding: 0 6px;
   font-size: 11px;
   opacity: .8;
 }
-.bz-home-status:hover { opacity: 1; }
+.bz-home-statusbar:hover { opacity: 1; }
 
 /* ---------- 拖动反馈 ---------- */
 
@@ -319,7 +292,7 @@
   transition: opacity .12s ease;
 }
 
-/* ---------- 移动端：停靠形态退化为全屏弹窗 ---------- */
+/* ---------- 移动端：浮窗退化为全屏，缩略形态隐藏 ---------- */
 
 @media (max-width: 768px) {
   .bz-home-host--float {
@@ -336,7 +309,8 @@
     border-radius: 0;
   }
   .bz-home-grip { display: none; }
-  .bz-home-dock,
+  .bz-home-bottom,
   .bz-home-island,
   .bz-home-edge { display: none; }
+  .bz-home-edge { top: 0; bottom: 0; }
 }
