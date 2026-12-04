@@ -33,6 +33,9 @@ export class Panel {
   root: HTMLElement | null = null;
   private api: PanelApi;
   private hostLabel = '浮窗';
+  /** 两份列表各自记住滚动位置：形态切换只搬 DOM，窄容器会临时把列表 display:none，DOM 里的 scrollTop 会被清零 */
+  private listScroll = 0;
+  private tilesScroll = 0;
 
   constructor(api: PanelApi) {
     this.api = api;
@@ -67,7 +70,7 @@ export class Panel {
     if (el) el.textContent = `当前：${label}`;
   }
 
-  /** 重新渲染（注册表变化 / 显示时） */
+  /** 重新渲染（注册表变化 / 显示时）。重画前记住滚动位置：形态切换只搬 DOM，不该回到顶部 */
   render(): void {
     const root = this.root;
     if (!root) return;
@@ -83,7 +86,11 @@ export class Panel {
       return;
     }
     list.innerHTML = all.map((e) => this.entryHtml(e, false)).join('');
-    if (tiles) tiles.innerHTML = all.map((e) => this.entryHtml(e, true)).join('');
+    if (tiles) {
+      tiles.innerHTML = all.map((e) => this.entryHtml(e, true)).join('');
+      if (tiles.clientHeight > 0) tiles.scrollTop = this.tilesScroll;
+    }
+    if (list.clientHeight > 0) list.scrollTop = this.listScroll;
     for (const row of Array.from(root.querySelectorAll<HTMLElement>('[data-entry-id]'))) {
       const id = row.dataset.entryId || '';
       const entry = all.find((e) => e.id === id);
@@ -203,6 +210,15 @@ export class Panel {
   private bind(root: HTMLElement): void {
     const closeBtn = root.querySelector<HTMLElement>('.bzhm-close');
     if (closeBtn) setIcon(closeBtn, 'x');
+    const list = root.querySelector<HTMLElement>('.bzhm-entries');
+    const tiles = root.querySelector<HTMLElement>('.bzhm-tiles');
+    // 隐藏时（窄容器用瓦片）scrollTop 会被浏览器清零，这时不能把记忆值覆盖掉
+    list?.addEventListener('scroll', () => {
+      if (list.clientHeight > 0) this.listScroll = list.scrollTop;
+    });
+    tiles?.addEventListener('scroll', () => {
+      if (tiles.clientHeight > 0) this.tilesScroll = tiles.scrollTop;
+    });
     root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((el) => {
       el.addEventListener('click', () => {
         root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((x) => {

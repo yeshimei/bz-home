@@ -29,6 +29,7 @@ import { COMPANION_ORDER } from './known';
 interface PluginData {
   kind?: string;
   float?: { x: number; y: number } | null;
+  floatSize?: { w: number; h: number } | null;
   hidden?: string[];
 }
 

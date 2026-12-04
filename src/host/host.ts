@@ -50,6 +50,7 @@ const LEGACY_KIND: Record<string, HostKind> = {
 interface HostData {
   kind?: HostKind;
   float?: { x: number; y: number } | null;
+  floatSize?: { w: number; h: number } | null;
 }
 
 interface DropZone {
@@ -62,6 +63,8 @@ export class HostManager {
   private plugin: BzHomePlugin;
   private panel: Panel;
   private floatPos: { x: number; y: number } | null = null;
+  private floatSize: { w: number; h: number } | null = null;
+  private floatResizeObserver: ResizeObserver | null = null;
   private floatLayer: HTMLElement | null = null;
   private shelf: HTMLElement | null = null;
   private ghost: HTMLElement | null = null;
@@ -102,6 +105,10 @@ export class HostManager {
     const data = this.plugin.getData() as HostData;
     if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
       this.floatPos = { x: data.float.x, y: data.float.y };
+    }
+    if (data?.floatSize && Number.isFinite(data.floatSize.w) && Number.isFinite(data.floatSize.h)
+      && data.floatSize.w >= 300 && data.floatSize.h >= 260) {
+      this.floatSize = { w: data.floatSize.w, h: data.floatSize.h };
     }
     const raw = String(data?.kind || '');
     const kind = (LEGACY_KIND[raw] ?? raw) as HostKind | '';
@@ -189,12 +196,14 @@ export class HostManager {
     layer.style.display = '';
     root.classList.add('bz-home-host--float');
     root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge');
+    if (this.floatSize) this.applyFloatSize(root, this.floatSize);
     if (this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
     else {
       root.classList.remove('bz-home-host--positioned');
       root.style.left = '';
       root.style.top = '';
     }
+    this.observeFloatResize(root);
     this.panel.setHostLabel(KIND_NAME.float);
     this.kind = 'float';
     this.persist();
@@ -222,6 +231,43 @@ export class HostManager {
     root.classList.add('bz-home-host--positioned');
     root.style.left = `${Math.round(pos.x)}px`;
     root.style.top = `${Math.round(pos.y)}px`;
+  }
+
+  /** 离开浮窗时清掉记忆尺寸：侧栏 / 标签页 / 贴边都有各自的 100% 宽度，不能带着 880 进去 */
+  private clearFloatSize(root: HTMLElement): void {
+    const panel = root.querySelector<HTMLElement>('.bzhm-panel');
+    if (!panel) return;
+    panel.style.width = '';
+    panel.style.height = '';
+  }
+
+  /** 记浮窗尺寸：resize 手柄作用在 .bzhm-panel 上，内联样式也落它 */
+  private applyFloatSize(root: HTMLElement, size: { w: number; h: number }): void {
+    const panel = root.querySelector<HTMLElement>('.bzhm-panel');
+    if (!panel) return;
+    panel.style.width = `${Math.round(size.w)}px`;
+    panel.style.height = `${Math.round(size.h)}px`;
+  }
+
+  /** 用户拖右下角改尺寸后记下来；只在浮窗态且桌面端记，嵌进侧栏/移动端全屏的不算 */
+  private observeFloatResize(root: HTMLElement): void {
+    this.floatResizeObserver?.disconnect();
+    this.floatResizeObserver = null;
+    if (typeof ResizeObserver === 'undefined') return;
+    const panel = root.querySelector<HTMLElement>('.bzhm-panel');
+    if (!panel) return;
+    this.floatResizeObserver = new ResizeObserver(() => {
+      if (this.kind !== 'float' || !root.closest('.bz-home-float-layer')) return;
+      if (window.innerWidth <= 768) return;
+      // 用 offsetWidth / offsetHeight 布局尺寸：入场动画带 scale，getBoundingClientRect 会把 760 量成 749
+      const w = Math.round(panel.offsetWidth);
+      const h = Math.round(panel.offsetHeight);
+      if (w < 300 || h < 260) return;
+      if (this.floatSize && Math.abs(this.floatSize.w - w) < 1 && Math.abs(this.floatSize.h - h) < 1) return;
+      this.floatSize = { w, h };
+      this.persist();
+    });
+    this.floatResizeObserver.observe(panel);
   }
 
   /** 恢复记忆位置时夹回视口：换过显示器 / 改过缩放后，旧坐标可能整块落在屏幕外 */
@@ -284,6 +330,7 @@ export class HostManager {
     root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--edge');
     root.style.left = '';
     root.style.top = '';
+    this.clearFloatSize(root);
     this.hideFloat();
     this.installGrip(root);
     const leaf = (view as unknown as { leaf?: WorkspaceLeaf }).leaf;
@@ -418,6 +465,7 @@ export class HostManager {
       root.classList.remove('bz-home-host--float', 'bz-home-host--positioned');
       root.style.left = '';
       root.style.top = '';
+      this.clearFloatSize(root);
       panel.appendChild(root);
       this.hideFloat();
       this.installGrip(root);
@@ -451,6 +499,7 @@ export class HostManager {
       root.classList.remove('bz-home-host--float', 'bz-home-host--positioned');
       root.style.left = '';
       root.style.top = '';
+      this.clearFloatSize(root);
       panel.appendChild(root);
     }
     this.installGrip(root);
@@ -904,7 +953,7 @@ export class HostManager {
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
-      const data: HostData = { kind: this.kind, float: this.floatPos };
+      const data: HostData = { kind: this.kind, float: this.floatPos, floatSize: this.floatSize };
       this.plugin.patchData(data);
     }, 250);
   }
@@ -921,6 +970,8 @@ export class HostManager {
       this.saveTimer = null;
     }
     this.removeEsc();
+    this.floatResizeObserver?.disconnect();
+    this.floatResizeObserver = null;
     this.clearGhost();
     this.clearZone();
     this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
