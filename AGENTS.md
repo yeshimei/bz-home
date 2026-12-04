@@ -68,7 +68,7 @@ ribbon / 状态栏 / 页眉图标）。完整面板右栏另有 11 形态下拉�
 
 ## 命令
 
-- 构建：`node esbuild.config.mjs once`（产物直出测试库 `E:/Obsidian/bz/.obsidian/plugins/bz-home`，
+- 构建：`node esbuild.config.mjs once`（产物直出测试库 `D:/ob/bz home/.obsidian/plugins/bz-home`，
   可用 `BZ_HOME_VAULT_DIR` 覆盖）
 - 样式：`node scripts/build-css.mjs`
 - 类型：`node node_modules/typescript/bin/tsc --noEmit`

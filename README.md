@@ -101,7 +101,7 @@ home.register({
 ## 开发
 
 ```bash
-node esbuild.config.mjs once     # 构建 main.js（默认输出到 E:/Obsidian/bz/.obsidian/plugins/bz-home）
+node esbuild.config.mjs once     # 构建 main.js（默认输出到 D:/ob/bz home/.obsidian/plugins/bz-home）
 node esbuild.config.mjs           # watch
 node scripts/build-css.mjs        # 聚合 src/styles.css + src/host.css → styles.css
 node node_modules/typescript/bin/tsc --noEmit

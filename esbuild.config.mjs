@@ -5,7 +5,7 @@ import path from "path";
 
 const mode = process.argv[2] === "production" ? "production" : process.argv[2] === "once" ? "once" : "watch";
 const prod = mode === "production";
-const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "E:/Obsidian/bz/.obsidian/plugins/bz-home";
+const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "D:/ob/bz home/.obsidian/plugins/bz-home";
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const ctx = await esbuild.context({

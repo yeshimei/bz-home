@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "E:/Obsidian/bz/.obsidian/plugins/bz-home";
+const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "D:/ob/bz home/.obsidian/plugins/bz-home";
 
 const SOURCES = [
   "src/styles.css",
