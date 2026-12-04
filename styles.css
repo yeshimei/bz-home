@@ -342,6 +342,33 @@
 .bzhm-pr-h { font-size: 12.5px; font-weight: 700; color: var(--h-ai); margin-bottom: 3px; }
 .bzhm-pr-h::before { content: "✦ "; }
 .bzhm-pr-go { display: inline-block; margin-top: 7px; font-size: 11.5px; color: var(--h-ai); font-weight: 700; }
+.bzhm-shape-wrap { position: relative; display: block; }
+.bzhm-shape-wrap::after {
+  content: "";
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--h-dim);
+  border-bottom: 1.5px solid var(--h-dim);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.bzhm-shape {
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 4px 26px 4px 8px;
+  font-size: 11.5px;
+  color: var(--h-dim);
+  background: transparent;
+  border: 1px solid var(--h-line);
+  border-radius: 7px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.bzhm-shape:hover { color: var(--h-ink); border-color: var(--h-dim); }
 
 /* 提示卡：3D 倾斜 + 跟手光斑（bz 首页预告卡同款） */
 .bzhm-pr.bzhm-tilt { position: relative; overflow: hidden; will-change: transform; }
@@ -486,9 +513,9 @@
 /* ---------- 桌面侧栏这类「窄但桌面」的容器：再收一档，别把周历挤爆 ---------- */
 
 @container (max-width: 380px) {
-  .bzhm-head { gap: 10px; padding: 10px 12px 8px; }
-  .bzhm-week { gap: 4px; }
-  .bzhm-panel .bzhm-wk { width: 22px; font-size: 10.5px; }
+  .bzhm-head { gap: 6px; padding: 10px 12px 8px; }
+  .bzhm-week { flex: 1 1 auto; min-width: 0; gap: 3px; overflow: hidden; }
+  .bzhm-panel .bzhm-wk { width: auto; flex: 1 1 0; min-width: 0; font-size: 10.5px; }
   .bzhm-panel .bzhm-wk i { height: 18px; }
   .bzhm-panel .bzhm-close { width: 30px; height: 30px; }
   .bzhm-body { padding: 6px 12px 12px; }
@@ -698,16 +725,27 @@
 .bz-home-edge--right { right: 0; flex-direction: row-reverse; }
 
 .bz-home-edge-rail {
+  align-self: center;
   pointer-events: auto;
-  width: 12px;
-  margin: 10% 0;
+  width: 14px;
+  height: 88px;
+  margin: 0;
+  border: 1px solid var(--h-line, #e5e2d6);
   border-radius: 999px;
-  background: linear-gradient(180deg, transparent, var(--h-line, #e5e2d6) 18%, var(--h-line, #e5e2d6) 82%, transparent);
-  opacity: .55;
-  cursor: pointer;
+  background: color-mix(in srgb, var(--h-card, #fff) 88%, transparent);
+  color: var(--h-dim, #8b8778);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: .78;
+  cursor: grab;
+  touch-action: none;
   transition: opacity .18s ease, width .18s ease;
 }
-.bz-home-edge:hover .bz-home-edge-rail { opacity: .9; }
+.bz-home-edge-cap { display: flex; }
+.bz-home-edge-cap svg { width: 13px; height: 13px; }
+.bz-home-edge:hover .bz-home-edge-rail { opacity: 1; width: 18px; }
 
 .bz-home-edge-panel {
   pointer-events: auto;
@@ -757,6 +795,24 @@
 .theme-dark .bz-home-bottom { background: color-mix(in srgb, #26251f 82%, transparent); border-color: #3a382f; }
 
 .bz-home-bottom-items { display: flex; align-items: flex-end; gap: 6px; }
+.bz-home-bottom-grip {
+  width: 20px;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--h-dim, #8b8778);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+}
+.bz-home-bottom-grip:hover { background: var(--h-ai-soft, #f2effc); color: var(--h-ink, #17150f); }
+.bz-home-bottom-grip svg { width: 14px; height: 14px; }
+.bz-home-draggable { cursor: grab; touch-action: none; }
+.bz-home-draggable:active { cursor: grabbing; }
 .bz-home-bottom-item {
   width: 38px;
   height: 38px;

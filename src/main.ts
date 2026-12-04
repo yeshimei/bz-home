@@ -19,7 +19,7 @@ import {
   type EntryTargetKind,
 } from './registry';
 import { Panel } from './panel';
-import { HostManager } from './host/host';
+import { HostManager, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { BzHomeSettingTab } from './settings';
 import {
@@ -195,6 +195,11 @@ export default class BzHomePlugin extends Plugin {
     this.scheduleSave();
   }
 
+  /** 右栏形态下拉：直接迁移到目标形态 */
+  placeCopy(copyId: string, kind: HostKind): void {
+    void this.copies.get(copyId)?.host.place(kind);
+  }
+
   setCopyEntryHidden(copyId: string, entryId: string, hidden: boolean): void {
     const rt = this.copies.get(copyId);
     if (!rt) return;
@@ -319,6 +324,7 @@ export default class BzHomePlugin extends Plugin {
       dim: (entry) => this.isDim(entry),
       duplicate: () => this.duplicateCopy(copy.id),
       copyName: copy.name,
+      place: (kind) => this.placeCopy(copy.id, kind as HostKind),
     });
     const host = new HostManager(this, panel, copy.id);
     const rt: CopyRuntime = { data: copy, panel, host };

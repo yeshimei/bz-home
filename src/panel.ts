@@ -13,7 +13,7 @@
  *   头行：近 7 天周历（今天在最左）+ 日期
  *   三栏：左 = 入口行；中 = 白卡空态；右 = 紫卡（当前形态 / 换形态）
  */
-import { setIcon } from 'obsidian';
+import { Platform, setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
 
 export interface PanelApi {
@@ -27,7 +27,29 @@ export interface PanelApi {
   duplicate?(): void;
   /** 副本名，右栏显示「当前：副本名 · 形态」 */
   copyName?: string;
+  /** 右栏形态下拉：直接切到另一种宿主 */
+  place?(kind: string): void;
 }
+
+const SHAPES: Array<[string, string]> = [
+  ['float', '浮窗'],
+  ['left', '左栏页'],
+  ['right', '右栏页'],
+  ['tab', '标签页'],
+  ['bottom', '底栏'],
+  ['island', '灵动岛'],
+  ['edge-left', '左贴边'],
+  ['edge-right', '右贴边'],
+  ['ribbon', '图标区'],
+  ['statusbar', '状态栏'],
+  ['header', '页眉图标'],
+];
+
+/** 移动端状态栏 / ribbon / 页眉 / 底栏这些原生宿主不一定存在，别把用户送进看不见的形态 */
+const MOBILE_SHAPES = new Set(['float', 'left', 'right', 'tab']);
+const shapesForUi = (): Array<[string, string]> => (
+  Platform.isMobile ? SHAPES.filter(([kind]) => MOBILE_SHAPES.has(kind)) : SHAPES
+);
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -37,6 +59,7 @@ export class Panel {
   root: HTMLElement | null = null;
   private api: PanelApi;
   private hostLabel = '浮窗';
+  private hostKind = 'float';
   private copyName = '面板';
   /** 两份列表各自记住滚动位置：形态切换只搬 DOM，窄容器会临时把列表 display:none，DOM 里的 scrollTop 会被清零 */
   private listScroll = 0;
@@ -74,6 +97,14 @@ export class Panel {
     this.hostLabel = label;
     const el = this.root?.querySelector<HTMLElement>('.bzhm-now');
     if (el) el.textContent = `当前：${this.copyName} · ${label}`;
+  }
+
+  /** 当前形态：同步右栏下拉与「当前：…」 */
+  setHost(kind: string, label: string): void {
+    this.hostKind = kind;
+    this.setHostLabel(label);
+    const select = this.root?.querySelector<HTMLSelectElement>('.bzhm-shape');
+    if (select && select.value !== kind) select.value = kind;
   }
 
   setCopyName(name: string): void {
@@ -139,6 +170,11 @@ export class Panel {
             </div>
             <div class="bzhm-next">
               <div class="bzhm-sec-t bzhm-sec-t--ai">换 个 形 态</div>
+              <span class="bzhm-shape-wrap">
+                <select class="bzhm-shape" aria-label="切换面板形态">
+                  ${shapesForUi().map(([kind, label]) => `<option value="${kind}"${kind === this.hostKind ? ' selected' : ''}>${label}</option>`).join('')}
+                </select>
+              </span>
               <div class="bzhm-pr" role="button" tabindex="0" title="拖动顶部横杠换形态">
                 <div class="bzhm-pr-h">拖住顶部横杠</div>
                 <div>松手落在侧栏、标签页、底栏或者灵动岛。</div>
@@ -241,6 +277,10 @@ export class Panel {
           x.setAttribute('aria-pressed', String(on));
         });
       });
+    });
+    root.querySelector<HTMLSelectElement>('.bzhm-shape')?.addEventListener('change', (e) => {
+      const select = e.target as HTMLSelectElement;
+      this.api.place?.(select.value);
     });
     root.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;

@@ -16,7 +16,7 @@
  * 搬家只移动同一个 DOM 节点，不重建内容。
  */
 import type { WorkspaceLeaf } from 'obsidian';
-import { Notice, setIcon } from 'obsidian';
+import { Notice, Platform, setIcon } from 'obsidian';
 import type BzHomePlugin from '../main';
 import type { BzHomeEntry } from '../registry';
 import type { Panel } from '../panel';
@@ -79,9 +79,12 @@ export class HostManager {
     origin: { x: number; y: number };
     moved: boolean;
     fromFloat: boolean;
+    fromCompact: boolean;
     root: HTMLElement;
   } | null = null;
   private zone: DropZone | null = null;
+  /** 缩略形态点击兼作拖动：拖完的 click 要吞掉，别又展开浮窗 */
+  private suppressClickUntil = 0;
   private bottomEl: HTMLElement | null = null;
   private islandEl: HTMLElement | null = null;
   private edgeEl: HTMLElement | null = null;
@@ -144,6 +147,11 @@ export class HostManager {
     const raw = String(data?.kind || '');
     const kind = (LEGACY_KIND[raw] ?? raw) as HostKind | '';
     if (!kind) return;
+    // 桌面存的 ribbon / 底栏 / 贴边，在移动端没有落脚点；下次打开直接给浮窗
+    if (Platform.isMobile && !['float', 'left', 'right', 'tab'].includes(kind)) {
+      this.kind = 'float';
+      return;
+    }
     this.kind = kind as HostKind;
     if (kind === 'bottom') this.mountBottom();
     else if (kind === 'island') this.mountIsland();
@@ -228,7 +236,7 @@ export class HostManager {
     layer.style.display = '';
     root.classList.add('bz-home-host--float');
     root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge');
-    if (this.floatSize) this.applyFloatSize(root, this.floatSize);
+    if (this.floatSize) this.applyFloatSize(root, this.displayFloatSize());
     if (this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
     else {
       root.classList.remove('bz-home-host--positioned');
@@ -237,7 +245,7 @@ export class HostManager {
     }
     this.raiseFloat();
     this.observeFloatResize(root);
-    this.panel.setHostLabel(KIND_NAME.float);
+    this.panel.setHost('float', KIND_NAME.float);
     this.kind = 'float';
     this.persist();
     this.installGrip(root);
@@ -272,6 +280,14 @@ export class HostManager {
     if (!panel) return;
     panel.style.width = '';
     panel.style.height = '';
+  }
+
+  /** 浮窗尺寸按视口收一下：桌面存的是 880×680，手机 390 宽不能照搬 */
+  private displayFloatSize(): { w: number; h: number } {
+    const saved = this.floatSize ?? { w: 880, h: 680 };
+    const maxW = Math.max(300, window.innerWidth - 16);
+    const maxH = Math.max(260, window.innerHeight - 16);
+    return { w: Math.min(saved.w, maxW), h: Math.min(saved.h, maxH) };
   }
 
   /** 记浮窗尺寸：resize 手柄作用在 .bzhm-panel 上，内联样式也落它 */
@@ -355,7 +371,7 @@ export class HostManager {
     if (leaf.view instanceof HomeView) this.attachToView(leaf.view);
     this.detachAllLeaves(leaf);
     this.kind = 'tab';
-    this.panel.setHostLabel(KIND_NAME.tab);
+    this.panel.setHost('tab', KIND_NAME.tab);
     this.plugin.refreshCompanionStates();
     this.persist();
   }
@@ -387,7 +403,8 @@ export class HostManager {
     this.installGrip(root);
     const leaf = (view as unknown as { leaf?: WorkspaceLeaf }).leaf;
     this.kind = leaf ? (this.sideOf(leaf) ?? 'tab') : 'tab';
-    this.panel.setHostLabel(KIND_NAME[this.kind]);
+    if (leaf) this.bindTabHeader(leaf);
+    this.panel.setHost(this.kind, KIND_NAME[this.kind]);
     this.plugin.refreshCompanionStates();
     this.panel.render();
     this.persist();
@@ -449,7 +466,14 @@ export class HostManager {
       ev.stopPropagation();
       this.showFloat();
     });
-    dock.append(items, home);
+    const grip = document.createElement('button');
+    grip.type = 'button';
+    grip.className = 'bz-home-bottom-grip';
+    grip.title = '拖动换形态';
+    grip.setAttribute('aria-label', '拖动换形态');
+    setIcon(grip, 'grip-horizontal');
+    this.bindCompactDrag(grip);
+    dock.append(grip, items, home);
     document.body.appendChild(dock);
     this.bottomEl = dock;
     this.kind = 'bottom';
@@ -480,7 +504,11 @@ export class HostManager {
     sub.className = 'bz-home-island-sub';
     sub.textContent = `${this.plugin.entriesFor(this.copyId).length} 个入口`;
     island.append(dot, time, sub);
-    island.addEventListener('click', () => this.showFloat());
+    island.addEventListener('click', () => {
+      if (!this.clickAllowed()) return;
+      this.showFloat();
+    });
+    this.bindCompactDrag(island);
     document.body.appendChild(island);
     this.islandEl = island;
     this.kind = 'island';
@@ -503,8 +531,12 @@ export class HostManager {
     const rail = document.createElement('div');
     rail.className = 'bz-home-edge-rail';
     rail.setAttribute('role', 'button');
-    rail.setAttribute('aria-label', '入口');
-    rail.title = '入口';
+    rail.setAttribute('aria-label', '入口（拖动换形态）');
+    rail.title = '入口 · 拖动换形态';
+    const cap = document.createElement('span');
+    cap.className = 'bz-home-edge-cap';
+    setIcon(cap, 'grip-vertical');
+    rail.appendChild(cap);
     const panel = document.createElement('div');
     panel.className = 'bz-home-edge-panel';
     edge.append(rail, panel);
@@ -525,7 +557,7 @@ export class HostManager {
       this.hideFloat();
       this.installGrip(root);
       this.installEsc();
-      this.panel.setHostLabel(side === 'left' ? KIND_NAME['edge-left'] : KIND_NAME['edge-right']);
+      this.panel.setHost(side === 'left' ? 'edge-left' : 'edge-right', KIND_NAME[side === 'left' ? 'edge-left' : 'edge-right']);
       this.plugin.refreshCompanionStates();
       this.panel.render();
     };
@@ -534,7 +566,11 @@ export class HostManager {
       this.edgeCloseTimer = window.setTimeout(() => edge.classList.remove('bz-home-edge--open'), 620);
     };
     rail.addEventListener('mouseenter', open);
-    rail.addEventListener('click', open);
+    rail.addEventListener('click', () => {
+      if (!this.clickAllowed()) return;
+      open();
+    });
+    this.bindCompactDrag(rail);
     panel.addEventListener('mouseenter', () => window.clearTimeout(this.edgeCloseTimer));
     panel.addEventListener('mouseleave', scheduleClose);
     edge.addEventListener('mouseleave', scheduleClose);
@@ -558,7 +594,7 @@ export class HostManager {
       panel.appendChild(root);
     }
     this.installGrip(root);
-    this.panel.setHostLabel(this.kind === 'edge-right' ? KIND_NAME['edge-right'] : KIND_NAME['edge-left']);
+    this.panel.setHost(this.kind === 'edge-right' ? 'edge-right' : 'edge-left', KIND_NAME[this.kind === 'edge-right' ? 'edge-right' : 'edge-left']);
     this.plugin.refreshCompanionStates();
     this.panel.render();
   }
@@ -572,7 +608,11 @@ export class HostManager {
     this.hideFloat();
     this.hidePanel();
     if (!this.ribbonEl) {
-      this.ribbonEl = this.plugin.addRibbonIcon('layout-grid', '入口', () => this.showFloat());
+      this.ribbonEl = this.plugin.addRibbonIcon('layout-grid', '入口', () => {
+        if (!this.clickAllowed()) return;
+        this.showFloat();
+      });
+      this.bindCompactDrag(this.ribbonEl);
     }
     this.kind = 'ribbon';
     this.persist();
@@ -588,9 +628,13 @@ export class HostManager {
       const el = this.plugin.addStatusBarItem();
       el.addClass('bz-home-statusbar');
       el.setText('入口');
-      el.title = '入口';
-      el.addEventListener('click', () => this.showFloat());
+      el.title = '入口（拖动换形态）';
+      el.addEventListener('click', () => {
+        if (!this.clickAllowed()) return;
+        this.showFloat();
+      });
       this.statusbarEl = el;
+      this.bindCompactDrag(el);
     }
     this.kind = 'statusbar';
     this.persist();
@@ -607,16 +651,35 @@ export class HostManager {
     this.persist();
   }
 
-  /** 在当前激活视图的右上角加一枚操作图标（切 tab 时补挂新视图） */
+  /** 在当前激活的主区域视图右上角加一枚操作图标（侧栏 leaf 没有可见页眉，不能选它） */
   installHeaderAction(): void {
-    const leaf = this.app.workspace.activeLeaf;
+    const leaf = this.mainLeaf();
     const view = leaf?.view as unknown as {
       addAction?: (icon: string, title: string, cb: (e: MouseEvent) => void) => HTMLElement;
     } | null;
     if (!view?.addAction || this.headerViews.has(view)) return;
     this.headerViews.add(view);
-    const el = view.addAction('layout-grid', '入口', () => this.showFloat());
-    if (el) this.headerActions.push(el);
+    const el = view.addAction('layout-grid', '入口', () => {
+      if (!this.clickAllowed()) return;
+      this.showFloat();
+    });
+    if (el) {
+      this.headerActions.push(el);
+      this.bindCompactDrag(el);
+    }
+  }
+
+  /** 主区域最近的 leaf；activeLeaf 可能是侧栏书签/搜索页，页眉图标在那儿看不见 */
+  private mainLeaf(): WorkspaceLeaf | null {
+    const active = this.app.workspace.activeLeaf;
+    if (active && this.sideOf(active) === null) return active;
+    const ws = this.app.workspace as unknown as {
+      rootSplit?: unknown;
+      getMostRecentLeaf?: (root?: unknown) => WorkspaceLeaf | null;
+    };
+    const recent = ws.getMostRecentLeaf?.(ws.rootSplit);
+    if (recent && this.sideOf(recent) === null) return recent;
+    return null;
   }
 
   /* ==================== 面板动作 ==================== */
@@ -748,6 +811,43 @@ export class HostManager {
 
   /* ==================== 拖动（横杠 → 落点 → 搬家） ==================== */
 
+  /**
+   * 原生标签头也当拖动手柄：面板变成标签后，用户第一反应是拖标签本身，
+   * 不是拖里面那条 12px 细杠。拖标签头时接管成形态迁移，并挡掉原生标签拖拽。
+   */
+  private bindTabHeader(leaf: WorkspaceLeaf): void {
+    const el = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+    if (!el || el.dataset.bzDragBound === '1') return;
+    el.dataset.bzDragBound = '1';
+    el.setAttribute('title', '拖动标签换形态');
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const target = e.target as Element;
+      if (target.closest('.workspace-tab-header-inner-close-button')) return;
+      this.beginDrag(e, true);
+    }, true);
+    el.addEventListener('dragstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
+  /** 缩略形态：整个入口都能拖，点一下仍是原来的展开/打开行为 */
+  private bindCompactDrag(el: HTMLElement | null | undefined): void {
+    if (!el || el.dataset.bzCompactDrag === '1') return;
+    el.dataset.bzCompactDrag = '1';
+    el.classList.add('bz-home-draggable');
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      this.beginDrag(e, false, true);
+    });
+  }
+
+  /** 拖完缩略形态后，浏览器还会补一个 click；这个窗口内吞掉 */
+  private clickAllowed(): boolean {
+    return Date.now() >= this.suppressClickUntil;
+  }
+
   private installGrip(root: HTMLElement): void {
     if (root.dataset.bzCloseBound !== '1') {
       root.dataset.bzCloseBound = '1';
@@ -768,20 +868,26 @@ export class HostManager {
     grip.addEventListener('pointerdown', (e) => this.beginDrag(e));
   }
 
-  private beginDrag(e: PointerEvent): void {
+  private beginDrag(e: PointerEvent, fromTabHeader = false, fromCompact = false): void {
     if (e.button !== 0) return;
-    const root = this.panel.get();
+    const root = this.panel.ensure();
     if (!root) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const grip = (e.target as Element).closest('.bzhm-grip') as HTMLElement | null;
+    this.markActive();
+    // 标签头还要负责「点击激活」、缩略形态还要负责「点击展开」，pointerdown 不能拦
+    if (!fromTabHeader && !fromCompact) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const grip = fromTabHeader || fromCompact
+      ? null
+      : (e.target as Element).closest('.bzhm-grip') as HTMLElement | null;
     try {
       grip?.setPointerCapture?.(e.pointerId);
     } catch {
       /* 合成事件/已释放的指针：没有 capture 也能靠 window 监听完成拖动 */
     }
     const rect = root.getBoundingClientRect();
-    const fromFloat = !!root.closest('.bz-home-float-layer');
+    const fromFloat = !fromCompact && !!root.closest('.bz-home-float-layer');
     this.drag = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -789,6 +895,7 @@ export class HostManager {
       origin: { x: rect.left, y: rect.top },
       moved: false,
       fromFloat,
+      fromCompact,
       root,
     };
     if (fromFloat) {
@@ -839,6 +946,7 @@ export class HostManager {
     this.clearZone();
     st.root.classList.remove('bz-home-host--dragging', 'bz-home-host--dragging-out');
     if (!st.moved) return; // 单击横杠不搬家
+    if (st.fromCompact) this.suppressClickUntil = Date.now() + 350;
     if (!zone || zone.kind === 'float') {
       if (!st.fromFloat) this.showFloat();
       else this.persist();
@@ -985,8 +1093,16 @@ export class HostManager {
 
   /* ==================== 迁移 ==================== */
 
+  /** 右栏下拉 / 右键菜单用：公开的形态迁移入口 */
+  place(kind: HostKind): Promise<void> {
+    // 移动端没有 ribbon/状态栏等原生宿主，命令行切过去会像面板消失；落到浮窗
+    if (Platform.isMobile && !['float', 'left', 'right', 'tab'].includes(kind)) kind = 'float';
+    return this.migrate(kind);
+  }
+
   private async migrate(kind: HostKind): Promise<void> {
-    const root = this.panel.get();
+    // 缩略形态（贴边/底栏/岛）没有可见面板，root 可能还不存在；先造出来再搬
+    const root = this.panel.ensure();
     if (!root) return;
     const oldLeaf = this.hostLeaf(root);
     switch (kind) {
