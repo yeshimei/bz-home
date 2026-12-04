@@ -542,10 +542,16 @@ export class HostManager {
     rail.setAttribute('role', 'button');
     rail.setAttribute('aria-label', '入口（拖动换形态）');
     rail.title = '入口 · 拖动换形态';
+    const dots = document.createElement('span');
+    dots.className = 'bz-home-edge-dots';
+    for (let i = 0; i < 3; i += 1) {
+      const dot = document.createElement('i');
+      dots.appendChild(dot);
+    }
     const cap = document.createElement('span');
     cap.className = 'bz-home-edge-cap';
-    setIcon(cap, 'grip-vertical');
-    rail.appendChild(cap);
+    setIcon(cap, side === 'left' ? 'chevron-right' : 'chevron-left');
+    rail.append(dots, cap);
     const panel = document.createElement('div');
     panel.className = 'bz-home-edge-panel';
     edge.append(rail, panel);
@@ -621,6 +627,7 @@ export class HostManager {
         if (!this.clickAllowed()) return;
         this.showFloat();
       });
+      this.ribbonEl.classList.add('bz-home-ribbon');
       this.bindCompactDrag(this.ribbonEl);
     }
     this.kind = 'ribbon';
@@ -636,7 +643,9 @@ export class HostManager {
     if (!this.statusbarEl) {
       const el = this.plugin.addStatusBarItem();
       el.addClass('bz-home-statusbar');
-      el.setText('入口');
+      const dot = el.createSpan({ cls: 'bz-home-statusbar-dot' });
+      dot.setAttr('aria-hidden', 'true');
+      el.createSpan({ text: '入口', cls: 'bz-home-statusbar-label' });
       el.title = '入口（拖动换形态）';
       el.addEventListener('click', () => {
         if (!this.clickAllowed()) return;
@@ -673,6 +682,7 @@ export class HostManager {
       this.showFloat();
     });
     if (el) {
+      el.classList.add('bz-home-header-action');
       this.headerActions.push(el);
       this.bindCompactDrag(el);
     }

@@ -1,9 +1,9 @@
 /**
  * 入口面板：Home 唯一的内容形态——一张「入口清单」。
  *
- * 版式逐项对齐 bz 内容首页（880×680 纸面板 / 周历头行 / 232-1fr-224 三栏 /
- * 入口行 12.5px + 11px 灰字 / 白卡空态 / 紫卡提示）。
- * 差别只在内容：入口来自 EntryRegistry，中右两栏不承载任何域的数据。
+ * 版式对齐 design/forms-prototype.html：880×680 纸面板 / 周历头行 /
+ * 入口 1.02fr + 白卡 1fr + 形态 208px 三栏；入口行 44px、28px 图标瓦片、
+ * 右栏 11 形态网格与底部提示卡。
  *
  * 类名统一用 bzhm- 前缀：bz 首页也用 .bz-home-* 一套，两个插件同时启用时同名会互相
  * 覆盖（实测头行 padding、关闭钮、周历都被对方的样式表抢走），故这里刻意不复用它的类名。
@@ -11,7 +11,7 @@
  * 结构：
  *   拖动横杠（hover 才现，不占布局）
  *   头行：近 7 天周历（今天在最左）+ 日期
- *   三栏：左 = 入口行；中 = 白卡空态；右 = 紫卡（当前形态 / 换形态）
+ *   三栏：左 = 入口行；中 = 白卡空态；右 = 形态网格 + 提示卡
  */
 import { Platform, setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
@@ -25,9 +25,9 @@ export interface PanelApi {
   dim?(entry: BzHomeEntry): boolean;
   /** 头部复制钮：复制当前面板副本 */
   duplicate?(): void;
-  /** 副本名，右栏显示「当前：副本名 · 形态」 */
+  /** 副本名，右栏显示「当前 · 副本名 · 形态」 */
   copyName?: string;
-  /** 右栏形态下拉：直接切到另一种宿主 */
+  /** 右栏形态网格：直接切到另一种宿主 */
   place?(kind: string): void;
 }
 
@@ -50,6 +50,20 @@ const MOBILE_SHAPES = new Set(['float', 'left', 'right', 'tab']);
 const shapesForUi = (): Array<[string, string]> => (
   Platform.isMobile ? SHAPES.filter(([kind]) => MOBILE_SHAPES.has(kind)) : SHAPES
 );
+
+const SHAPE_ICONS: Record<string, string> = {
+  float: 'app-window',
+  left: 'panel-left',
+  right: 'panel-right',
+  tab: 'file',
+  bottom: 'panel-bottom',
+  island: 'smartphone',
+  'edge-left': 'chevrons-left',
+  'edge-right': 'chevrons-right',
+  ribbon: 'layout-grid',
+  statusbar: 'activity',
+  header: 'layout-template',
+};
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -78,7 +92,6 @@ export class Panel {
     root.innerHTML = this.frameHtml();
     this.root = root;
     this.bind(root);
-    this.installTilt(root);
     this.render();
     return root;
   }
@@ -96,15 +109,18 @@ export class Panel {
   setHostLabel(label: string): void {
     this.hostLabel = label;
     const el = this.root?.querySelector<HTMLElement>('.bzhm-now');
-    if (el) el.textContent = `当前：${this.copyName} · ${label}`;
+    if (el) el.textContent = `${this.copyName} · ${label}`;
   }
 
-  /** 当前形态：同步右栏下拉与「当前：…」 */
+  /** 当前形态：同步右栏形态网格与「当前 · …」 */
   setHost(kind: string, label: string): void {
     this.hostKind = kind;
     this.setHostLabel(label);
-    const select = this.root?.querySelector<HTMLSelectElement>('.bzhm-shape');
-    if (select && select.value !== kind) select.value = kind;
+    this.root?.querySelectorAll<HTMLElement>('.bzhm-shape-btn').forEach((el) => {
+      const on = el.dataset.shape === kind;
+      el.classList.toggle('bzhm-shape-btn--on', on);
+      el.setAttribute('aria-pressed', String(on));
+    });
   }
 
   setCopyName(name: string): void {
@@ -120,6 +136,11 @@ export class Panel {
     const tiles = root.querySelector<HTMLElement>('.bzhm-tiles');
     if (!list) return;
     const all = this.api.entries();
+    const count = String(all.length).padStart(2, '0');
+    const cnt = root.querySelector<HTMLElement>('.bzhm-cnt[data-count="entries"]');
+    if (cnt) cnt.textContent = count;
+    const flowCount = root.querySelector<HTMLElement>('.bzhm-flow-count');
+    if (flowCount) flowCount.textContent = count;
     if (!all.length) {
       list.innerHTML = this.emptyHtml();
       if (tiles) tiles.innerHTML = '';
@@ -151,39 +172,76 @@ export class Panel {
         </div>
         <div class="bzhm-head">
           <div class="bzhm-week" role="group" aria-label="近七天">${this.weekHtml()}</div>
+          <span class="bzhm-head-div"></span>
           <span class="bzhm-date">${this.dateText()}</span>
-          <button type="button" class="bzhm-copy" data-home-copy aria-label="复制面板" title="复制面板"></button>
-          <button type="button" class="bzhm-close" data-home-close aria-label="关闭" title="关闭"></button>
+          <div class="bzhm-head-acts">
+            <button type="button" class="bzhm-icb bzhm-copy" data-home-copy aria-label="复制面板" title="复制面板"></button>
+            <button type="button" class="bzhm-icb bzhm-close" data-home-close aria-label="关闭" title="关闭"></button>
+          </div>
         </div>
         <div class="bzhm-body">
           <div class="bzhm-grid">
-            <div class="bzhm-entries" aria-label="入口"></div>
-            <div class="bzhm-tiles"></div>
+            <div class="bzhm-entries-col">
+              <div class="bzhm-col-head">
+                <span class="bzhm-lbl">入口</span>
+                <span class="bzhm-cnt" data-count="entries">00</span>
+              </div>
+              <div class="bzhm-entries" aria-label="入口"></div>
+              <div class="bzhm-tiles"></div>
+              <div class="bzhm-meta">
+                <span class="bzhm-tdots"><i></i><i></i><i></i></span>
+                <span>只放入口</span>
+              </div>
+            </div>
             <div class="bzhm-flow">
-              <div class="bzhm-timeline">
+              <div class="bzhm-flow-card">
+                <div class="bzhm-flow-head">
+                  <span class="bzhm-lbl">入口面板</span>
+                  <span class="bzhm-mono bzhm-flow-count">00</span>
+                </div>
                 <div class="bzhm-flow-empty">
-                  这里只放入口，不放内容。<br />
-                  点左边任意一行——<b>读书</b>、复习、记账本，<br />
-                  都在各自的窗里打开。
+                  <span class="bzhm-flow-ring" data-icon="inbox" aria-hidden="true"></span>
+                  <span class="bzhm-flow-t">这里只放入口</span>
+                  <span class="bzhm-flow-d">点左边任意一行，<br>在各自的窗里打开。</span>
+                  <span class="bzhm-flow-go">从左边开始 <span class="bzhm-flow-go-ic" data-icon="chevron-right" aria-hidden="true"></span></span>
+                </div>
+                <div class="bzhm-flow-foot">
+                  <span class="bzhm-tdots"><i></i><i></i><i></i></span>
+                  <span class="bzhm-mono">通用入口层</span>
                 </div>
               </div>
             </div>
             <div class="bzhm-next">
-              <div class="bzhm-sec-t bzhm-sec-t--ai">换 个 形 态</div>
-              <span class="bzhm-shape-wrap">
-                <select class="bzhm-shape" aria-label="切换面板形态">
-                  ${shapesForUi().map(([kind, label]) => `<option value="${kind}"${kind === this.hostKind ? ' selected' : ''}>${label}</option>`).join('')}
-                </select>
-              </span>
-              <div class="bzhm-pr" role="button" tabindex="0" title="拖动顶部横杠换形态">
-                <div class="bzhm-pr-h">拖住顶部横杠</div>
-                <div>松手落在侧栏、标签页、底栏或者灵动岛。</div>
-                <span class="bzhm-pr-go bzhm-now">当前：${escapeHtml(this.copyName)} · ${escapeHtml(this.hostLabel)}</span>
+              <div class="bzhm-col-head">
+                <span class="bzhm-lbl">形态</span>
+                <span class="bzhm-cnt">${shapesForUi().length}</span>
+              </div>
+              <div class="bzhm-shapes">${this.shapeHtml()}</div>
+              <div class="bzhm-tip">
+                <div class="bzhm-tip-h">
+                  <span class="bzhm-tip-ic" data-icon="grip-horizontal" aria-hidden="true"></span>
+                  <span>拖住顶部横杠</span>
+                </div>
+                <div class="bzhm-tip-d">松手落在侧栏、标签页、底栏或灵动岛。</div>
+                <div class="bzhm-tip-now">
+                  <span>当前</span>
+                  <b class="bzhm-now">${escapeHtml(this.copyName)} · ${escapeHtml(this.hostLabel)}</b>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>`;
+  }
+
+  private shapeHtml(): string {
+    return shapesForUi().map(([kind, label]) => {
+      const on = kind === this.hostKind;
+      return `<button type="button" class="bzhm-shape-btn${on ? ' bzhm-shape-btn--on' : ''}"`
+        + ` data-shape="${kind}" aria-pressed="${on}" title="切换到${label}">`
+        + `<span class="bzhm-shape-ic" data-icon="${SHAPE_ICONS[kind] || 'square'}" aria-hidden="true"></span>`
+        + `<span>${label}</span></button>`;
+    }).join('');
   }
 
   /** 近 7 天倒排：今天在最左，往右越早（bz 首页同款；今天用墨块标记） */
@@ -198,7 +256,7 @@ export class Panel {
       out.push(
         `<div role="button" tabindex="0" class="bzhm-wk${today ? ' bzhm-wk--sel' : ''}"`
         + ` data-day="${key}" aria-pressed="${today}" aria-label="${today ? '今天' : `周${wd}`}">`
-        + `<i></i><span class="bzhm-wk-n">${wd}</span></div>`,
+        + `<b>${d.getDate()}</b><span>${wd}</span></div>`,
       );
     }
     return out.join('');
@@ -206,30 +264,9 @@ export class Panel {
 
   private dateText(): string {
     const now = new Date();
-    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} `
-      + `周${WEEKDAYS[(now.getDay() + 6) % 7]} · ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-  }
-
-  /** 右栏提示卡：3D 倾斜 + 跟手光斑（bz 首页预告卡同款动效） */
-  private installTilt(root: HTMLElement): void {
-    const card = root.querySelector<HTMLElement>('.bzhm-pr');
-    if (!card) return;
-    card.classList.add('bzhm-tilt');
-    const glare = document.createElement('div');
-    glare.className = 'bzhm-glare';
-    card.appendChild(glare);
-    if (!(window.matchMedia?.('(hover: hover)').matches ?? false)) return;
-    card.addEventListener('pointermove', (e) => {
-      const r = card.getBoundingClientRect();
-      const px = (e.clientX - r.left) / Math.max(1, r.width);
-      const py = (e.clientY - r.top) / Math.max(1, r.height);
-      card.style.setProperty('--gx', `${Math.round(px * 100)}%`);
-      card.style.setProperty('--gy', `${Math.round(py * 100)}%`);
-      card.style.transform = `perspective(700px) rotateX(${((0.5 - py) * 6).toFixed(2)}deg) rotateY(${((px - 0.5) * 6).toFixed(2)}deg)`;
-    });
-    card.addEventListener('pointerleave', () => {
-      card.style.transform = '';
-    });
+    const wd = WEEKDAYS[(now.getDay() + 6) % 7];
+    return `${now.getFullYear()}.${pad2(now.getMonth() + 1)}.${pad2(now.getDate())} `
+      + `<span class="bzhm-dim">周${wd}</span>`;
   }
 
   private entryHtml(e: BzHomeEntry, tile: boolean): string {
@@ -251,7 +288,7 @@ export class Panel {
     return `<div class="bzhm-empty">
       <span class="bzhm-empty-ic"></span>
       <span class="bzhm-empty-t">还没有入口</span>
-      <span class="bzhm-empty-d">其他插件可用 <code>window.bzHome.register({ id, name, icon, command })</code> 注册；装了 bz 会自动收它的域入口。</span>
+      <span class="bzhm-empty-d">在设置里添加入口，或安装 bz 后自动接入。</span>
     </div>`;
   }
 
@@ -260,6 +297,13 @@ export class Panel {
     if (closeBtn) setIcon(closeBtn, 'x');
     const copyBtn = root.querySelector<HTMLElement>('.bzhm-copy');
     if (copyBtn) setIcon(copyBtn, 'copy');
+    root.querySelectorAll<HTMLElement>('.bzhm-shape-ic').forEach((el) => {
+      setIcon(el, el.dataset.icon || 'square');
+    });
+    root.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => {
+      if (el.classList.contains('bzhm-shape-ic')) return;
+      setIcon(el, el.dataset.icon || 'box');
+    });
     const list = root.querySelector<HTMLElement>('.bzhm-entries');
     const tiles = root.querySelector<HTMLElement>('.bzhm-tiles');
     // 隐藏时（窄容器用瓦片）scrollTop 会被浏览器清零，这时不能把记忆值覆盖掉
@@ -278,14 +322,16 @@ export class Panel {
         });
       });
     });
-    root.querySelector<HTMLSelectElement>('.bzhm-shape')?.addEventListener('change', (e) => {
-      const select = e.target as HTMLSelectElement;
-      this.api.place?.(select.value);
-    });
     root.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       if (target.closest('[data-home-copy]')) {
         this.api.duplicate?.();
+        return;
+      }
+      const shape = target.closest<HTMLElement>('[data-shape]');
+      if (shape) {
+        const kind = shape.dataset.shape || '';
+        if (kind && kind !== this.hostKind) this.api.place?.(kind);
         return;
       }
       const row = target.closest('.bzhm-erow, .bzhm-m-tile') as HTMLElement | null;
