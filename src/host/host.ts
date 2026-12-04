@@ -80,7 +80,16 @@ export class HostManager {
     moved: boolean;
     fromFloat: boolean;
     fromCompact: boolean;
+    fromTabHeader: boolean;
     root: HTMLElement;
+  } | null = null;
+  /** 标签头 → 它所属的 leaf，window 级拦截时用来认「这块标签是不是我们自己的」 */
+  private tabHeaderLeaves = new WeakMap<HTMLElement, WorkspaceLeaf>();
+  /** 原生标签拖拽拦截器：只要装一次，dispose 时摘掉 */
+  private tabDragGuard: {
+    pointerdown: (e: PointerEvent) => void;
+    mousedown: (e: MouseEvent) => void;
+    dragstart: (e: DragEvent) => void;
   } | null = null;
   private zone: DropZone | null = null;
   /** 缩略形态点击兼作拖动：拖完的 click 要吞掉，别又展开浮窗 */
@@ -813,23 +822,68 @@ export class HostManager {
 
   /**
    * 原生标签头也当拖动手柄：面板变成标签后，用户第一反应是拖标签本身，
-   * 不是拖里面那条 12px 细杠。拖标签头时接管成形态迁移，并挡掉原生标签拖拽。
+   * 不是拖里面那条 12px 细杠。
+   *
+   * 这里必须把 Obsidian 自己的标签拖拽挡掉：标签头是 draggable 元素，原生
+   * 拖拽一启动（dragstart → workspace.onDragLeaf）浏览器就会发 pointercancel，
+   * 我们的 pointermove 链断在第 0.5 米，落点判定压根跑不到——于是拖到屏幕
+   * 中间只会被原生拖成主区域标签，拖到功能区也没反应。
+   *
+   * 拦截点放在 window 的捕获阶段：比标签头自己的 dragstart 监听更早执行，
+   * 还能顺手让 mousedown / pointerdown 不再往下传，原生拖拽连起手都不会有。
    */
   private bindTabHeader(leaf: WorkspaceLeaf): void {
     const el = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
-    if (!el || el.dataset.bzDragBound === '1') return;
+    if (!el) return;
+    this.tabHeaderLeaves.set(el, leaf);
+    this.guardNativeTabDrag();
+    if (el.dataset.bzDragBound === '1') return;
     el.dataset.bzDragBound = '1';
+    el.dataset.bzHomeTab = '1';
     el.setAttribute('title', '拖动标签换形态');
-    el.addEventListener('pointerdown', (e) => {
+    // 双保险：有些版本会重新把标签头设成可拖，窗口级 dragstart 拦截仍兜底
+    el.setAttribute('draggable', 'false');
+  }
+
+  /** 装一次 window 级拦截；点关闭按钮要放行，不能把关闭也吃了 */
+  private guardNativeTabDrag(): void {
+    if (this.tabDragGuard) return;
+    const headerOf = (target: EventTarget | null): HTMLElement | null => {
+      const el = target as Element | null;
+      if (!el || typeof el.closest !== 'function') return null;
+      const header = el.closest('.workspace-tab-header[data-bz-home-tab="1"]') as HTMLElement | null;
+      return header && this.tabHeaderLeaves.has(header) ? header : null;
+    };
+    const isCloseButton = (target: EventTarget | null): boolean => {
+      const el = target as Element | null;
+      return !!el && typeof el.closest === 'function'
+        && !!el.closest('.workspace-tab-header-inner-close-button');
+    };
+    const pointerdown = (e: PointerEvent): void => {
       if (e.button !== 0) return;
-      const target = e.target as Element;
-      if (target.closest('.workspace-tab-header-inner-close-button')) return;
+      const header = headerOf(e.target);
+      if (!header || isCloseButton(e.target)) return;
+      // 拦在 Obsidian 前面：标签头的 pointerdown/mousedown 监听都不再收到
+      e.stopPropagation();
       this.beginDrag(e, true);
-    }, true);
-    el.addEventListener('dragstart', (e) => {
+    };
+    const mousedown = (e: MouseEvent): void => {
+      if (e.button !== 0) return;
+      if (!headerOf(e.target) || isCloseButton(e.target)) return;
+      // 标签头默认聚焦/选字会跟我们的拖动打架；click 不受 preventDefault 影响
       e.preventDefault();
       e.stopPropagation();
-    }, true);
+    };
+    const dragstart = (e: DragEvent): void => {
+      if (!headerOf(e.target)) return;
+      // 核心：原生标签拖拽（workspace.onDragLeaf）到不了标签头
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('pointerdown', pointerdown, true);
+    window.addEventListener('mousedown', mousedown, true);
+    window.addEventListener('dragstart', dragstart, true);
+    this.tabDragGuard = { pointerdown, mousedown, dragstart };
   }
 
   /** 缩略形态：整个入口都能拖，点一下仍是原来的展开/打开行为 */
@@ -896,6 +950,7 @@ export class HostManager {
       moved: false,
       fromFloat,
       fromCompact,
+      fromTabHeader,
       root,
     };
     if (fromFloat) {
@@ -1174,6 +1229,12 @@ export class HostManager {
       this.saveTimer = null;
     }
     this.removeEsc();
+    if (this.tabDragGuard) {
+      window.removeEventListener('pointerdown', this.tabDragGuard.pointerdown, true);
+      window.removeEventListener('mousedown', this.tabDragGuard.mousedown, true);
+      window.removeEventListener('dragstart', this.tabDragGuard.dragstart, true);
+      this.tabDragGuard = null;
+    }
     this.floatResizeObserver?.disconnect();
     this.floatResizeObserver = null;
     this.clearGhost();
