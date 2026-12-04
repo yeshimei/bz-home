@@ -89,35 +89,37 @@
 /* 浮窗可自由拉伸：右下角手柄的三角不画（bz 首页没有这个角标），热区还在 */
 .bz-home-host--float .bzhm-panel::-webkit-resizer { background: transparent; border: 0; }
 
-/* ---------- 拖动横杠（浮窗特有，bz 首页没有）：绝对定位不占布局，hover 才显形 ---------- */
+/* ---------- 拖动横杠（浮窗特有，bz 首页没有）
+
+   热区 = 面板顶部整条 12px（左中右都能按），横线只是视觉提示、不吃事件；
+   绝对定位不占布局，hover 才显形，静止画面与 bz 首页一致。 ---------- */
 
 .bzhm-grip {
   position: absolute;
   top: 0;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
   z-index: 6;
-  height: 14px;
-  padding: 0 24px;
+  height: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: grab;
   touch-action: none;
   opacity: 0;
   transition: opacity var(--bz-dur-fast) ease;
 }
 .bzhm-panel:hover .bzhm-grip { opacity: 1; }
+.bzhm-grip:active { cursor: grabbing; }
 .bzhm-grip-bar {
-  pointer-events: auto;
-  cursor: grab;
+  pointer-events: none;
   width: 44px;
   height: 4px;
   border-radius: 999px;
   background: var(--h-line);
   transition: background var(--bz-dur-fast) ease, width var(--bz-dur-fast) ease;
 }
-.bzhm-grip:active .bzhm-grip-bar { cursor: grabbing; }
 .bzhm-grip:hover .bzhm-grip-bar { width: 58px; background: var(--h-dim); }
 
 /* ---------- 头行：近七天周历 + 日期（bz 首页同款尺寸） ---------- */

@@ -12,7 +12,7 @@
  *  - status     状态栏
  *  - header     标签页右上角操作图标区
  *
- * 拖动入口是面板顶部的横杠（.bz-home-grip）：拖动时逐区高亮，松手就搬家；
+ * 拖动入口是面板顶部整条 12px（.bzhm-grip）：拖动时逐区高亮，松手就搬家；
  * 搬家只移动同一个 DOM 节点，不重建内容。
  */
 import type { WorkspaceLeaf } from 'obsidian';
@@ -189,7 +189,7 @@ export class HostManager {
     layer.style.display = '';
     root.classList.add('bz-home-host--float');
     root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge');
-    if (this.floatPos) this.applyFloatPos(root, this.floatPos);
+    if (this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
     else {
       root.classList.remove('bz-home-host--positioned');
       root.style.left = '';
@@ -222,6 +222,19 @@ export class HostManager {
     root.classList.add('bz-home-host--positioned');
     root.style.left = `${Math.round(pos.x)}px`;
     root.style.top = `${Math.round(pos.y)}px`;
+  }
+
+  /** 恢复记忆位置时夹回视口：换过显示器 / 改过缩放后，旧坐标可能整块落在屏幕外 */
+  private clampFloatPos(root: HTMLElement, pos: { x: number; y: number }): { x: number; y: number } {
+    const r = root.getBoundingClientRect();
+    const w = r.width || 880;
+    const h = r.height || 680;
+    const maxX = Math.max(8, window.innerWidth - w - 8);
+    const maxY = Math.max(8, window.innerHeight - h - 8);
+    return {
+      x: Math.min(Math.max(8, pos.x), maxX),
+      y: Math.min(Math.max(8, pos.y), maxY),
+    };
   }
 
   /* ==================== 原生侧栏 / 标签页 ==================== */
@@ -598,8 +611,8 @@ export class HostManager {
       if (e.key !== 'Escape') return;
       const root = this.panel.get();
       if (!root) return;
-      const active = document.activeElement as HTMLElement | null;
-      if (active && root.contains(active) && active.closest('.bz-home-search')) return; // 搜索框自己处理
+      // 有模态框开着（安装窗 / 别的插件的引导窗）时，Esc 归它，别顺带把面板也关了
+      if (document.querySelector('.modal-container')) return;
       this.close();
     };
     document.addEventListener('keydown', this.escHandler, true);
@@ -620,7 +633,7 @@ export class HostManager {
         if ((e.target as Element).closest('[data-home-close]')) this.close();
       });
     }
-    const grip = root.querySelector<HTMLElement>('.bz-home-grip');
+    const grip = root.querySelector<HTMLElement>('.bzhm-grip');
     if (!grip || grip.dataset.bzBound === '1') return;
     grip.dataset.bzBound = '1';
     grip.addEventListener('pointerdown', (e) => this.beginDrag(e));
@@ -632,9 +645,9 @@ export class HostManager {
     if (!root) return;
     e.preventDefault();
     e.stopPropagation();
-    const grip = e.target as HTMLElement;
+    const grip = (e.target as Element).closest('.bzhm-grip') as HTMLElement | null;
     try {
-      grip.setPointerCapture?.(e.pointerId);
+      grip?.setPointerCapture?.(e.pointerId);
     } catch {
       /* 合成事件/已释放的指针：没有 capture 也能靠 window 监听完成拖动 */
     }
