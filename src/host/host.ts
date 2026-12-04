@@ -20,14 +20,14 @@ import { Notice, setIcon } from 'obsidian';
 import type BzHomePlugin from '../main';
 import type { BzHomeEntry } from '../registry';
 import type { Panel } from '../panel';
-import { HOME_VIEW_TYPE, HomeView } from './view';
+import { HomeView } from './view';
 
 export type HostKind =
   | 'float' | 'left' | 'right' | 'tab'
   | 'bottom' | 'island' | 'edge-left' | 'edge-right'
   | 'ribbon' | 'statusbar' | 'header';
 
-const KIND_NAME: Record<HostKind, string> = {
+export const KIND_NAME: Record<HostKind, string> = {
   float: '浮窗',
   left: '左栏页',
   right: '右栏页',
@@ -40,6 +40,9 @@ const KIND_NAME: Record<HostKind, string> = {
   statusbar: '状态栏',
   header: '页眉图标',
 };
+
+/** 多份浮窗叠在一起时，最近碰过的那份在最上面；上限压在原生弹窗 50 之下 */
+let floatZ = 20;
 
 /** 旧版 data.json 里的形态 id（dock / status）→ 现行 id，读到时静默迁移 */
 const LEGACY_KIND: Record<string, HostKind> = {
@@ -62,6 +65,7 @@ export class HostManager {
   kind: HostKind = 'float';
   private plugin: BzHomePlugin;
   private panel: Panel;
+  private copyId: string;
   private floatPos: { x: number; y: number } | null = null;
   private floatSize: { w: number; h: number } | null = null;
   private floatResizeObserver: ResizeObserver | null = null;
@@ -89,9 +93,36 @@ export class HostManager {
   private saveTimer: number | null = null;
   private escHandler: ((e: KeyboardEvent) => void) | null = null;
 
-  constructor(plugin: BzHomePlugin, panel: Panel) {
+  constructor(plugin: BzHomePlugin, panel: Panel, copyId: string) {
     this.plugin = plugin;
     this.panel = panel;
+    this.copyId = copyId;
+    // 新建副本时 restore() 还没跑，先把持久化的位置/尺寸接住；否则 showFloat 的 persist 会把它写回 null
+    const data = plugin.getCopyData(copyId) as HostData;
+    if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
+      this.floatPos = { x: data.float.x, y: data.float.y };
+    }
+    if (data?.floatSize && Number.isFinite(data.floatSize.w) && Number.isFinite(data.floatSize.h)
+      && data.floatSize.w >= 300 && data.floatSize.h >= 260) {
+      this.floatSize = { w: data.floatSize.w, h: data.floatSize.h };
+    }
+    const raw = String(data?.kind || '');
+    this.kind = (LEGACY_KIND[raw] ?? (raw || 'float')) as HostKind;
+  }
+
+  private get viewType(): string {
+    return this.plugin.viewTypeOf(this.copyId);
+  }
+
+  /** 哪份面板被碰过，命令面板的 place/open 就作用于哪份 */
+  private markActive(): void {
+    this.plugin.setActiveCopy(this.copyId);
+  }
+
+  private raiseFloat(): void {
+    if (!this.floatLayer?.isConnected) return;
+    if (floatZ >= 44) floatZ = 20;
+    this.floatLayer.style.zIndex = String(++floatZ);
   }
 
   private get app(): any {
@@ -102,7 +133,7 @@ export class HostManager {
 
   /** 启动恢复：只挂常驻形态（底栏 / 灵动岛 / 贴边 / 图标入口），内容不自动打开 */
   async restore(): Promise<void> {
-    const data = this.plugin.getData() as HostData;
+    const data = this.plugin.getCopyData(this.copyId) as HostData;
     if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
       this.floatPos = { x: data.float.x, y: data.float.y };
     }
@@ -188,6 +219,7 @@ export class HostManager {
   /* ==================== 浮窗 ==================== */
 
   showFloat(): void {
+    this.markActive();
     this.clearPeripheral('bottom', 'island', 'edge');
     this.detachAllLeaves();
     const root = this.panel.ensure();
@@ -203,6 +235,7 @@ export class HostManager {
       root.style.left = '';
       root.style.top = '';
     }
+    this.raiseFloat();
     this.observeFloatResize(root);
     this.panel.setHostLabel(KIND_NAME.float);
     this.kind = 'float';
@@ -288,10 +321,17 @@ export class HostManager {
   async openSide(side: 'left' | 'right'): Promise<void> {
     this.clearPeripheral('bottom', 'island', 'edge');
     this.detachAllLeaves();
-    const leaf = await this.app.workspace.ensureSideLeaf(HOME_VIEW_TYPE, side, {
+    let leaf = await this.app.workspace.ensureSideLeaf(this.viewType, side, {
       active: true,
       reveal: true,
     });
+    if (this.isStaleLeaf(leaf)) {
+      leaf.detach();
+      leaf = await this.app.workspace.ensureSideLeaf(this.viewType, side, {
+        active: true,
+        reveal: true,
+      });
+    }
     await this.ensureView(leaf);
     if (leaf.view instanceof HomeView) this.attachToView(leaf.view);
     this.kind = side;
@@ -302,11 +342,15 @@ export class HostManager {
   async openTab(): Promise<void> {
     this.clearPeripheral('bottom', 'island', 'edge');
     // 只复用主区域的首页标签；侧栏里那份不算（否则「拖到标签栏」会把面板留在侧栏）
-    const existing = (this.app.workspace.getLeavesOfType(HOME_VIEW_TYPE) as WorkspaceLeaf[])
+    let existing = (this.app.workspace.getLeavesOfType(this.viewType) as WorkspaceLeaf[])
       .find((l) => this.sideOf(l) === null);
+    if (existing && this.isStaleLeaf(existing)) {
+      existing.detach();
+      existing = undefined;
+    }
     const leaf: WorkspaceLeaf = existing ?? this.app.workspace.getLeaf('tab');
     if (existing) this.app.workspace.revealLeaf(existing);
-    else await leaf.setViewState({ type: HOME_VIEW_TYPE, active: true });
+    else await leaf.setViewState({ type: this.viewType, active: true });
     await this.ensureView(leaf);
     if (leaf.view instanceof HomeView) this.attachToView(leaf.view);
     this.detachAllLeaves(leaf);
@@ -316,14 +360,22 @@ export class HostManager {
     this.persist();
   }
 
+  /** 热重载后旧插件留下的同类型视图：instanceof 不认，得换一个真正属于本轮插件的视图 */
+  private isStaleLeaf(leaf: WorkspaceLeaf | null | undefined): boolean {
+    if (!leaf) return false;
+    const view = leaf.view as { getViewType?: () => string } | null;
+    return view?.getViewType?.() === this.viewType && !(view instanceof HomeView);
+  }
+
   private async ensureView(leaf: WorkspaceLeaf): Promise<void> {
     if (!(leaf.view instanceof HomeView)) {
-      await leaf.setViewState({ type: HOME_VIEW_TYPE, active: true });
+      await leaf.setViewState({ type: this.viewType, active: true });
     }
   }
 
   /** 视图打开：面板根搬进视图容器 */
   attachToView(view: HomeView): void {
+    this.markActive();
     const root = this.panel.ensure();
     if (root.parentElement !== view.contentEl) view.contentEl.appendChild(root);
     root.classList.add('bz-home-host--embedded');
@@ -357,6 +409,7 @@ export class HostManager {
   /* ==================== 底部 Dock ==================== */
 
   mountBottom(): void {
+    this.markActive();
     this.detachAllLeaves();
     this.clearPeripheral('island', 'edge', 'ribbon', 'statusbar', 'header');
     this.hideFloat();
@@ -366,7 +419,7 @@ export class HostManager {
     dock.className = 'bz-home-bottom';
     const items = document.createElement('div');
     items.className = 'bz-home-bottom-items';
-    for (const e of this.plugin.registry.list().slice(0, 12)) {
+    for (const e of this.plugin.entriesFor(this.copyId).slice(0, 12)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'bz-home-bottom-item';
@@ -406,6 +459,7 @@ export class HostManager {
   /* ==================== 顶部灵动岛 ==================== */
 
   mountIsland(): void {
+    this.markActive();
     this.detachAllLeaves();
     this.clearPeripheral('bottom', 'edge', 'ribbon', 'statusbar', 'header');
     this.hideFloat();
@@ -424,7 +478,7 @@ export class HostManager {
     time.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const sub = document.createElement('span');
     sub.className = 'bz-home-island-sub';
-    sub.textContent = `${this.plugin.registry.list().length} 个入口`;
+    sub.textContent = `${this.plugin.entriesFor(this.copyId).length} 个入口`;
     island.append(dot, time, sub);
     island.addEventListener('click', () => this.showFloat());
     document.body.appendChild(island);
@@ -436,6 +490,7 @@ export class HostManager {
   /* ==================== 贴边自动显隐 ==================== */
 
   mountEdge(side: 'left' | 'right'): void {
+    this.markActive();
     this.detachAllLeaves();
     this.clearPeripheral('bottom', 'island', 'ribbon', 'statusbar', 'header');
     this.hideFloat();
@@ -511,6 +566,7 @@ export class HostManager {
   /* ==================== 图标入口（ribbon / 状态栏 / 右上角） ==================== */
 
   mountRibbonEntry(): void {
+    this.markActive();
     this.detachAllLeaves();
     this.clearPeripheral('bottom', 'island', 'edge', 'statusbar', 'header');
     this.hideFloat();
@@ -523,6 +579,7 @@ export class HostManager {
   }
 
   mountStatusbarEntry(): void {
+    this.markActive();
     this.detachAllLeaves();
     this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'header');
     this.hideFloat();
@@ -540,6 +597,7 @@ export class HostManager {
   }
 
   mountHeaderEntry(): void {
+    this.markActive();
     this.detachAllLeaves();
     this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar');
     this.hideFloat();
@@ -565,6 +623,11 @@ export class HostManager {
 
   /** 点入口：执行命令 / 回调；浮窗形态下让位 */
   runEntry(entry: BzHomeEntry): void {
+    if (entry.target) {
+      this.dismissForNavigation();
+      void this.plugin.runEntry(entry, this.copyId);
+      return;
+    }
     let ok = false;
     try {
       if (entry.run) {
@@ -577,15 +640,25 @@ export class HostManager {
       console.error('[bz-home] 入口执行失败', entry.id, e);
     }
     if (!ok) new Notice(`「${entry.name}」暂时不可用`);
+    this.dismissForNavigation();
+  }
+
+  /** 打开内容后让出位置：浮窗/贴边收起；侧栏页、标签页留着，内容在新标签里打开 */
+  private dismissForNavigation(): void {
     const root = this.panel.get();
-    if (root && this.ownerOf(root) === 'float') this.hideFloat();
+    if (!root) return;
+    const owner = this.ownerOf(root);
+    if (owner === 'float') this.hideFloat();
+    else if (owner === 'edge-left' || owner === 'edge-right') {
+      this.edgeEl?.classList.remove('bz-home-edge--open');
+    }
   }
 
   /* ==================== 形态切换 / 清理 ==================== */
 
   /** 关掉所有由本插件创建的原生页（迁移到缩略形态时先收走，避免留下空标签） */
   private detachAllLeaves(except?: WorkspaceLeaf): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW_TYPE) as WorkspaceLeaf[]) {
+    for (const leaf of this.app.workspace.getLeavesOfType(this.viewType) as WorkspaceLeaf[]) {
       if (leaf === except) continue;
       leaf.detach();
     }
@@ -645,7 +718,7 @@ export class HostManager {
   }
 
   private hostLeaf(root: HTMLElement): WorkspaceLeaf | null {
-    for (const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW_TYPE) as WorkspaceLeaf[]) {
+    for (const leaf of this.app.workspace.getLeavesOfType(this.viewType) as WorkspaceLeaf[]) {
       const view = leaf.view as unknown as { contentEl?: HTMLElement };
       if (view?.contentEl?.contains(root)) return leaf;
     }
@@ -681,6 +754,13 @@ export class HostManager {
       root.addEventListener('click', (e) => {
         if ((e.target as Element).closest('[data-home-close]')) this.close();
       });
+    }
+    if (root.dataset.bzRaiseBound !== '1') {
+      root.dataset.bzRaiseBound = '1';
+      root.addEventListener('pointerdown', () => {
+        this.markActive();
+        this.raiseFloat();
+      }, true);
     }
     const grip = root.querySelector<HTMLElement>('.bzhm-grip');
     if (!grip || grip.dataset.bzBound === '1') return;
@@ -954,13 +1034,21 @@ export class HostManager {
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
       const data: HostData = { kind: this.kind, float: this.floatPos, floatSize: this.floatSize };
-      this.plugin.patchData(data);
+      this.plugin.patchCopy(this.copyId, data);
     }, 250);
   }
 
   /** 切 tab 时把「右上角图标」补到新的激活视图 */
   onActiveLeafChange(): void {
     if (this.kind === 'header') this.installHeaderAction();
+  }
+
+  /** 删除整份副本：先关掉它自己的原生页，再摘宿主 */
+  destroy(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(this.viewType) as WorkspaceLeaf[]) {
+      leaf.detach();
+    }
+    this.dispose();
   }
 
   /** 插件卸载：摘掉所有自绘宿主 */

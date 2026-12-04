@@ -12,6 +12,27 @@
 
 import { FALLBACK_ORDER, SKIP_COMMANDS, knownOf } from './known';
 
+export type EntryTargetKind =
+  | 'command'
+  | 'note'
+  | 'file'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'link'
+  | 'script';
+
+/** 点击入口后去哪：命令、库内文件、外链或一段脚本 */
+export interface EntryTarget {
+  kind: EntryTargetKind;
+  /** command 用 */
+  command?: string;
+  /** 库内文件（note/file/image/video/audio/script）用，路径相对库根 */
+  path?: string;
+  /** link 用 */
+  url?: string;
+}
+
 export interface BzHomeEntry {
   /** 唯一 id（自动发现用命令 id；外部注册用对方给的 id） */
   id: string;
@@ -26,6 +47,8 @@ export interface BzHomeEntry {
   command?: string;
   /** 点击执行的回调（同进程插件可直接给函数） */
   run?: () => void | Promise<void>;
+  /** 内容入口：命令 / 笔记 / 文件 / 链接 / 脚本（有 target 时优先于 command） */
+  target?: EntryTarget;
   /** 来源标签：bz / 插件 id / 手动 */
   owner?: string;
   /** 排序权重（小的在前；缺省按名称） */
@@ -51,7 +74,6 @@ function stripPrefix(name: string, prefix: string): string {
 
 export class EntryRegistry {
   private entries = new Map<string, BzHomeEntry>();
-  private hidden = new Set<string>();
 
   /** 主动注册（重复 id 覆盖；owner 可用于分组/清理） */
   register(entry: BzHomeEntry): void {
@@ -79,32 +101,15 @@ export class EntryRegistry {
 
   /** 全部入口（按 order 排；同 order 保持注册顺序，不再按名字重排） */
   list(): BzHomeEntry[] {
-    const all = [...this.entries.values()].filter((e) => !this.hidden.has(e.id));
+    const all = [...this.entries.values()];
     // Array.prototype.sort 是稳定排序：order 相同即保持 Map 的插入序（= bz 命令表的注册序）
     all.sort((a, b) => (a.order ?? FALLBACK_ORDER) - (b.order ?? FALLBACK_ORDER));
     return all;
   }
 
-  /** 含隐藏项（设置/管理界面用） */
+  /** 与 list 同义，设置/管理界面用 */
   all(): BzHomeEntry[] {
-    return [...this.entries.values()];
-  }
-
-  isHidden(id: string): boolean {
-    return this.hidden.has(id);
-  }
-
-  setHidden(id: string, hidden: boolean): void {
-    if (hidden) this.hidden.add(id);
-    else this.hidden.delete(id);
-  }
-
-  hiddenIds(): string[] {
-    return [...this.hidden];
-  }
-
-  restoreHidden(ids: string[] | undefined): void {
-    this.hidden = new Set(Array.isArray(ids) ? ids.map(String) : []);
+    return this.list();
   }
 
   /**

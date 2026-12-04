@@ -13,7 +13,7 @@
 
 .bz-home-host--float {
   position: fixed;
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   transform: translate(-50%, -50%);
   left: 50%;
   top: 50%;
@@ -39,7 +39,7 @@
 .bz-home-float-layer {
   position: fixed;
   inset: 0;
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   pointer-events: none;
   overflow: hidden;
 }
@@ -88,7 +88,7 @@
   /* 避开顶部标签条与底部状态栏，贴边面板展开时不盖住原生控件 */
   top: 42px;
   bottom: 26px;
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   display: flex;
   align-items: stretch;
   pointer-events: none;
@@ -142,7 +142,7 @@
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -191,7 +191,7 @@
   top: 8px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: calc(var(--bz-z-panel, 90) + 2);
+  z-index: calc(var(--bz-z-panel, 40) + 2);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -232,7 +232,7 @@
 
 .bz-home-drag-ghost {
   position: fixed;
-  z-index: calc(var(--bz-z-panel, 90) + 5);
+  z-index: calc(var(--bz-z-panel, 40) + 5);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -256,7 +256,7 @@
 
 .bz-home-drop-hint {
   position: fixed;
-  z-index: calc(var(--bz-z-panel, 90) + 6);
+  z-index: calc(var(--bz-z-panel, 40) + 6);
   display: none;
   align-items: center;
   justify-content: center;

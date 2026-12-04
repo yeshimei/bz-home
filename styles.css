@@ -192,10 +192,34 @@
   pointer-events: none;
 }
 .bzhm-close svg { width: 14px; height: 14px; flex: none; }
+/* 复制钮：挨着关闭钮，同样 hover 才现 */
+.bzhm-panel .bzhm-copy {
+  position: absolute;
+  right: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--h-dim);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+.bzhm-copy svg { width: 14px; height: 14px; flex: none; }
 @media (hover: hover) {
-  .bzhm-head:hover .bzhm-close { opacity: 1; pointer-events: auto; }
+  .bzhm-head:hover .bzhm-close,
+  .bzhm-head:hover .bzhm-copy { opacity: 1; pointer-events: auto; }
   .bzhm-head:hover .bzhm-date { opacity: 0; }
-  .bzhm-panel .bzhm-close:hover { color: var(--h-ink); border-color: var(--h-line); background: var(--h-card); }
+  .bzhm-panel .bzhm-close:hover,
+  .bzhm-panel .bzhm-copy:hover { color: var(--h-ink); border-color: var(--h-line); background: var(--h-card); }
 }
 
 /* ---------- 三栏（bz 首页 .bz-home-grid） ---------- */
@@ -229,11 +253,10 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 7px var(--bz-space-sm) 7px 6px;
+  padding: 8px var(--bz-space-sm) 8px 6px;
   border-radius: var(--bz-radius-sm);
   cursor: pointer;
   border: 0;
-  border-bottom: 1px solid var(--h-line);
   background: none;
   font-family: inherit;
   color: inherit;
@@ -395,10 +418,10 @@
     background: var(--h-bg);
     padding: 14px var(--bz-space-lg) 10px;
   }
-  .bzhm-panel .bzhm-close {
+  .bzhm-panel .bzhm-close,
+  .bzhm-panel .bzhm-copy {
     position: static;
     transform: none;
-    margin-left: auto;
     width: 36px;
     height: 36px;
     border: 1px solid var(--h-line);
@@ -408,7 +431,10 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .bzhm-close svg { width: 16px; height: 16px; }
+  .bzhm-panel .bzhm-copy { margin-left: auto; }
+  .bzhm-panel .bzhm-close { margin-left: 8px; }
+  .bzhm-close svg,
+  .bzhm-copy svg { width: 16px; height: 16px; }
   .bzhm-body { padding: var(--bz-space-md) var(--bz-space-lg) var(--bz-space-xl); overflow-y: auto; }
   .bzhm-grid { display: flex; flex-direction: column; height: auto; margin-top: 0; }
   .bzhm-tiles { display: grid; grid-template-columns: 1fr; gap: var(--bz-space-sm); order: -1; }
@@ -545,6 +571,32 @@
 
 .bz-home-settings-desc { font-size: 12px; color: var(--text-muted); }
 .bz-home-settings-list { margin-top: 12px; }
+.bz-home-settings-list .setting-item { border-top: 0 !important; padding-top: 8px; padding-bottom: 8px; }
+.bz-home-settings-list .setting-item:hover { background: var(--background-modifier-hover); border-radius: 6px; }
+
+/* ---------- 添加/配置入口 ---------- */
+
+.bz-home-add-entry .setting-item { border-top: 0 !important; border-bottom: 0 !important; }
+.bz-home-form-hint { font-size: 12px; color: var(--text-muted); line-height: 1.55; }
+.bz-home-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.bz-home-form-actions button { padding: 5px 14px; border-radius: 7px; }
+
+.bz-home-copy-entries { display: flex; flex-direction: column; max-height: 70vh; }
+.bz-home-entries-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  flex: none;
+}
+.bz-home-entries-search { flex: 1; min-width: 120px; }
+.bz-home-entries-count { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.bz-home-entries-list { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.bz-home-entries-list .setting-item { border-top: 0 !important; border-bottom: 0 !important; padding-top: 7px; padding-bottom: 7px; }
+.bz-home-entries-list .setting-item:hover { background: var(--background-modifier-hover); border-radius: 6px; }
+
+.bz-home-confirm p { margin: 0 0 16px; color: var(--text-muted); line-height: 1.6; }
+.bz-home-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---------- src/host.css ---------- */
 /* ============================================================================
@@ -562,7 +614,7 @@
 
 .bz-home-host--float {
   position: fixed;
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   transform: translate(-50%, -50%);
   left: 50%;
   top: 50%;
@@ -588,7 +640,7 @@
 .bz-home-float-layer {
   position: fixed;
   inset: 0;
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   pointer-events: none;
   overflow: hidden;
 }
@@ -637,7 +689,7 @@
   /* 避开顶部标签条与底部状态栏，贴边面板展开时不盖住原生控件 */
   top: 42px;
   bottom: 26px;
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   display: flex;
   align-items: stretch;
   pointer-events: none;
@@ -691,7 +743,7 @@
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
-  z-index: var(--bz-z-panel, 90);
+  z-index: var(--bz-z-panel, 40);
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -740,7 +792,7 @@
   top: 8px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: calc(var(--bz-z-panel, 90) + 2);
+  z-index: calc(var(--bz-z-panel, 40) + 2);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -781,7 +833,7 @@
 
 .bz-home-drag-ghost {
   position: fixed;
-  z-index: calc(var(--bz-z-panel, 90) + 5);
+  z-index: calc(var(--bz-z-panel, 40) + 5);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -805,7 +857,7 @@
 
 .bz-home-drop-hint {
   position: fixed;
-  z-index: calc(var(--bz-z-panel, 90) + 6);
+  z-index: calc(var(--bz-z-panel, 40) + 6);
   display: none;
   align-items: center;
   justify-content: center;

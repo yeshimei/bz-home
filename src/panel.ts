@@ -23,6 +23,10 @@ export interface PanelApi {
   badge?(entry: BzHomeEntry): string;
   /** 该行是否灰化（外部插件没装好） */
   dim?(entry: BzHomeEntry): boolean;
+  /** 头部复制钮：复制当前面板副本 */
+  duplicate?(): void;
+  /** 副本名，右栏显示「当前：副本名 · 形态」 */
+  copyName?: string;
 }
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
@@ -33,12 +37,14 @@ export class Panel {
   root: HTMLElement | null = null;
   private api: PanelApi;
   private hostLabel = '浮窗';
+  private copyName = '面板';
   /** 两份列表各自记住滚动位置：形态切换只搬 DOM，窄容器会临时把列表 display:none，DOM 里的 scrollTop 会被清零 */
   private listScroll = 0;
   private tilesScroll = 0;
 
   constructor(api: PanelApi) {
     this.api = api;
+    this.copyName = api.copyName || '面板';
   }
 
   /** 建根（幂等）；返回内容根 */
@@ -67,7 +73,12 @@ export class Panel {
   setHostLabel(label: string): void {
     this.hostLabel = label;
     const el = this.root?.querySelector<HTMLElement>('.bzhm-now');
-    if (el) el.textContent = `当前：${label}`;
+    if (el) el.textContent = `当前：${this.copyName} · ${label}`;
+  }
+
+  setCopyName(name: string): void {
+    this.copyName = name;
+    this.setHostLabel(this.hostLabel);
   }
 
   /** 重新渲染（注册表变化 / 显示时）。重画前记住滚动位置：形态切换只搬 DOM，不该回到顶部 */
@@ -110,6 +121,7 @@ export class Panel {
         <div class="bzhm-head">
           <div class="bzhm-week" role="group" aria-label="近七天">${this.weekHtml()}</div>
           <span class="bzhm-date">${this.dateText()}</span>
+          <button type="button" class="bzhm-copy" data-home-copy aria-label="复制面板" title="复制面板"></button>
           <button type="button" class="bzhm-close" data-home-close aria-label="关闭" title="关闭"></button>
         </div>
         <div class="bzhm-body">
@@ -130,7 +142,7 @@ export class Panel {
               <div class="bzhm-pr" role="button" tabindex="0" title="拖动顶部横杠换形态">
                 <div class="bzhm-pr-h">拖住顶部横杠</div>
                 <div>松手落在侧栏、标签页、底栏或者灵动岛。</div>
-                <span class="bzhm-pr-go bzhm-now">当前：${this.hostLabel}</span>
+                <span class="bzhm-pr-go bzhm-now">当前：${escapeHtml(this.copyName)} · ${escapeHtml(this.hostLabel)}</span>
               </div>
             </div>
           </div>
@@ -210,6 +222,8 @@ export class Panel {
   private bind(root: HTMLElement): void {
     const closeBtn = root.querySelector<HTMLElement>('.bzhm-close');
     if (closeBtn) setIcon(closeBtn, 'x');
+    const copyBtn = root.querySelector<HTMLElement>('.bzhm-copy');
+    if (copyBtn) setIcon(copyBtn, 'copy');
     const list = root.querySelector<HTMLElement>('.bzhm-entries');
     const tiles = root.querySelector<HTMLElement>('.bzhm-tiles');
     // 隐藏时（窄容器用瓦片）scrollTop 会被浏览器清零，这时不能把记忆值覆盖掉
@@ -229,7 +243,12 @@ export class Panel {
       });
     });
     root.addEventListener('click', (e) => {
-      const row = (e.target as HTMLElement).closest('.bzhm-erow, .bzhm-m-tile') as HTMLElement | null;
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-home-copy]')) {
+        this.api.duplicate?.();
+        return;
+      }
+      const row = target.closest('.bzhm-erow, .bzhm-m-tile') as HTMLElement | null;
       if (!row) return;
       const id = row.dataset.entryId || '';
       const entry = this.api.entries().find((x) => x.id === id);
