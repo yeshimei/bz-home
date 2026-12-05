@@ -42,6 +42,8 @@ export class HomeView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.contentEl.addClass('bz-home-view-content');
+    // Obsidian 只给内置视图挂 data-type；自己补上，样式与外部脚本才认得出这是首页
+    this.contentEl.closest('.workspace-leaf-content')?.setAttribute('data-type', this.viewType);
     this.manager.attachToView(this);
   }
 

@@ -20,6 +20,7 @@ import { Notice, Platform, setIcon } from 'obsidian';
 import type BzHomePlugin from '../main';
 import type { BzHomeEntry } from '../registry';
 import type { Panel } from '../panel';
+import { brandHtml, entryGlyphHtml, formIconHtml } from '../panel';
 import { HomeView } from './view';
 
 export type HostKind =
@@ -77,6 +78,7 @@ export class HostManager {
     startX: number;
     startY: number;
     origin: { x: number; y: number };
+    size: { w: number; h: number };
     moved: boolean;
     fromFloat: boolean;
     fromCompact: boolean;
@@ -92,6 +94,12 @@ export class HostManager {
     dragstart: (e: DragEvent) => void;
   } | null = null;
   private zone: DropZone | null = null;
+  private dropEl: HTMLElement | null = null;
+  private dropWashEl: HTMLElement | null = null;
+  private dropHintEl: HTMLElement | null = null;
+  /** 浮窗拖动时跟着指针的纸片（原型 demo 里那张 84 层的纸） */
+  private dragPaper: HTMLElement | null = null;
+  private dragPaperRect: { x: number; y: number; w: number; h: number } | null = null;
   /** 缩略形态点击兼作拖动：拖完的 click 要吞掉，别又展开浮窗 */
   private suppressClickUntil = 0;
   private bottomEl: HTMLElement | null = null;
@@ -104,6 +112,13 @@ export class HostManager {
   private headerActions: HTMLElement[] = [];
   private saveTimer: number | null = null;
   private escHandler: ((e: KeyboardEvent) => void) | null = null;
+  /** 缩略形态（底栏 / 岛 / 图标区 / 状态栏 / 页眉）点开时挂在触发物旁的完整面板 */
+  private popEl: HTMLElement | null = null;
+  private popKind: HostKind | null = null;
+  private popOutside: ((e: PointerEvent) => void) | null = null;
+  /** 换形态纸片：连点两下时后一次作废前一次 */
+  private morphToken = 0;
+  private morphEl: HTMLElement | null = null;
 
   constructor(plugin: BzHomePlugin, panel: Panel, copyId: string) {
     this.plugin = plugin;
@@ -111,12 +126,14 @@ export class HostManager {
     this.copyId = copyId;
     // 新建副本时 restore() 还没跑，先把持久化的位置/尺寸接住；否则 showFloat 的 persist 会把它写回 null
     const data = plugin.getCopyData(copyId) as HostData;
-    if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
-      this.floatPos = { x: data.float.x, y: data.float.y };
-    }
-    if (data?.floatSize && Number.isFinite(data.floatSize.w) && Number.isFinite(data.floatSize.h)
-      && data.floatSize.w >= 300 && data.floatSize.h >= 260) {
-      this.floatSize = { w: data.floatSize.w, h: data.floatSize.h };
+    if (plugin.restoreFloat) {
+      if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
+        this.floatPos = { x: data.float.x, y: data.float.y };
+      }
+      if (data?.floatSize && Number.isFinite(data.floatSize.w) && Number.isFinite(data.floatSize.h)
+        && data.floatSize.w >= 300 && data.floatSize.h >= 260) {
+        this.floatSize = { w: data.floatSize.w, h: data.floatSize.h };
+      }
     }
     const raw = String(data?.kind || '');
     this.kind = (LEGACY_KIND[raw] ?? (raw || 'float')) as HostKind;
@@ -146,12 +163,14 @@ export class HostManager {
   /** 启动恢复：只挂常驻形态（底栏 / 灵动岛 / 贴边 / 图标入口），内容不自动打开 */
   async restore(): Promise<void> {
     const data = this.plugin.getCopyData(this.copyId) as HostData;
-    if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
-      this.floatPos = { x: data.float.x, y: data.float.y };
-    }
-    if (data?.floatSize && Number.isFinite(data.floatSize.w) && Number.isFinite(data.floatSize.h)
-      && data.floatSize.w >= 300 && data.floatSize.h >= 260) {
-      this.floatSize = { w: data.floatSize.w, h: data.floatSize.h };
+    if (this.plugin.restoreFloat) {
+      if (data?.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)) {
+        this.floatPos = { x: data.float.x, y: data.float.y };
+      }
+      if (data?.floatSize && Number.isFinite(data.floatSize.w) && Number.isFinite(data.floatSize.h)
+        && data.floatSize.w >= 300 && data.floatSize.h >= 260) {
+        this.floatSize = { w: data.floatSize.w, h: data.floatSize.h };
+      }
     }
     const raw = String(data?.kind || '');
     const kind = (LEGACY_KIND[raw] ?? raw) as HostKind | '';
@@ -169,6 +188,8 @@ export class HostManager {
     else if (kind === 'ribbon') this.mountRibbonEntry();
     else if (kind === 'statusbar') this.mountStatusbarEntry();
     else if (kind === 'header') this.mountHeaderEntry();
+    // 重启后常驻触发物也轻轻起一次（原型里的 dockRise / islandDrop / railIn / spotPulse）
+    if (!['float', 'left', 'right', 'tab'].includes(kind)) this.enter(kind as HostKind);
   }
 
   /** 命令入口：按上次形态打开；已显示就收起 */
@@ -195,6 +216,8 @@ export class HostManager {
       case 'ribbon':
       case 'statusbar':
       case 'header':
+        this.showPop(this.kind);
+        return;
       case 'float':
       default:
         this.showFloat();
@@ -221,6 +244,10 @@ export class HostManager {
       this.hidePanel();
       return;
     }
+    if (owner && (owner === 'bottom' || owner === 'island' || owner === 'ribbon' || owner === 'statusbar' || owner === 'header')) {
+      this.hidePop();
+      return;
+    }
     this.hidePanel();
   }
 
@@ -237,14 +264,20 @@ export class HostManager {
 
   showFloat(): void {
     this.markActive();
-    this.clearPeripheral('bottom', 'island', 'edge');
+    this.hidePop();
+    this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
     this.detachAllLeaves();
     const root = this.panel.ensure();
     const layer = this.ensureFloatLayer();
     layer.appendChild(root);
+    if (!root.querySelector('.bz-home-resize')) {
+      const corner = document.createElement('i');
+      corner.className = 'bz-home-resize';
+      root.appendChild(corner);
+    }
     layer.style.display = '';
     root.classList.add('bz-home-host--float');
-    root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge');
+    root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge', 'bz-home-host--pop');
     if (this.floatSize) this.applyFloatSize(root, this.displayFloatSize());
     if (this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
     else {
@@ -261,6 +294,7 @@ export class HostManager {
     this.installEsc();
     this.plugin.refreshCompanionStates();
     this.panel.render();
+    this.enter('float');
   }
 
   private hideFloat(): void {
@@ -291,9 +325,9 @@ export class HostManager {
     panel.style.height = '';
   }
 
-  /** 浮窗尺寸按视口收一下：桌面存的是 880×680，手机 390 宽不能照搬 */
+  /** 浮窗尺寸按视口收一下：桌面存的是 840×600（与原型一致），手机 390 宽不能照搬 */
   private displayFloatSize(): { w: number; h: number } {
-    const saved = this.floatSize ?? { w: 880, h: 680 };
+    const saved = this.floatSize ?? { w: 840, h: 600 };
     const maxW = Math.max(300, window.innerWidth - 16);
     const maxH = Math.max(260, window.innerHeight - 16);
     return { w: Math.min(saved.w, maxW), h: Math.min(saved.h, maxH) };
@@ -331,8 +365,8 @@ export class HostManager {
   /** 恢复记忆位置时夹回视口：换过显示器 / 改过缩放后，旧坐标可能整块落在屏幕外 */
   private clampFloatPos(root: HTMLElement, pos: { x: number; y: number }): { x: number; y: number } {
     const r = root.getBoundingClientRect();
-    const w = r.width || 880;
-    const h = r.height || 680;
+    const w = r.width || 840;
+    const h = r.height || 600;
     const maxX = Math.max(8, window.innerWidth - w - 8);
     const maxY = Math.max(8, window.innerHeight - h - 8);
     return {
@@ -344,7 +378,8 @@ export class HostManager {
   /* ==================== 原生侧栏 / 标签页 ==================== */
 
   async openSide(side: 'left' | 'right'): Promise<void> {
-    this.clearPeripheral('bottom', 'island', 'edge');
+    this.hidePop();
+    this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
     this.detachAllLeaves();
     let leaf = await this.app.workspace.ensureSideLeaf(this.viewType, side, {
       active: true,
@@ -365,7 +400,8 @@ export class HostManager {
   }
 
   async openTab(): Promise<void> {
-    this.clearPeripheral('bottom', 'island', 'edge');
+    this.hidePop();
+    this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
     // 只复用主区域的首页标签；侧栏里那份不算（否则「拖到标签栏」会把面板留在侧栏）
     let existing = (this.app.workspace.getLeavesOfType(this.viewType) as WorkspaceLeaf[])
       .find((l) => this.sideOf(l) === null);
@@ -401,10 +437,11 @@ export class HostManager {
   /** 视图打开：面板根搬进视图容器 */
   attachToView(view: HomeView): void {
     this.markActive();
+    this.hidePop();
     const root = this.panel.ensure();
     if (root.parentElement !== view.contentEl) view.contentEl.appendChild(root);
     root.classList.add('bz-home-host--embedded');
-    root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--edge');
+    root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--edge', 'bz-home-host--pop');
     root.style.left = '';
     root.style.top = '';
     this.clearFloatSize(root);
@@ -412,10 +449,16 @@ export class HostManager {
     this.installGrip(root);
     const leaf = (view as unknown as { leaf?: WorkspaceLeaf }).leaf;
     this.kind = leaf ? (this.sideOf(leaf) ?? 'tab') : 'tab';
+    const isTab = this.kind === 'tab';
+    // 标签页与侧栏页的容器留白不同：标签页照着原型 .pane--tab 的 24/36/18 与 960 居中
+    view.contentEl.classList.toggle('bz-home-view-content--tab', isTab);
+    view.contentEl.classList.toggle('bz-home-view-content--side', !isTab);
     if (leaf) this.bindTabHeader(leaf);
     this.panel.setHost(this.kind, KIND_NAME[this.kind]);
     this.plugin.refreshCompanionStates();
     this.panel.render();
+    this.enter(this.kind);
+    if (leaf && isTab) this.glowTabHeader(leaf);
     this.persist();
   }
 
@@ -443,46 +486,45 @@ export class HostManager {
     if (this.bottomEl?.isConnected) return;
     const dock = document.createElement('div');
     dock.className = 'bz-home-bottom';
+    const grip = document.createElement('button');
+    grip.type = 'button';
+    grip.className = 'bz-home-bottom-grip';
+    grip.title = '拖动换形态';
+    grip.setAttribute('aria-label', '拖动换形态');
+    grip.innerHTML = formIconHtml('grip', 14);
+    this.bindCompactDrag(grip);
     const items = document.createElement('div');
     items.className = 'bz-home-bottom-items';
-    for (const e of this.plugin.entriesFor(this.copyId).slice(0, 12)) {
+    for (const e of this.plugin.entriesFor(this.copyId).slice(0, 3)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'bz-home-bottom-item';
-      btn.title = e.name;
+      btn.dataset.tip = e.name;
       btn.setAttribute('aria-label', e.name);
-      const ic = document.createElement('span');
-      ic.className = 'bz-home-bottom-ic';
-      if (e.color) ic.style.color = e.color;
-      setIcon(ic, e.icon || 'box');
-      btn.appendChild(ic);
+      if (e.color) btn.style.color = e.color;
+      btn.innerHTML = entryGlyphHtml(e, 20);
+      this.mountLucide(btn);
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         this.runEntry(e);
       });
       items.appendChild(btn);
     }
+    const div = document.createElement('i');
+    div.className = 'bz-home-bottom-div';
     const home = document.createElement('button');
     home.type = 'button';
-    home.className = 'bz-home-bottom-item bz-home-bottom-item--home';
+    home.className = 'bz-home-bottom-home bz-home-pop-trigger';
     home.title = '入口';
     home.setAttribute('aria-label', '入口');
-    const hic = document.createElement('span');
-    hic.className = 'bz-home-bottom-ic';
-    setIcon(hic, 'layout-grid');
-    home.appendChild(hic);
+    home.innerHTML = `<span class="bz-home-bottom-brand">${brandHtml(15)}</span><span class="bz-home-bottom-txt">入口</span>`
+      + '<span class="bz-home-tdots"><i></i><i></i><i></i></span>';
     home.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      this.showFloat();
+      if (!this.clickAllowed()) return;
+      this.togglePop('bottom');
     });
-    const grip = document.createElement('button');
-    grip.type = 'button';
-    grip.className = 'bz-home-bottom-grip';
-    grip.title = '拖动换形态';
-    grip.setAttribute('aria-label', '拖动换形态');
-    setIcon(grip, 'grip-horizontal');
-    this.bindCompactDrag(grip);
-    dock.append(grip, items, home);
+    dock.append(grip, items, div, home);
     document.body.appendChild(dock);
     this.bottomEl = dock;
     this.kind = 'bottom';
@@ -499,23 +541,25 @@ export class HostManager {
     this.hidePanel();
     if (this.islandEl?.isConnected) return;
     const island = document.createElement('div');
-    island.className = 'bz-home-island';
+    island.className = 'bz-home-island bz-home-pop-trigger';
     island.title = '入口';
     island.setAttribute('role', 'button');
     island.setAttribute('aria-label', '入口');
-    const dot = document.createElement('span');
-    dot.className = 'bz-home-island-dot';
+    const dots = document.createElement('span');
+    dots.className = 'bz-home-tdots bz-home-island-dots';
+    for (let i = 0; i < 3; i += 1) dots.appendChild(document.createElement('i'));
     const time = document.createElement('span');
     time.className = 'bz-home-island-time';
     const now = new Date();
     time.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const sub = document.createElement('span');
     sub.className = 'bz-home-island-sub';
-    sub.textContent = `${this.plugin.entriesFor(this.copyId).length} 个入口`;
-    island.append(dot, time, sub);
+    const hot = this.plugin.hotCount(this.copyId);
+    sub.textContent = hot > 0 ? `${hot} 个入口有动静` : '今天还没有动静';
+    island.append(dots, time, sub);
     island.addEventListener('click', () => {
       if (!this.clickAllowed()) return;
-      this.showFloat();
+      this.togglePop('island');
     });
     this.bindCompactDrag(island);
     document.body.appendChild(island);
@@ -550,7 +594,7 @@ export class HostManager {
     }
     const cap = document.createElement('span');
     cap.className = 'bz-home-edge-cap';
-    setIcon(cap, side === 'left' ? 'chevron-right' : 'chevron-left');
+    cap.innerHTML = formIconHtml(side === 'left' ? 'chevRight' : 'chevLeft', 10);
     rail.append(dots, cap);
     const panel = document.createElement('div');
     panel.className = 'bz-home-edge-panel';
@@ -561,26 +605,29 @@ export class HostManager {
     const open = (): void => {
       window.clearTimeout(this.edgeCloseTimer);
       if (edge.classList.contains('bz-home-edge--open')) return;
+      this.hidePop();
       edge.classList.add('bz-home-edge--open');
       const root = this.panel.ensure();
-      root.classList.add('bz-home-host--edge');
-      root.classList.remove('bz-home-host--float', 'bz-home-host--positioned');
-      root.style.left = '';
-      root.style.top = '';
-      this.clearFloatSize(root);
-      panel.appendChild(root);
-      this.hideFloat();
-      this.installGrip(root);
-      this.installEsc();
-      this.panel.setHost(side === 'left' ? 'edge-left' : 'edge-right', KIND_NAME[side === 'left' ? 'edge-left' : 'edge-right']);
-      this.plugin.refreshCompanionStates();
-      this.panel.render();
+      if (root.parentElement !== panel) {
+        root.classList.add('bz-home-host--edge');
+        root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--pop');
+        root.style.left = '';
+        root.style.top = '';
+        this.clearFloatSize(root);
+        panel.appendChild(root);
+        this.hideFloat();
+        this.installGrip(root);
+        this.installEsc();
+        this.panel.setHost(side === 'left' ? 'edge-left' : 'edge-right', KIND_NAME[side === 'left' ? 'edge-left' : 'edge-right']);
+        this.plugin.refreshCompanionStates();
+        this.panel.render();
+      }
     };
     const scheduleClose = (): void => {
       window.clearTimeout(this.edgeCloseTimer);
       this.edgeCloseTimer = window.setTimeout(() => edge.classList.remove('bz-home-edge--open'), 620);
     };
-    rail.addEventListener('mouseenter', open);
+    if (this.plugin.hoverExpand) rail.addEventListener('mouseenter', open);
     rail.addEventListener('click', () => {
       if (!this.clickAllowed()) return;
       open();
@@ -596,22 +643,24 @@ export class HostManager {
   private openEdge(): void {
     const edge = this.edgeEl;
     if (!edge) return;
+    this.hidePop();
     edge.classList.add('bz-home-edge--open');
     const panel = edge.querySelector('.bz-home-edge-panel') as HTMLElement | null;
     if (!panel) return;
     const root = this.panel.ensure();
     if (root.parentElement !== panel) {
       root.classList.add('bz-home-host--edge');
-      root.classList.remove('bz-home-host--float', 'bz-home-host--positioned');
+      root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--pop');
       root.style.left = '';
       root.style.top = '';
       this.clearFloatSize(root);
       panel.appendChild(root);
+      this.installGrip(root);
+      this.panel.setHost(this.kind === 'edge-right' ? 'edge-right' : 'edge-left', KIND_NAME[this.kind === 'edge-right' ? 'edge-right' : 'edge-left']);
+      this.plugin.refreshCompanionStates();
+      this.panel.render();
     }
-    this.installGrip(root);
-    this.panel.setHost(this.kind === 'edge-right' ? 'edge-right' : 'edge-left', KIND_NAME[this.kind === 'edge-right' ? 'edge-right' : 'edge-left']);
-    this.plugin.refreshCompanionStates();
-    this.panel.render();
+    this.installEsc();
   }
 
   /* ==================== 图标入口（ribbon / 状态栏 / 右上角） ==================== */
@@ -625,9 +674,10 @@ export class HostManager {
     if (!this.ribbonEl) {
       this.ribbonEl = this.plugin.addRibbonIcon('layout-grid', '入口', () => {
         if (!this.clickAllowed()) return;
-        this.showFloat();
+        this.togglePop('ribbon');
       });
-      this.ribbonEl.classList.add('bz-home-ribbon');
+      this.ribbonEl.classList.add('bz-home-ribbon', 'bz-home-pop-trigger');
+      this.ribbonEl.innerHTML = brandHtml(17);
       this.bindCompactDrag(this.ribbonEl);
     }
     this.kind = 'ribbon';
@@ -642,14 +692,14 @@ export class HostManager {
     this.hidePanel();
     if (!this.statusbarEl) {
       const el = this.plugin.addStatusBarItem();
-      el.addClass('bz-home-statusbar');
-      const dot = el.createSpan({ cls: 'bz-home-statusbar-dot' });
-      dot.setAttr('aria-hidden', 'true');
-      el.createSpan({ text: '入口', cls: 'bz-home-statusbar-label' });
+      el.addClass('bz-home-statusbar', 'bz-home-pop-trigger');
+      const ic = el.createSpan({ cls: 'bz-home-statusbar-ic' });
+      ic.innerHTML = brandHtml(10);
+      el.createSpan({ text: `入口 ${this.plugin.entriesFor(this.copyId).length}`, cls: 'bz-home-statusbar-label' });
       el.title = '入口（拖动换形态）';
       el.addEventListener('click', () => {
         if (!this.clickAllowed()) return;
-        this.showFloat();
+        this.togglePop('statusbar');
       });
       this.statusbarEl = el;
       this.bindCompactDrag(el);
@@ -679,10 +729,13 @@ export class HostManager {
     this.headerViews.add(view);
     const el = view.addAction('layout-grid', '入口', () => {
       if (!this.clickAllowed()) return;
-      this.showFloat();
+      this.togglePop('header');
     });
     if (el) {
-      el.classList.add('bz-home-header-action');
+      el.classList.add('bz-home-header-action', 'bz-home-pop-trigger');
+      el.innerHTML = brandHtml(14);
+      // 原型 .tact-entry 在最右、… 之后
+      if (el.parentElement) el.parentElement.appendChild(el);
       this.headerActions.push(el);
       this.bindCompactDrag(el);
     }
@@ -731,6 +784,9 @@ export class HostManager {
     if (!root) return;
     const owner = this.ownerOf(root);
     if (owner === 'float') this.hideFloat();
+    else if (owner === 'bottom' || owner === 'island' || owner === 'ribbon' || owner === 'statusbar' || owner === 'header') {
+      this.hidePop();
+    }
     else if (owner === 'edge-left' || owner === 'edge-right') {
       this.edgeEl?.classList.remove('bz-home-edge--open');
     }
@@ -790,6 +846,7 @@ export class HostManager {
 
   /** 面板根当前挂在哪种宿主里 */
   private ownerOf(root: HTMLElement): HostKind | null {
+    if (root.closest('.bz-home-pop-layer')) return this.popKind ?? this.kind;
     if (root.closest('.bz-home-float-layer')) return 'float';
     if (root.closest('.bz-home-edge')) {
       return (this.kind === 'edge-right' ? 'edge-right' : 'edge-left') as HostKind;
@@ -912,6 +969,168 @@ export class HostManager {
     return Date.now() >= this.suppressClickUntil;
   }
 
+  /** 面板图标表之外的入口图标仍用 Obsidian 自带的 Lucide */
+  private mountLucide(el: HTMLElement): void {
+    for (const node of Array.from(el.querySelectorAll<HTMLElement>('[data-bz-lucide]'))) {
+      setIcon(node, node.dataset.bzLucide || 'box');
+    }
+  }
+
+  /* ==================== 缩略形态：触发物旁弹出完整面板 ==================== */
+
+  private isPopOpen(): boolean {
+    return !!this.popEl?.isConnected;
+  }
+
+  private showPop(kind: HostKind): void {
+    this.markActive();
+    this.hidePop();
+    this.hideFloat();
+    this.detachAllLeaves();
+    if (kind === 'bottom' && !this.bottomEl?.isConnected) this.mountBottom();
+    else if (kind === 'island' && !this.islandEl?.isConnected) this.mountIsland();
+    else if (kind === 'ribbon' && !this.ribbonEl?.isConnected) this.mountRibbonEntry();
+    else if (kind === 'statusbar' && !this.statusbarEl?.isConnected) this.mountStatusbarEntry();
+    else if (kind === 'header' && this.headerActions.length === 0) this.mountHeaderEntry();
+
+    const layer = document.createElement('div');
+    layer.className = `bz-home-pop-layer bz-home-pop-layer--${kind}`;
+    const root = this.panel.ensure();
+    layer.appendChild(root);
+    document.body.appendChild(layer);
+    root.classList.add('bz-home-host--pop');
+    root.classList.remove('bz-home-host--float', 'bz-home-host--embedded', 'bz-home-host--edge', 'bz-home-host--positioned');
+    root.style.left = '';
+    root.style.top = '';
+    this.clearFloatSize(root);
+    this.panel.setHost(kind, KIND_NAME[kind]);
+    this.kind = kind;
+    this.popEl = layer;
+    this.popKind = kind;
+    this.persist();
+    this.installGrip(root);
+    this.installEsc();
+    this.plugin.refreshCompanionStates();
+    this.panel.render();
+    this.bindPopOutside();
+  }
+
+  private hidePop(): void {
+    if (this.popOutside) {
+      document.removeEventListener('pointerdown', this.popOutside, true);
+      this.popOutside = null;
+    }
+    if (!this.popEl) return;
+    this.popEl.remove();
+    this.popEl = null;
+    this.popKind = null;
+    this.hidePanel();
+    this.removeEsc();
+  }
+
+  private togglePop(kind: HostKind): void {
+    if (this.isPopOpen()) {
+      this.hidePop();
+      return;
+    }
+    this.showPop(kind);
+  }
+
+  private bindPopOutside(): void {
+    if (this.popOutside) return;
+    this.popOutside = (e: PointerEvent): void => {
+      if (!this.popEl?.isConnected) return;
+      const target = e.target as Element | null;
+      if (!target) return;
+      if (this.popEl.contains(target)) return;
+      if (target.closest('.bzhm-fmenu')) return;
+      if (target.closest('.bz-home-pop-trigger')) return;
+      this.hidePop();
+    };
+    document.addEventListener('pointerdown', this.popOutside, true);
+  }
+
+  /** 直接打开（没有旧面板可量）时按落点方向入场；换形态走纸片，不走这里。
+   *  与原型一致：左/右/标签页动的是「页」，底栏/岛/贴边/三枚小图标动的是触发物本身，
+   *  浮窗与弹层直接出现（原型里它们的入场靠纸片 ghost）。 */
+  private enter(kind: HostKind): void {
+    const root = this.panel.get();
+    if (root) {
+      for (const cls of Array.from(root.classList)) {
+        if (cls.startsWith('bz-home-host--enter-')) root.classList.remove(cls);
+      }
+    }
+    this.settleNote(kind);
+    this.syncSpots(kind);
+    if (kind === 'bottom' || kind === 'island' || kind === 'edge-left' || kind === 'edge-right'
+      || kind === 'ribbon' || kind === 'statusbar' || kind === 'header') {
+      this.enterTrigger(kind);
+      return;
+    }
+    if (kind === 'float' || !root) return;
+    void root.offsetWidth;
+    root.classList.add(`bz-home-host--enter-${kind}`);
+  }
+
+  /** 小图标/状态栏/页眉入口：当前形态那一枚常驻借色描边（原型 .spot） */
+  private syncSpots(kind: HostKind): void {
+    this.ribbonEl?.classList.toggle('bz-home-spot', kind === 'ribbon');
+    this.statusbarEl?.classList.toggle('bz-home-spot', kind === 'statusbar');
+    const head = this.headerActions[this.headerActions.length - 1];
+    head?.classList.toggle('bz-home-spot', kind === 'header');
+  }
+
+  /** 原型里正文会跟着形态变一下：左/右栏页推 12px，其余形态轻微下沉一次 */
+  private settleNote(kind: HostKind): void {
+    if (kind === 'tab') return;
+    const leaf = this.mainLeaf();
+    const view = leaf?.view as unknown as { getViewType?: () => string; contentEl?: HTMLElement } | null;
+    if (!view || view.getViewType?.() !== 'markdown' || !view.contentEl) return;
+    const el = view.contentEl;
+    const cls = kind === 'left' ? 'bz-home-note-settle-r'
+      : kind === 'right' ? 'bz-home-note-settle-l'
+        : 'bz-home-note-sink';
+    el.classList.remove('bz-home-note-sink', 'bz-home-note-settle-l', 'bz-home-note-settle-r');
+    void el.offsetWidth;
+    el.classList.add(cls);
+    const done = (): void => { el.classList.remove(cls); };
+    el.addEventListener('animationend', done, { once: true });
+  }
+
+  /** 触发物自己的入场：dockRise / islandDrop / railInL·R / spotPulse(.62s) */
+  private enterTrigger(kind: HostKind): void {
+    let el: HTMLElement | null = null;
+    if (kind === 'bottom') el = this.bottomEl;
+    else if (kind === 'island') el = this.islandEl;
+    else if (kind === 'edge-left' || kind === 'edge-right') {
+      el = this.edgeEl?.querySelector<HTMLElement>('.bz-home-edge-rail') ?? null;
+    } else if (kind === 'ribbon') el = this.ribbonEl;
+    else if (kind === 'statusbar') el = this.statusbarEl;
+    else if (kind === 'header') el = this.headerActions[this.headerActions.length - 1] ?? null;
+    if (!el) return;
+    const cls = `bz-home-trigger-enter--${kind}`;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+    const done = (): void => { el?.classList.remove(cls); };
+    el.addEventListener('animationend', done, { once: true });
+  }
+
+  /** 标签页进场时给标签头一道紫色内发光（原型 tabGlow） */
+  private glowTabHeader(leaf: WorkspaceLeaf): void {
+    // 视图 onOpen 时标签头可能还没换成本 leaf 的；等两帧再取一次，取不到就 120ms 兜底
+    const run = () => {
+      const el = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+      if (!el || !el.isConnected) return;
+      el.classList.remove('bz-home-tab-glow');
+      void el.offsetWidth;
+      el.classList.add('bz-home-tab-glow');
+      window.setTimeout(() => el.classList.remove('bz-home-tab-glow'), 760);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(run));
+    window.setTimeout(run, 120);
+  }
+
   private installGrip(root: HTMLElement): void {
     if (root.dataset.bzCloseBound !== '1') {
       root.dataset.bzCloseBound = '1';
@@ -957,6 +1176,7 @@ export class HostManager {
       startX: e.clientX,
       startY: e.clientY,
       origin: { x: rect.left, y: rect.top },
+      size: { w: rect.width, h: rect.height },
       moved: false,
       fromFloat,
       fromCompact,
@@ -964,9 +1184,9 @@ export class HostManager {
       root,
     };
     if (fromFloat) {
-      root.classList.add('bz-home-host--positioned', 'bz-home-host--dragging');
-      root.style.left = `${Math.round(rect.left)}px`;
-      root.style.top = `${Math.round(rect.top)}px`;
+      // 原型：浮窗原地淡下去，一张纸片跟着指针；松手落在别处就是换位置，落在落点就停靠
+      root.classList.add('bz-home-host--dragging', 'bz-home-host--drag-ghost');
+      this.showDragPaper(rect);
     } else {
       root.classList.add('bz-home-host--dragging-out');
     }
@@ -992,14 +1212,60 @@ export class HostManager {
     if (st.fromFloat) {
       const x = Math.max(8, Math.min(window.innerWidth - 80, st.origin.x + dx));
       const y = Math.max(8, Math.min(window.innerHeight - 60, st.origin.y + dy));
-      this.floatPos = { x, y };
-      this.applyFloatPos(st.root, { x, y });
+      const zoneNow = this.hitTest(e.clientX, e.clientY);
+      // 指到有形状的落点，纸片先替目标占位；否则纸片就是浮窗的新位置
+      if (zoneNow?.rect && zoneNow.rect.height >= 200) {
+        const r = zoneNow.rect;
+        const radius = zoneNow.kind === 'left' || zoneNow.kind === 'right' ? '0px' : '18px';
+        this.positionDragPaper(r.left, r.top, r.width, r.height, radius);
+      } else {
+        this.positionDragPaper(x, y, st.size.w, st.size.h, '18px');
+      }
     } else {
       this.showGhost(e.clientX, e.clientY);
     }
     const zone = this.hitTest(e.clientX, e.clientY);
     if (zone?.kind !== this.zone?.kind) this.setZone(zone, e.clientX, e.clientY);
     else if (zone) this.positionHint(e.clientX, e.clientY);
+  }
+
+  /** 浮窗拖动时的纸片：和换形态的那张同一套皮（.bz-home-motion-ghost） */
+  private showDragPaper(rect: DOMRect): void {
+    this.clearDragPaper();
+    const paper = document.createElement('div');
+    paper.className = 'bz-home-motion-ghost';
+    paper.innerHTML = `<span class="bz-home-mg-grip"></span><span class="bz-home-mg-brand">${brandHtml(18)}</span>`;
+    document.body.appendChild(paper);
+    this.dragPaper = paper;
+    const panelEl = this.panel.get()?.querySelector<HTMLElement>('.bzhm-panel');
+    const radius = panelEl ? getComputedStyle(panelEl).borderRadius : '18px';
+    this.positionDragPaper(rect.left, rect.top, rect.width, rect.height, radius);
+  }
+
+  private positionDragPaper(x: number, y: number, w: number, h: number, radius: string): void {
+    const paper = this.dragPaper;
+    if (!paper) return;
+    paper.style.left = `${Math.round(x)}px`;
+    paper.style.top = `${Math.round(y)}px`;
+    paper.style.width = `${Math.round(w)}px`;
+    paper.style.height = `${Math.round(h)}px`;
+    paper.style.borderRadius = radius;
+    this.dragPaperRect = { x, y, w, h };
+  }
+
+  private clearDragPaper(): void {
+    this.dragPaper?.remove();
+    this.dragPaper = null;
+    this.dragPaperRect = null;
+  }
+
+  private fadeDragPaper(): void {
+    const paper = this.dragPaper;
+    if (!paper) return;
+    this.dragPaper = null;
+    paper.style.transition = 'opacity .3s ease';
+    paper.style.opacity = '0';
+    window.setTimeout(() => paper.remove(), 320);
   }
 
   private async onDragEnd(e: PointerEvent): Promise<void> {
@@ -1009,12 +1275,32 @@ export class HostManager {
     const zone = this.zone;
     this.clearGhost();
     this.clearZone();
-    st.root.classList.remove('bz-home-host--dragging', 'bz-home-host--dragging-out');
-    if (!st.moved) return; // 单击横杠不搬家
+    st.root.classList.remove('bz-home-host--dragging', 'bz-home-host--dragging-out', 'bz-home-host--drag-ghost');
+    if (!st.moved) {
+      this.clearDragPaper();
+      return; // 单击横杠不搬家
+    }
     if (st.fromCompact) this.suppressClickUntil = Date.now() + 350;
-    if (!zone || zone.kind === 'float') {
-      if (!st.fromFloat) this.showFloat();
-      else this.persist();
+    if (st.fromFloat) {
+      const paper = this.dragPaperRect;
+      if (zone) {
+        // 纸片已经替目标占好位，直接长出真面板，纸片淡出（原型 demo 的落地）
+        await this.migrate(zone.kind, true);
+        this.fadeDragPaper();
+        return;
+      }
+      this.clearDragPaper();
+      if (paper) {
+        const x = Math.max(8, Math.min(window.innerWidth - 80, paper.x));
+        const y = Math.max(8, Math.min(window.innerHeight - 60, paper.y));
+        this.floatPos = { x, y };
+        this.applyFloatPos(st.root, this.floatPos);
+      }
+      this.persist();
+      return;
+    }
+    if (!zone) {
+      this.showFloat();
       return;
     }
     await this.migrate(zone.kind);
@@ -1049,8 +1335,11 @@ export class HostManager {
     const ribbon = rectOf(q('.workspace-ribbon.mod-left'));
     if (within(ribbon) && ribbon!.width > 8) return { kind: 'ribbon', rect: ribbon! };
 
-    if (within(left) && left!.width > 40) return { kind: 'left', rect: left! };
-    if (within(right) && right!.width > 40) return { kind: 'right', rect: right! };
+    // 落点对齐侧栏可放面板的那块（标签条以下、状态栏以上），和原型 dz 的 36.8 / 26.8 同口径
+    const leftPane = rectOf(q('.workspace-split.mod-left-split .workspace-tab-container'));
+    const rightPane = rectOf(q('.workspace-split.mod-right-split .workspace-tab-container'));
+    if (within(leftPane) && leftOpen) return { kind: 'left', rect: leftPane! };
+    if (within(rightPane) && rightOpen) return { kind: 'right', rect: rightPane! };
 
     const tabbar = rectOf(q('.workspace-split.mod-root .workspace-tab-header-container'))
       ?? rectOf(q('.workspace-tab-header-container'));
@@ -1067,68 +1356,110 @@ export class HostManager {
 
   private setZone(zone: DropZone | null, x: number, y: number): void {
     this.clearZone();
-    this.zone = zone;
-    if (!zone) return;
+    // 指针不在任何落点时 hitTest 给 float：那是「不动」，不是一种落点
+    this.zone = zone && zone.kind !== 'float' ? zone : null;
+    if (!this.zone) return;
+    zone = this.zone;
+    // 整窗压一层淡墨，落点才像从工作区里浮出来（原型 .dl-wash）
+    const wash = document.createElement('div');
+    wash.className = 'bz-home-drop-wash';
+    document.body.appendChild(wash);
+    this.dropWashEl = wash;
+    requestAnimationFrame(() => wash.classList.add('on'));
     if (zone.rect) {
-      const el = this.zoneElement(zone.kind);
-      el?.classList.add('bz-home-drop-target');
-    } else {
-      let hint = document.querySelector('.bz-home-drop-hint') as HTMLElement | null;
-      if (!hint) {
-        hint = document.createElement('div');
-        hint.className = 'bz-home-drop-hint';
-        document.body.appendChild(hint);
-      }
-      hint.textContent = KIND_NAME[zone.kind];
-      hint.dataset.edge = zone.kind;
-      hint.style.opacity = '1';
-      hint.style.display = 'flex';
+      const r = zone.rect;
+      const layer = document.createElement('div');
+      layer.className = 'bz-home-drop-zone';
+      layer.style.left = `${r.left}px`;
+      layer.style.top = `${r.top}px`;
+      layer.style.width = `${r.width}px`;
+      layer.style.height = `${r.height}px`;
+      // 侧栏落点贴着窗口边，方角；其余落点跟面板圆角
+      if (zone.kind === 'left' || zone.kind === 'right') layer.style.borderRadius = '0';
+      const fill = document.createElement('div');
+      fill.className = 'bz-home-drop-fill';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'bz-home-drop-svg');
+      svg.setAttribute('viewBox', `0 0 ${Math.max(2, Math.round(r.width))} ${Math.max(2, Math.round(r.height))}`);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', `M1 1 H${Math.max(2, Math.round(r.width) - 1)} V${Math.max(2, Math.round(r.height) - 1)} H1 Z`);
+      svg.appendChild(path);
+      layer.append(fill, svg);
+      // 高栏位（侧栏）把胶囊放在正中；标签条这类薄条不塞，胶囊跟着指针走
+      if (r.height >= 200) layer.appendChild(this.dropPill(zone.kind, true));
+      document.body.appendChild(layer);
+      this.dropEl = layer;
+      requestAnimationFrame(() => layer.classList.add('on'));
     }
-    this.positionHint(x, y);
+    if (!zone.rect || zone.rect.height < 200) {
+      const hint = document.createElement('div');
+      hint.className = 'bz-home-drop-hint';
+      hint.appendChild(this.dropPill(zone.kind, false));
+      document.body.appendChild(hint);
+      this.dropHintEl = hint;
+      this.positionHint(x, y);
+    }
+  }
+
+  private dropPill(kind: HostKind, centered: boolean): HTMLElement {
+    const pill = document.createElement('div');
+    pill.className = `bz-home-drop-pill${centered ? ' bz-home-drop-pill--center' : ''}`;
+    const ic = document.createElement('span');
+    ic.className = 'bz-home-drop-ic';
+    ic.innerHTML = formIconHtml(kind, 14);
+    const txt = document.createElement('span');
+    txt.className = 'bz-home-drop-txt';
+    const name = document.createElement('span');
+    name.className = 'bz-home-drop-name';
+    name.textContent = KIND_NAME[kind];
+    const sub = document.createElement('span');
+    sub.className = 'bz-home-drop-sub';
+    sub.textContent = '松手停靠';
+    txt.append(name, sub);
+    pill.append(ic, txt);
+    return pill;
   }
 
   private positionHint(x: number, y: number): void {
-    const hint = document.querySelector('.bz-home-drop-hint') as HTMLElement | null;
-    if (!hint || hint.style.display === 'none') return;
+    const hint = this.dropHintEl;
+    if (!hint) return;
     const zone = this.zone;
     if (!zone) return;
     if (zone.kind === 'bottom') {
       hint.style.left = '50%';
-      hint.style.top = `${window.innerHeight - 120}px`;
-      hint.style.transform = 'translateX(-50%)';
+      hint.style.top = `${window.innerHeight - 116}px`;
+      hint.style.transform = 'translate(-50%, -100%)';
     } else if (zone.kind === 'island') {
       hint.style.left = '50%';
-      hint.style.top = '18px';
-      hint.style.transform = 'translateX(-50%)';
+      hint.style.top = '16px';
+      hint.style.transform = 'translate(-50%, 0)';
+    } else if (zone.kind === 'edge-left') {
+      hint.style.left = '18px';
+      hint.style.top = '50%';
+      hint.style.transform = 'translate(0, -50%)';
+    } else if (zone.kind === 'edge-right') {
+      hint.style.left = `${window.innerWidth - 18}px`;
+      hint.style.top = '50%';
+      hint.style.transform = 'translate(-100%, -50%)';
     } else {
       hint.style.left = `${x}px`;
-      hint.style.top = `${y - 36}px`;
-      hint.style.transform = 'translate(-50%, 0)';
-    }
-  }
-
-  private zoneElement(kind: HostKind): HTMLElement | null {
-    const q = (sel: string): HTMLElement | null => document.querySelector(sel) as HTMLElement | null;
-    switch (kind) {
-      case 'left': return q('.workspace-split.mod-left-split');
-      case 'right': return q('.workspace-split.mod-right-split');
-      case 'tab': return q('.workspace-split.mod-root .workspace-tab-header-container') ?? q('.workspace-tab-header-container');
-      case 'ribbon': return q('.workspace-ribbon.mod-left');
-      case 'statusbar': return q('.status-bar');
-      case 'header': return q('.workspace-split.mod-root .workspace-tab-header-container') ?? q('.workspace-tab-header-container');
-      default: return null;
+      hint.style.top = `${y - 34}px`;
+      hint.style.transform = 'translate(-50%, -100%)';
     }
   }
 
   private clearZone(): void {
     this.zone = null;
+    this.dropEl?.remove();
+    this.dropEl = null;
+    this.dropWashEl?.remove();
+    this.dropWashEl = null;
+    this.dropHintEl?.remove();
+    this.dropHintEl = null;
     for (const el of document.querySelectorAll('.bz-home-drop-target')) {
       el.classList.remove('bz-home-drop-target');
-    }
-    const hint = document.querySelector('.bz-home-drop-hint') as HTMLElement | null;
-    if (hint) {
-      hint.style.display = 'none';
-      hint.style.opacity = '0';
     }
   }
 
@@ -1165,10 +1496,16 @@ export class HostManager {
     return this.migrate(kind);
   }
 
-  private async migrate(kind: HostKind): Promise<void> {
+  private async migrate(kind: HostKind, fromDrop = false): Promise<void> {
+    // 原型 setForm 对同一形态直接返回：不重建、不重播入场
+    if (kind === this.kind && this.isVisible()) return;
     // 缩略形态（贴边/底栏/岛）没有可见面板，root 可能还不存在；先造出来再搬
     const root = this.panel.ensure();
     if (!root) return;
+    const owner = this.ownerOf(root);
+    const oldPanel = root.querySelector<HTMLElement>('.bzhm-panel');
+    const oldRect = owner && oldPanel ? oldPanel.getBoundingClientRect() : null;
+    const oldRadius = oldPanel ? getComputedStyle(oldPanel).borderRadius : '18px';
     const oldLeaf = this.hostLeaf(root);
     switch (kind) {
       case 'left':
@@ -1180,32 +1517,109 @@ export class HostManager {
         break;
       case 'bottom':
         this.mountBottom();
+        this.showPop('bottom');
         break;
       case 'island':
         this.mountIsland();
+        this.showPop('island');
         break;
       case 'edge-left':
         this.mountEdge('left');
+        this.openEdge();
         break;
       case 'edge-right':
         this.mountEdge('right');
+        this.openEdge();
         break;
       case 'ribbon':
         this.mountRibbonEntry();
+        this.showPop('ribbon');
         break;
       case 'statusbar':
         this.mountStatusbarEntry();
+        this.showPop('statusbar');
         break;
       case 'header':
         this.mountHeaderEntry();
+        this.showPop('header');
         break;
       default:
         this.showFloat();
+    }
+    // 缩略形态的入场动在触发物本身（dockRise / islandDrop / railIn / spotPulse），
+    // 面板与弹层自己不做位移——与原型一致。
+    if (kind === 'bottom' || kind === 'island' || kind === 'edge-left' || kind === 'edge-right'
+      || kind === 'ribbon' || kind === 'statusbar' || kind === 'header') {
+      this.enter(kind);
     }
     // 内容已经挂到新宿主后再关旧的原生页：onClose 里 contains(root) 为假，
     // 不会把刚搬走的面板又收回寄存抽屉。
     const nowLeaf = this.hostLeaf(root);
     if (oldLeaf && oldLeaf !== nowLeaf) oldLeaf.detach();
+    const newPanel = root.querySelector<HTMLElement>('.bzhm-panel');
+    if (!fromDrop && oldRect && oldRect.width > 0 && newPanel) this.playMorph(oldRect, oldRadius, newPanel, kind);
+  }
+
+  /* ==================== 换形态动效：纸片 + 微移入场 ==================== */
+
+  private playMorph(from: DOMRect, radius: string, panel: HTMLElement, kind: HostKind): void {
+    const token = ++this.morphToken;
+    const root = this.panel.get();
+    // 直接打开时挂上的入场动画比 --reveal 更具体，先摘掉，否则微移不会播放
+    if (root) {
+      for (const cls of Array.from(root.classList)) {
+        if (cls.startsWith('bz-home-host--enter-')) root.classList.remove(cls);
+      }
+    }
+    panel.classList.add('bzhm-panel--waiting');
+    const to = panel.getBoundingClientRect();
+    if (to.width < 2 || to.height < 2) {
+      panel.classList.remove('bzhm-panel--waiting');
+      this.revealPanel(panel, kind);
+      return;
+    }
+    this.morphEl?.remove();
+    const ghost = document.createElement('div');
+    ghost.className = 'bz-home-motion-ghost';
+    ghost.style.left = `${from.left}px`;
+    ghost.style.top = `${from.top}px`;
+    ghost.style.width = `${from.width}px`;
+    ghost.style.height = `${from.height}px`;
+    ghost.style.borderRadius = radius;
+    ghost.innerHTML = `<span class="bz-home-mg-grip"></span><span class="bz-home-mg-brand">${brandHtml(18)}</span>`;
+    document.body.appendChild(ghost);
+    this.morphEl = ghost;
+    const a = ghost.animate([
+      { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`, borderRadius: radius },
+      { left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`, borderRadius: getComputedStyle(panel).borderRadius },
+    ], { duration: 340, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' });
+    let landed = false;
+    const land = (): void => {
+      if (landed || token !== this.morphToken) return;
+      landed = true;
+      ghost.remove();
+      if (this.morphEl === ghost) this.morphEl = null;
+      panel.classList.remove('bzhm-panel--waiting');
+      this.revealPanel(panel, kind);
+    };
+    a.onfinish = land;
+    window.setTimeout(land, 700);
+  }
+
+  private revealPanel(panel: HTMLElement, kind: HostKind): void {
+    const dir: Record<string, [number, number]> = {
+      left: [-6, 0], right: [6, 0], tab: [0, 8], bottom: [0, 8], island: [0, -8],
+      'edge-left': [-6, 0], 'edge-right': [6, 0], ribbon: [-6, 0], statusbar: [0, 8], header: [0, -8], float: [0, 8],
+    };
+    const d = dir[kind] || [0, 8];
+    panel.style.setProperty('--rx', `${d[0]}px`);
+    panel.style.setProperty('--ry', `${d[1]}px`);
+    panel.classList.add('bzhm-panel--reveal');
+    window.setTimeout(() => {
+      panel.classList.remove('bzhm-panel--reveal');
+      panel.style.removeProperty('--rx');
+      panel.style.removeProperty('--ry');
+    }, 340);
   }
 
   /* ==================== 持久化 ==================== */
@@ -1247,7 +1661,12 @@ export class HostManager {
     }
     this.floatResizeObserver?.disconnect();
     this.floatResizeObserver = null;
+    this.morphToken += 1;
+    this.morphEl?.remove();
+    this.morphEl = null;
+    this.hidePop();
     this.clearGhost();
+    this.clearDragPaper();
     this.clearZone();
     this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
     this.floatLayer?.remove();

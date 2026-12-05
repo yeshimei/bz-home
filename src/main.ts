@@ -18,10 +18,10 @@ import {
   type EntryTarget,
   type EntryTargetKind,
 } from './registry';
-import { Panel } from './panel';
+import { Panel, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
 import { HostManager, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
-import { BzHomeSettingTab } from './settings';
+import { PaperOverlay } from './paper-overlays';
 import {
   COMPANIONS,
   COMPANION_COLOR,
@@ -39,12 +39,10 @@ import {
   TARGET_COLOR,
   TARGET_ICON,
   badgeOfTarget,
-  inferTargetKind,
   isSafeExternalUrl,
-  nameFromPath,
   targetOf,
 } from './targets';
-import { AddEntryModal, FileSuggestModal } from './add-entry-modal';
+import { FileSuggestModal } from './add-entry-modal';
 import { ConfirmModal } from './confirm-modal';
 import { CopyEntriesModal } from './copy-entries-modal';
 
@@ -72,6 +70,18 @@ export interface PluginData {
   active?: string;
   custom?: StoredEntry[];
   confirmScripts?: boolean;
+  /** 默认形态：浮窗 / 底栏 / 上次；只影响之后打开的面板 */
+  defaultForm?: 'float' | 'bottom' | 'last';
+  /** 缩略形态是否悬停短暂展开 */
+  hoverExpand?: boolean;
+  /** 重启后是否回到上次的落点与尺寸 */
+  restoreFloat?: boolean;
+  /** 是否记录 L2 动作到时间线 */
+  recordTimeline?: boolean;
+  /** 时间线保留范围（天） */
+  timelineDays?: 7 | 30 | 90;
+  /** 最近打开过的入口：跨副本、按时间倒序，最多留 16 条 */
+  recent?: Array<{ id: string; at: number }>;
   /** 旧版单面板字段，仅用于迁移 */
   kind?: string;
   float?: { x: number; y: number } | null;
@@ -83,12 +93,28 @@ export interface CopyRuntime {
   data: CopyData;
   panel: Panel;
   host: HostManager;
+  paper: PaperOverlay;
 }
 
 /** 内置插件入口等的命令注册上限：刚启用时 commands 表要等 onload 跑完 */
 const COMMAND_WAIT_MS = 12000;
 /** 手动入口排在内置域之后、自动发现命令之前 */
 const CUSTOM_ORDER = 400;
+/** 这些书文件不走 Obsidian 的默认打开方式，交给 bz Reader */
+const READER_EXTENSIONS = new Set(['epub', 'mobi', 'azw3', 'fb2', 'cbz']);
+
+/**
+ * bz Reader 在运行期挂出来的最小接口。
+ *
+ * `readerApi` 只承诺复习相关能力，没有开书；这里用插件实例上的
+ * `repo.byPath` 与 public 的 `openBook`。`addPathsToShelf` 是内部方法，
+ * 仅用于把刚拖进库、还没进书架的新书登记一次，拿不到就按未收录处理。
+ */
+interface BzReaderPluginLike {
+  repo?: { byPath?: (path: string) => unknown };
+  openBook?: (book: unknown) => Promise<void> | void;
+  addPathsToShelf?: (paths: string[]) => Promise<void>;
+}
 
 export default class BzHomePlugin extends Plugin {
   registry = new EntryRegistry();
@@ -104,6 +130,10 @@ export default class BzHomePlugin extends Plugin {
     this.data = this.normalizeData(
       ((await this.loadData().catch(() => null)) as PluginData | null) ?? {},
     );
+
+    // 上一次启用/热重载可能留下没收回的浮层（插件被禁用时视图还在、dispose 没轮到）：
+    // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
+    this.scrubStaleDom();
 
     this.registerCompanions();
     this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
@@ -126,22 +156,35 @@ export default class BzHomePlugin extends Plugin {
     }));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!(file instanceof TFile)) return;
-      const kind = inferTargetKind(file.path);
       menu.addItem((item) => item
         .setTitle('添加到 bz home')
         .setIcon('layout-grid')
-        .onClick(() => new AddEntryModal(this.app, this, {
-          name: nameFromPath(file.path),
-          path: file.path,
-          kind,
-        }).open()));
+        .onClick(() => this.activeRuntime()?.paper.openAddForPath(file.path)));
     }));
 
     this.installBridge();
-    this.addSettingTab(new BzHomeSettingTab(this));
 
     for (const rt of this.copies.values()) await rt.host.restore();
     void this.refreshCompanions();
+  }
+
+  /** 清掉上一轮插件实例留在 DOM 里的外壳（浮层、缩略触发物、落点层、临时类） */
+  private scrubStaleDom(): void {
+    const junk = [
+      '.bz-home-float-layer', '.bz-home-pop-layer', '.bz-home-bottom', '.bz-home-island',
+      '.bz-home-edge', '.bz-home-statusbar', '.bz-home-ribbon', '.bz-home-header-action',
+      '.bz-home-drop-zone', '.bz-home-drop-hint', '.bz-home-drop-wash', '.bz-home-motion-ghost',
+      '.bz-home-host',
+    ];
+    for (const sel of junk) document.querySelectorAll(sel).forEach((el) => el.remove());
+    const classes = ['bz-home-spot', 'bz-home-tab-glow', 'bz-home-view-content--tab',
+      'bz-home-view-content--side', 'bz-home-host--drag-ghost', 'bz-home-host--dragging',
+      'bz-home-trigger-enter--bottom', 'bz-home-trigger-enter--island',
+      'bz-home-trigger-enter--edge-left', 'bz-home-trigger-enter--edge-right',
+      'bz-home-trigger-enter--ribbon', 'bz-home-trigger-enter--statusbar',
+      'bz-home-trigger-enter--header'];
+    for (const cls of classes) document.querySelectorAll(`.${cls}`).forEach((el) => el.classList.remove(cls));
+    document.querySelectorAll('.workspace-leaf-content[data-type^="bz-home-view"]').forEach((el) => el.removeAttribute('data-type'));
   }
 
   onunload(): void {
@@ -317,17 +360,26 @@ export default class BzHomePlugin extends Plugin {
   }
 
   private createRuntime(copy: CopyData): CopyRuntime {
+    const paper = new PaperOverlay(this.app, this, copy.id);
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
       run: (entry) => this.runEntry(entry, copy.id),
       badge: (entry) => this.badgeOf(entry),
       dim: (entry) => this.isDim(entry),
+      hot: (entry) => this.hotOf(entry),
       duplicate: () => this.duplicateCopy(copy.id),
+      close: () => this.copies.get(copy.id)?.host.close(),
+      add: () => paper.openAdd(),
+      settings: () => paper.openSettings('general'),
+      recent: () => this.recentFor(copy.id),
+      timeline: () => this.timelineFor(copy.id),
+      destroy: () => paper.dispose(),
+      quick: (kind) => this.runQuick(kind),
       copyName: copy.name,
       place: (kind) => this.placeCopy(copy.id, kind as HostKind),
     });
     const host = new HostManager(this, panel, copy.id);
-    const rt: CopyRuntime = { data: copy, panel, host };
+    const rt: CopyRuntime = { data: copy, panel, host, paper };
     this.copies.set(copy.id, rt);
     this.registerView(
       this.viewTypeOf(copy.id),
@@ -344,6 +396,8 @@ export default class BzHomePlugin extends Plugin {
 
   async runEntry(entry: BzHomeEntry, copyId: string): Promise<void> {
     this.setActiveCopy(copyId);
+    this.pushRecent(entry.id);
+    this.renderAll();
     if (entry.run) {
       await entry.run();
       return;
@@ -386,6 +440,21 @@ export default class BzHomePlugin extends Plugin {
       new Notice(`找不到文件：${path || '（空路径）'}`);
       return;
     }
+    if (READER_EXTENSIONS.has(file.extension.toLowerCase())) {
+      const result = await this.openBookWithReader(path);
+      if (result === 'opened') return;
+      if (result === 'no-reader') {
+        new Notice(`打开「${file.name}」需要安装并启用 bz Reader`);
+        return;
+      }
+      if (result === 'not-indexed') {
+        new Notice(`bz Reader 还没收录「${file.name}」，请先在 Reader 书架中导入`);
+        return;
+      }
+      /* 书类文件只交给 Reader：失败时不再让 Obsidian 去开二进制，避免打开一堆乱码 */
+      new Notice(`bz Reader 打开「${file.name}」失败，请到 Reader 里重试或检查文件`);
+      return;
+    }
     try {
       const leaf = this.app.workspace.getLeaf('tab');
       await leaf.openFile(file);
@@ -402,6 +471,33 @@ export default class BzHomePlugin extends Plugin {
         }
       }
       new Notice(`打开「${entry.name}」失败：${String((e as Error)?.message || e)}`);
+    }
+  }
+
+  /**
+   * 把书交给 bz Reader：先查书架，查不到就登记一次再查。
+   * 返回具体原因，让调用方决定是提示安装、提示导入，还是走普通打开。
+   */
+  private async openBookWithReader(
+    path: string,
+  ): Promise<'opened' | 'no-reader' | 'not-indexed' | 'failed'> {
+    const plugins = (this.app as unknown as {
+      plugins?: { plugins?: Record<string, BzReaderPluginLike | undefined> };
+    }).plugins?.plugins;
+    const reader = plugins?.['bz-reader'];
+    if (!reader) return 'no-reader';
+    try {
+      let book = reader.repo?.byPath?.(path);
+      if (!book && typeof reader.addPathsToShelf === 'function') {
+        await reader.addPathsToShelf([path]);
+        book = reader.repo?.byPath?.(path);
+      }
+      if (!book || typeof reader.openBook !== 'function') return 'not-indexed';
+      await reader.openBook(book);
+      return 'opened';
+    } catch (e) {
+      console.warn('[bz-home] bz Reader 打开失败：', path, e);
+      return 'failed';
     }
   }
 
@@ -487,6 +583,7 @@ export default class BzHomePlugin extends Plugin {
     path?: string;
     url?: string;
     icon?: string;
+    color?: string;
     desc?: string;
   }): boolean {
     const name = form.name.trim();
@@ -525,7 +622,7 @@ export default class BzHomePlugin extends Plugin {
       id: `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       name,
       icon: form.icon || TARGET_ICON[form.kind],
-      color: TARGET_COLOR[form.kind],
+      color: form.color || TARGET_COLOR[form.kind],
       desc: form.desc || (target.kind === 'link' ? target.url : target.path) || '',
       target,
     };
@@ -558,7 +655,23 @@ export default class BzHomePlugin extends Plugin {
   }
 
   private loadCustomEntries(): void {
-    (this.data.custom || []).forEach((entry, index) => this.registerStoredEntry(entry, index));
+    let migrated = false;
+    (this.data.custom || []).forEach((entry, index) => {
+      /* 早期添加层还不知道 EPUB 该用绿书图标：已经落盘的入口在加载时补一次，
+         用户不用删掉重加。只改「还是文件默认色/默认图标」的记录，不覆盖自定义。 */
+      const path = entry.target?.path || '';
+      if (
+        entry.target?.kind === 'file'
+        && /\.epub$/i.test(path)
+        && (!entry.color || entry.color.toLowerCase() === TARGET_COLOR.file.toLowerCase())
+      ) {
+        entry.color = '#2F9E5F';
+        if (!entry.icon || entry.icon === TARGET_ICON.file) entry.icon = 'book';
+        migrated = true;
+      }
+      this.registerStoredEntry(entry, index);
+    });
+    if (migrated) this.scheduleSave();
   }
 
   private registerStoredEntry(entry: StoredEntry, index: number): void {
@@ -574,14 +687,10 @@ export default class BzHomePlugin extends Plugin {
     });
   }
 
-  /** 设置页「添加入口」：先选文件再开表单 */
-  pickFileForEntry(onAdded?: () => void): void {
+  /** 设置页「添加入口」：先选文件，再落进纸感添加层 */
+  pickFileForEntry(_onAdded?: () => void): void {
     new FileSuggestModal(this.app, (file) => {
-      new AddEntryModal(this.app, this, {
-        name: nameFromPath(file.path),
-        path: file.path,
-        kind: inferTargetKind(file.path),
-      }, onAdded).open();
+      this.activeRuntime()?.paper.openAddForPath(file.path);
     }).open();
   }
 
@@ -608,10 +717,12 @@ export default class BzHomePlugin extends Plugin {
     });
   }
 
-  /** 行尾灰字：内置插件看安装状态；内容入口标类型 */
+  /** 行尾灰字：内置插件看安装状态；内容入口优先用自定义说明，没写才标类型 */
   private badgeOf(entry: BzHomeEntry): string {
     const spec = companionOf(entry.id);
     if (spec) return companionBadge(this.companionStates.get(entry.id), spec);
+    const desc = (entry.desc || '').trim();
+    if (desc) return desc;
     return badgeOfTarget(entry);
   }
 
@@ -620,6 +731,138 @@ export default class BzHomePlugin extends Plugin {
     if (!companionOf(entry.id)) return false;
     const state = this.companionStates.get(entry.id);
     return !!state && !isCompanionHealthy(state);
+  }
+
+  /** 彩点口径：今天有动静的入口才落色（读书/复习有可继续的内容，日记本就是今天） */
+  private hotOf(entry: BzHomeEntry): boolean {
+    if (entry.id === 'bz-diary-open') return true;
+    if (entry.id === 'bz-reader' || entry.id === 'bz-review') return !this.isDim(entry);
+    return false;
+  }
+
+  private pushRecent(id: string): void {
+    if (!this.recordTimeline) return;
+    const list = (this.data.recent || []).filter((r) => r.id !== id);
+    list.unshift({ id, at: Date.now() });
+    this.data.recent = list.slice(0, 16);
+    this.scheduleSave();
+  }
+
+  /** 「最近」：按这份副本可见的入口过滤，最多 4 条 */
+  private recentFor(copyId: string): PanelRecent[] {
+    const visible = new Map(this.entriesFor(copyId).map((e) => [e.id, e]));
+    const out: PanelRecent[] = [];
+    for (const r of [...(this.data.recent || [])].sort((a, b) => b.at - a.at)) {
+      const entry = visible.get(r.id);
+      if (!entry) continue;
+      out.push({ entry, time: this.relativeTime(r.at) });
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+
+  private relativeTime(at: number): string {
+    const now = Date.now();
+    const min = Math.floor(Math.max(0, now - at) / 60000);
+    if (min < 1) return '刚刚';
+    if (min < 60) return `${min} 分钟前`;
+    const today = new Date();
+    const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    if (at >= startToday) return `${Math.max(1, Math.floor(min / 60))} 小时前`;
+    if (at >= startToday - 86400000) return '昨天';
+    const days = Math.floor((startToday - at) / 86400000);
+    if (days < 7) return `周${'日一二三四五六'[new Date(at).getDay()]}`;
+    if (days < 14) return '上周';
+    return `${Math.floor(days / 7)} 周前`;
+  }
+
+  /** 时间线（L2 动作级）：先用最近动作流，正文不搬 */
+  private timelineFor(copyId: string): PanelTimelineItem[] {
+    const visible = new Map(this.entriesFor(copyId).map((e) => [e.id, e]));
+    const cutoff = Date.now() - this.timelineDays * 86400000;
+    const out: PanelTimelineItem[] = [];
+    for (const r of [...(this.data.recent || [])].sort((a, b) => b.at - a.at)) {
+      if (r.at < cutoff) continue;
+      const entry = visible.get(r.id);
+      if (!entry) continue;
+      const target = targetOf(entry);
+      const verb = target?.kind === 'command' || target?.kind === 'script' ? '运行' : '打开';
+      out.push({
+        day: this.timelineDay(r.at),
+        time: this.timelineTime(r.at),
+        name: entry.name,
+        title: verb,
+        sub: badgeOfTarget(entry) || entry.desc || '入口',
+        color: entry.color || (target ? TARGET_COLOR[target.kind] : undefined),
+      });
+      if (out.length >= 18) break;
+    }
+    return out;
+  }
+
+  private timelineTime(at: number): string {
+    const d = new Date(at);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (at >= today) return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    if (at >= today - 86400000) return '昨天';
+    return `${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+
+  private timelineDay(at: number): string {
+    const d = new Date(at);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (at >= today) return '今天';
+    if (at >= today - 86400000) return '昨天';
+    return `${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+
+  resetSplit(copyId: string): void {
+    this.copies.get(copyId)?.panel.resetSplit();
+  }
+
+  /** 灵动岛等缩略宿主用：今天有动静的入口数 */
+  hotCount(copyId?: string): number {
+    return this.entriesFor(copyId || this.activeId).filter((e) => this.hotOf(e)).length;
+  }
+
+  private runQuick(kind: QuickKind): void {
+    if (kind === 'settings') {
+      this.activeRuntime()?.paper.openSettings('general');
+      return;
+    }
+    if (kind === 'search') {
+      const ok = this.execCommand('global-search:open');
+      if (!ok) new Notice('全局搜索没有启用');
+      return;
+    }
+    void this.createQuickNote();
+  }
+
+  private execCommand(id: string): boolean {
+    try {
+      const commands = (this.app as unknown as {
+        commands?: { executeCommandById?: (id: string) => unknown };
+      }).commands;
+      return commands?.executeCommandById?.(id) !== false;
+    } catch {
+      return false;
+    }
+  }
+
+  private async createQuickNote(): Promise<void> {
+    const folder = this.app.workspace.getActiveFile()?.parent?.path || '';
+    const base = folder ? `${folder}/未命名` : '未命名';
+    let path = `${base}.md`;
+    let n = 1;
+    while (this.app.vault.getAbstractFileByPath(path)) path = `${base} ${++n}.md`;
+    try {
+      const file = await this.app.vault.create(path, '');
+      await this.app.workspace.getLeaf('tab').openFile(file);
+    } catch (e) {
+      new Notice(`新建笔记失败：${String((e as Error)?.message || e)}`);
+    }
   }
 
   /** 读三个插件的本机状态（读盘失败保持现状，点入口时会 fresh 重查） */
@@ -703,17 +946,17 @@ export default class BzHomePlugin extends Plugin {
   private registerCommands(): void {
     const activeHost = () => this.activeRuntime()?.host;
     this.addCommand({ id: 'open', name: '打开入口面板', callback: () => activeHost()?.open() });
-    this.addCommand({ id: 'place-float', name: '停靠：浮窗', callback: () => activeHost()?.showFloat() });
-    this.addCommand({ id: 'place-left', name: '停靠：左栏页', callback: () => void activeHost()?.openSide('left') });
-    this.addCommand({ id: 'place-right', name: '停靠：右栏页', callback: () => void activeHost()?.openSide('right') });
-    this.addCommand({ id: 'place-tab', name: '停靠：标签页', callback: () => void activeHost()?.openTab() });
-    this.addCommand({ id: 'place-bottom', name: '停靠：底栏', callback: () => activeHost()?.mountBottom() });
-    this.addCommand({ id: 'place-island', name: '停靠：灵动岛', callback: () => activeHost()?.mountIsland() });
-    this.addCommand({ id: 'place-edge-left', name: '停靠：左贴边', callback: () => activeHost()?.mountEdge('left') });
-    this.addCommand({ id: 'place-edge-right', name: '停靠：右贴边', callback: () => activeHost()?.mountEdge('right') });
-    this.addCommand({ id: 'place-ribbon', name: '停靠：图标区', callback: () => activeHost()?.mountRibbonEntry() });
-    this.addCommand({ id: 'place-statusbar', name: '停靠：状态栏', callback: () => activeHost()?.mountStatusbarEntry() });
-    this.addCommand({ id: 'place-header', name: '停靠：页眉图标', callback: () => activeHost()?.mountHeaderEntry() });
+    this.addCommand({ id: 'place-float', name: '停靠：浮窗', callback: () => void activeHost()?.place('float') });
+    this.addCommand({ id: 'place-left', name: '停靠：左栏页', callback: () => void activeHost()?.place('left') });
+    this.addCommand({ id: 'place-right', name: '停靠：右栏页', callback: () => void activeHost()?.place('right') });
+    this.addCommand({ id: 'place-tab', name: '停靠：标签页', callback: () => void activeHost()?.place('tab') });
+    this.addCommand({ id: 'place-bottom', name: '停靠：底栏', callback: () => void activeHost()?.place('bottom') });
+    this.addCommand({ id: 'place-island', name: '停靠：灵动岛', callback: () => void activeHost()?.place('island') });
+    this.addCommand({ id: 'place-edge-left', name: '停靠：左贴边', callback: () => void activeHost()?.place('edge-left') });
+    this.addCommand({ id: 'place-edge-right', name: '停靠：右贴边', callback: () => void activeHost()?.place('edge-right') });
+    this.addCommand({ id: 'place-ribbon', name: '停靠：图标区', callback: () => void activeHost()?.place('ribbon') });
+    this.addCommand({ id: 'place-statusbar', name: '停靠：状态栏', callback: () => void activeHost()?.place('statusbar') });
+    this.addCommand({ id: 'place-header', name: '停靠：页眉图标', callback: () => void activeHost()?.place('header') });
     this.addCommand({
       id: 'duplicate-copy',
       name: '复制当前面板',
@@ -743,7 +986,7 @@ export default class BzHomePlugin extends Plugin {
     this.addCommand({
       id: 'add-entry',
       name: '添加内容入口',
-      callback: () => new AddEntryModal(this.app, this).open(),
+      callback: () => this.activeRuntime()?.paper.openAdd(),
     });
     this.addCommand({
       id: 'add-file-entry',
@@ -759,11 +1002,7 @@ export default class BzHomePlugin extends Plugin {
           new Notice('先打开一篇笔记');
           return;
         }
-        new AddEntryModal(this.app, this, {
-          name: nameFromPath(file.path),
-          path: file.path,
-          kind: inferTargetKind(file.path),
-        }).open();
+        this.activeRuntime()?.paper.openAddForPath(file.path);
       },
     });
     this.addCommand({
@@ -782,6 +1021,65 @@ export default class BzHomePlugin extends Plugin {
 
   getData(): PluginData {
     return this.data;
+  }
+
+  /** 默认形态：只决定「下次打开」落在哪，切过去后仍可用顶部横杠改 */
+  get defaultForm(): 'float' | 'bottom' | 'last' {
+    const value = this.data.defaultForm;
+    return value === 'float' || value === 'bottom' || value === 'last' ? value : 'last';
+  }
+
+  setDefaultForm(value: 'float' | 'bottom' | 'last'): void {
+    this.data.defaultForm = value;
+    this.scheduleSave();
+    if (value === 'float' || value === 'bottom') this.placeCopy(this.activeId, value);
+  }
+
+  /** 缩略形态：贴边条是否悬停展开；关掉后只能点开 */
+  get hoverExpand(): boolean {
+    return this.data.hoverExpand !== false;
+  }
+
+  setHoverExpand(value: boolean): void {
+    this.data.hoverExpand = value;
+    this.scheduleSave();
+  }
+
+  /** 重启后是否恢复浮窗落点与尺寸 */
+  get restoreFloat(): boolean {
+    return this.data.restoreFloat !== false;
+  }
+
+  setRestoreFloat(value: boolean): void {
+    this.data.restoreFloat = value;
+    this.scheduleSave();
+  }
+
+  /** 是否记录 L2 动作；关掉后时间线不再增长，旧记录保留 */
+  get recordTimeline(): boolean {
+    return this.data.recordTimeline !== false;
+  }
+
+  setRecordTimeline(value: boolean): void {
+    this.data.recordTimeline = value;
+    this.scheduleSave();
+  }
+
+  /** 时间线保留范围（天） */
+  get timelineDays(): 7 | 30 | 90 {
+    const value = this.data.timelineDays;
+    return value === 7 || value === 90 ? value : 30;
+  }
+
+  setTimelineDays(value: 7 | 30 | 90): void {
+    this.data.timelineDays = value;
+    this.scheduleSave();
+  }
+
+  clearTimeline(): void {
+    this.data.recent = [];
+    this.scheduleSave();
+    this.renderAll();
   }
 
   /** 设置页开关：执行脚本前要不要确认 */
@@ -826,7 +1124,20 @@ export default class BzHomePlugin extends Plugin {
     }
     data.copies = copies;
     data.custom = Array.isArray(data.custom) ? data.custom.filter((e) => e && e.id && e.name && e.target) : [];
+    data.recent = Array.isArray(data.recent)
+      ? data.recent
+        .filter((r) => r && typeof r.id === 'string' && Number.isFinite(r.at))
+        .slice(0, 16)
+        .map((r) => ({ id: r.id, at: r.at }))
+      : [];
     data.confirmScripts = data.confirmScripts !== false;
+    data.defaultForm = data.defaultForm === 'float' || data.defaultForm === 'bottom' || data.defaultForm === 'last'
+      ? data.defaultForm
+      : 'last';
+    data.hoverExpand = data.hoverExpand !== false;
+    data.restoreFloat = data.restoreFloat !== false;
+    data.recordTimeline = data.recordTimeline !== false;
+    data.timelineDays = data.timelineDays === 7 || data.timelineDays === 90 ? data.timelineDays : 30;
     data.active = typeof data.active === 'string' && copies.some((c) => c.id === data.active)
       ? data.active
       : copies[0].id;

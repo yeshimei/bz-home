@@ -1,15 +1,99 @@
 /* ============================================================================
-   bz home · 宿主形态适配层
-   内容本体（纸感、入口行、动效）见 src/styles.css；这里只放「同一份内容停在不同
-   容器里」的形状：浮窗 / 侧栏页 / 标签页 / 底栏 / 灵动岛 / 贴边 / 图标入口。
-   配色一律取面板作用域的 --h-* 令牌；动效统一 bz 首页的时长与弹性曲线。
-   ========================================================================== */
+   bz home · 宿主形态适配层（1:1 对齐 design/forms-prototype.html）
 
-/* ---------- 内容根与寄存抽屉 ---------- */
+   内容本体（面板、形态菜单、入场动效）见 src/styles.css；这里只放「同一份内容
+   停在不同容器里」的形状：浮窗 / 侧栏页 / 标签页 / 底栏 / 灵动岛 / 贴边 /
+   图标区 / 状态栏 / 页眉图标，以及拖动落点与换形纸片。
+
+   触发物是 body 级元素，继承不到面板作用域的令牌，所以下面单独给一份同值令牌。
+   ========================================================================== */
 
 .bz-home-shelf { display: none !important; }
 
 .bz-home-host { pointer-events: auto; }
+
+/* ---------- 宿主令牌（与原型 :root / 窗内 --w-* 同值） ---------- */
+
+.bz-home-bottom,
+.bz-home-island,
+.bz-home-edge,
+.bz-home-statusbar,
+.bz-home-ribbon,
+.bz-home-header-action,
+.bz-home-pop-layer,
+.bz-home-float-layer,
+.bz-home-drop-zone,
+.bz-home-drop-hint,
+.bz-home-drop-wash,
+.bz-home-motion-ghost,
+.bz-home-view-content {
+  --surface: #FBFAF6;
+  --card: #FFFFFF;
+  --ink: #1A1813;
+  --ink2: #4E4A41;
+  --dim: #7C7666;
+  --line: #E5E1D4;
+  --line2: #EFECE1;
+  --line-strong: #D2CDBC;
+  --accent: #6E56CF;
+  --accent-2: #5B45B8;
+  --accent-soft: #F1EEFB;
+  --green: #2F9E5F;
+  --amber: #D98A1F;
+  --red: #C74A2C;
+  --sans: "Noto Sans SC", -apple-system, "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  --shadow-pop: 0 28px 64px -28px rgba(25, 20, 10, .42), 0 4px 14px -6px rgba(25, 20, 10, .16);
+  --pop: cubic-bezier(.34, 1.4, .64, 1);
+  --ease-out: cubic-bezier(.22, .8, .24, 1);
+  --w-chrome: #F2F1EC;
+  --w-pane: #FBFAF6;
+  --w-panel: #F4F2EB;
+  --w-line: #DEDACE;
+  --w-ink: #302D26;
+  --w-dim: #8C8778;
+  --w-hover: #E7E4DA;
+  font-family: var(--sans);
+}
+
+.theme-dark .bz-home-bottom,
+.theme-dark .bz-home-island,
+.theme-dark .bz-home-edge,
+.theme-dark .bz-home-statusbar,
+.theme-dark .bz-home-ribbon,
+.theme-dark .bz-home-header-action,
+.theme-dark .bz-home-pop-layer,
+.theme-dark .bz-home-float-layer,
+.theme-dark .bz-home-drop-zone,
+.theme-dark .bz-home-drop-hint,
+.theme-dark .bz-home-drop-wash,
+.theme-dark .bz-home-motion-ghost,
+.theme-dark .bz-home-view-content {
+  --surface: #1D1C18;
+  --card: #242320;
+  --ink: #EFECE2;
+  --ink2: #C3BFB2;
+  --dim: #948F7E;
+  --line: #302E27;
+  --line2: #282620;
+  --line-strong: #403D32;
+  --accent: #A28CFF;
+  --accent-2: #B9A9FF;
+  --accent-soft: #282338;
+  --green: #55B481;
+  --amber: #E3A44F;
+  --red: #DB6B4E;
+  --shadow-pop: 0 32px 70px -26px rgba(0, 0, 0, .8), 0 4px 16px -6px rgba(0, 0, 0, .5);
+  --w-chrome: #191814;
+  --w-pane: #141310;
+  --w-panel: #11100D;
+  --w-line: #2B2922;
+  --w-ink: #D8D4C7;
+  --w-dim: #847F6F;
+  --w-hover: #24221C;
+}
+
+/* ---------- 浮窗 ---------- */
 
 .bz-home-host--float {
   position: fixed;
@@ -19,12 +103,13 @@
   top: 50%;
 }
 
-/* 浮窗可自由拉伸（拖右下角；尺寸由浏览器内联到面板上） */
+/* 与原型默认一致：840×600；尺寸由浏览器内联到面板上，可拖右下角 */
 .bz-home-host--float .bzhm-panel {
+  width: 840px;
+  height: 600px;
   resize: both;
   min-width: 300px;
-  min-height: 260px;
-}
+  min-height: 260px;}
 
 .bz-home-host--float.bz-home-host--positioned { transform: none; }
 
@@ -34,6 +119,8 @@
 }
 
 .bz-home-host--dragging-out { opacity: .35; }
+/* 浮窗拖动：原窗淡到几乎看不见，纸片跟着指针（原型 .demo-dim + .motion-ghost） */
+.bz-home-host--drag-ghost { opacity: .16; transition: opacity .18s ease; }
 
 /* 浮窗层：全屏但只有面板可点，不挡页面其它区域 */
 .bz-home-float-layer {
@@ -45,14 +132,15 @@
 }
 .bz-home-float-layer > * { pointer-events: auto; }
 
-/* ---------- 拖动横杠：形状与显隐见 src/styles.css（绝对定位、默认透明） ---------- */
-
 /* ---------- 原生宿主：侧栏页 / 标签页 ---------- */
 
 .bz-home-view-content {
   padding: 0 !important;
   overflow: hidden;
+  background: var(--surface);
 }
+/* Obsidian 自己的 .view-content 背景优先级更高，这里必须压过去，标签页留白才不会露出另一层白 */
+.workspace-leaf-content .bz-home-view-content { background: var(--surface) !important; }
 
 .bz-home-host--embedded {
   width: 100%;
@@ -71,7 +159,7 @@
   border: none;
   border-radius: 0;
   box-shadow: none;
-  background: var(--h-bg, #fafaf7);
+  background: var(--surface);
 }
 
 /* 嵌入容器不需要窗口投影 */
@@ -79,16 +167,65 @@
 .bz-home-host--edge .bzhm-panel { box-shadow: none; }
 
 /* 嵌入态：视图头已由标签条显示名字，内容区不再重复标题；横杠收窄不抢视线 */
-.workspace-leaf-content[data-type="bz-home-view"] .view-header-title { display: none; }
+.workspace-leaf-content[data-type^="bz-home-view"] .view-header { display: none; }
+.workspace-leaf-content:has(> .view-content.bz-home-view-content) .view-header { display: none; }
+
+/* 标签页：照原型 .pane--tab 的 24 / 36 / 18 与 .tab-page 的 960 居中；
+   左/右栏页保持 0 留白，面板贴满侧栏。 */
+.bz-home-view-content--tab {
+  padding: 24px 36px 18px !important;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.bz-home-view-content--tab .bz-home-host--embedded {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 960px;
+  height: auto;
+  min-height: 0;
+  margin: 0 auto;
+}
+.bz-home-view-content--side { padding: 0 !important; }
+
+/* 标签页开场：标签头一道紫色内发光（原型 tabGlow .6s） */
+/* 这两组动在原生元素上（标签头、正文），拿不到面板里的令牌，缓动和借色就地补 */
+.workspace-tab-header.bz-home-tab-glow {
+  --accent: #6E56CF;
+  --ease-out: cubic-bezier(.22, .8, .24, 1);
+  animation: bz-home-tab-glow .6s var(--ease-out) both;
+}
+.theme-dark .workspace-tab-header.bz-home-tab-glow { --accent: #A28CFF; }
+@keyframes bz-home-tab-glow {
+  0% { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  45% { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 65%, transparent); }
+  100% { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+
+/* 浮窗右下角的换尺寸记号（原型 .resize；真正的 resize 由 CSS resize:both 接管） */
+.bz-home-resize {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 13px;
+  height: 13px;
+  border-right: 2px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-radius: 0 0 5px 0;
+  pointer-events: none;
+  z-index: 3;
+}
+/* Electron 原生角标会压在这个记号上；留拖拽能力，去掉自带纹理 */
+.bz-home-host--float .bzhm-panel::-webkit-resizer { background: transparent; }
 
 /* ---------- 贴边自动显隐 ---------- */
 
 .bz-home-edge {
   position: fixed;
-  /* 避开顶部标签条与底部状态栏，贴边面板展开时不盖住原生控件 */
-  top: 42px;
+  top: 76px;
   bottom: 26px;
-  z-index: var(--bz-z-panel, 40);
+  z-index: 18;
   display: flex;
   align-items: stretch;
   pointer-events: none;
@@ -102,10 +239,11 @@
   width: 22px;
   height: 108px;
   margin: 0;
-  border: 1px solid var(--h-line, #e5e2d6);
+  border: 1px solid var(--w-line);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--h-bg, #fafaf7) 74%, transparent);
-  color: var(--h-dim, #8b8778);
+  background: var(--w-panel);
+  backdrop-filter: blur(10px);
+  color: var(--w-dim);
   box-shadow:
     0 14px 32px -12px rgba(30, 25, 15, .5),
     inset 0 1px 0 rgba(255, 255, 255, .6);
@@ -114,42 +252,39 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  opacity: .78;
   cursor: grab;
   touch-action: none;
-  transition: opacity .18s ease, width .18s ease;
 }
 .theme-dark .bz-home-edge-rail {
   box-shadow:
     0 10px 26px -10px rgba(0, 0, 0, .7),
     inset 0 1px 0 rgba(255, 255, 255, .05);
 }
+.bz-home-edge--left .bz-home-edge-rail { border-radius: 0 999px 999px 0; border-left: 0; }
+.bz-home-edge--right .bz-home-edge-rail { border-radius: 999px 0 0 999px; border-right: 0; }
+.bz-home-edge:hover .bz-home-edge-rail { opacity: 1; }
+
 .bz-home-edge-dots { display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .bz-home-edge-dots i {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--h-line-strong, #d2cdbc);
+  background: var(--line-strong);
   box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 10%, transparent);
 }
-.bz-home-edge-dots i:nth-child(1) { background: var(--h-ok, #2f9e5f); }
-.bz-home-edge-dots i:nth-child(2) { background: var(--h-ai, #7a5ce0); }
-.bz-home-edge-dots i:nth-child(3) { background: var(--h-amber, #d98a1f); }
-.bz-home-edge-cap { display: flex; opacity: .7; margin-top: 2px; }
-.bz-home-edge-cap svg { width: 13px; height: 13px; }
-.bz-home-edge:hover .bz-home-edge-rail { opacity: 1; width: 24px; }
+.bz-home-edge-dots i:nth-child(1) { background: var(--green); }
+.bz-home-edge-dots i:nth-child(2) { background: var(--accent); }
+.bz-home-edge-dots i:nth-child(3) { background: var(--amber); }
+.bz-home-edge-cap { display: flex; opacity: .7; margin-top: 2px; color: var(--w-dim); }
 
 .bz-home-edge-panel {
   pointer-events: auto;
   width: 0;
   overflow: hidden;
-  transition: width .26s cubic-bezier(.22, .8, .3, 1);
-  background: var(--h-bg, #fafaf7);
+  transition: width .26s var(--ease-out);
   box-shadow: 0 0 50px rgba(20, 15, 5, .18);
 }
 .bz-home-edge--open .bz-home-edge-panel { width: min(400px, 92vw); }
-.bz-home-edge--left .bz-home-edge-panel { border-right: 1px solid var(--h-line, #e5e2d6); }
-.bz-home-edge--right .bz-home-edge-panel { border-left: 1px solid var(--h-line, #e5e2d6); }
 
 .bz-home-host--edge {
   width: 100%;
@@ -163,32 +298,31 @@
   min-width: 0;
   max-width: none;
   border: none;
-  border-radius: 0;
 }
+.bz-home-edge--left .bzhm-panel { border-radius: 0 18px 18px 0; }
+.bz-home-edge--right .bzhm-panel { border-radius: 18px 0 0 18px; }
 
 /* ---------- 底栏（macOS Dock 式） ---------- */
 
 .bz-home-bottom {
   position: fixed;
   left: 50%;
-  bottom: 14px;
+  bottom: 38px;
   transform: translateX(-50%);
-  z-index: var(--bz-z-panel, 40);
+  z-index: 26;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 5px;
   padding: 7px 9px;
   border-radius: 18px;
-  background: color-mix(in srgb, var(--h-bg, #fafaf7) 74%, transparent);
-  border: 1px solid var(--h-line, #e5e2d6);
+  background: color-mix(in srgb, var(--w-pane) 74%, transparent);
+  border: 1px solid var(--w-line);
   box-shadow:
     0 20px 46px -22px rgba(30, 25, 15, .45),
     inset 0 1px 0 rgba(255, 255, 255, .55);
   backdrop-filter: blur(18px) saturate(1.3);
 }
 .theme-dark .bz-home-bottom {
-  background: color-mix(in srgb, #191813 74%, transparent);
-  border-color: #302e27;
   box-shadow:
     0 20px 46px -18px rgba(0, 0, 0, .7),
     inset 0 1px 0 rgba(255, 255, 255, .05);
@@ -203,87 +337,133 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: var(--h-dim, #8b8778);
+  color: var(--w-dim);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: grab;
   touch-action: none;
 }
-.bz-home-bottom-grip:hover { background: var(--h-line2, #efece1); color: var(--h-ink, #17150f); }
+.bz-home-bottom-grip:hover { background: var(--w-hover); color: var(--w-ink); }
 .bz-home-bottom-grip svg { width: 14px; height: 14px; }
 .bz-home-draggable { cursor: grab; touch-action: none; }
 .bz-home-draggable:active { cursor: grabbing; }
 .bz-home-bottom-item {
+  position: relative;
   width: 40px;
   height: 40px;
   padding: 0;
   border: 0;
   border-radius: 12px;
   background: transparent;
-  color: var(--h-ink, #17150f);
+  color: var(--ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transform-origin: bottom center;
-  transition: transform .18s var(--bz-ease-pop, cubic-bezier(.34, 1.56, .64, 1)), background .18s ease;
+  transition: transform .18s var(--pop), background .18s ease;
 }
-.bz-home-bottom-item:hover {
+.bz-home-bottom-item:hover,
+.bz-home-bottom-item.on {
   transform: translateY(-8px) scale(1.1);
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
-.bz-home-bottom-item .bz-home-bottom-ic .bz-ic,
 .bz-home-bottom-item svg { width: 20px; height: 20px; }
-.bz-home-bottom-item--home {
-  margin-left: 0;
-  border-left: 0;
-  border-radius: 12px;
-  padding: 0 12px 0 10px;
-  width: auto;
-  gap: 7px;
-  background: var(--h-ai-soft, #f2effc);
-  color: var(--h-ai, #7a5ce0);
+
+/* dock 悬停名签：原型 .tip--dock */
+.bz-home-bottom-item::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 9.5px;
+  line-height: 1;
+  padding: 6px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .15s;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .18);
+  z-index: 50;
 }
+.bz-home-bottom-item::before {
+  content: "";
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  margin-left: -3px;
+  border: 3px solid transparent;
+  border-top-color: var(--ink);
+  opacity: 0;
+  transition: opacity .15s;
+  z-index: 50;
+}
+.bz-home-bottom-item:hover::after,
+.bz-home-bottom-item:hover::before,
+.bz-home-bottom-item.on::after,
+.bz-home-bottom-item.on::before { opacity: 1; }
+.bz-home-bottom-div { width: 1px; height: 22px; background: var(--w-line); margin: 0 4px; flex: none; }
+.bz-home-bottom-home {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  cursor: pointer;
+}
+.bz-home-bottom-brand { display: flex; color: var(--accent); }
+.bz-home-bottom-txt { font-size: 11.5px; color: var(--ink); white-space: nowrap; }
+
+.bz-home-tdots { display: inline-flex; align-items: center; gap: 3px; }
+.bz-home-tdots i { width: 4px; height: 4px; border-radius: 50%; background: var(--line-strong); display: block; }
+.bz-home-tdots i:nth-child(1) { background: var(--green); }
+.bz-home-tdots i:nth-child(2) { background: var(--accent); }
+.bz-home-tdots i:nth-child(3) { background: var(--amber); }
 
 /* ---------- 灵动岛 ---------- */
 
 .bz-home-island {
   position: fixed;
-  top: 8px;
+  top: 6px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: calc(var(--bz-z-panel, 40) + 2);
+  z-index: 28;
   display: inline-flex;
   align-items: center;
   gap: 9px;
   height: 32px;
   padding: 0 13px;
   border-radius: 999px;
-  background: #17150f;
-  color: #f3f0e6;
+  background: #17150F;
+  color: #F3F0E6;
   font-size: 10.5px;
   letter-spacing: .02em;
   cursor: pointer;
   box-shadow:
     0 12px 28px -10px rgba(0, 0, 0, .55),
     inset 0 1px 0 rgba(255, 255, 255, .08);
-  opacity: .92;
+  white-space: nowrap;
+  opacity: .94;
+  transition: transform .18s var(--pop), opacity .18s ease;
 }
 .bz-home-island:hover { transform: translateX(-50%) scale(1.04); opacity: 1; }
-.bz-home-island-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #4fae78;
-  box-shadow: 0 0 0 3px rgba(79, 174, 120, .18);
-}
+.bz-home-island-dots i { width: 3.5px; height: 3.5px; }
 .bz-home-island-time {
-  font-family: var(--h-mono, monospace);
+  font-family: var(--mono);
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: .03em;
   font-variant-numeric: tabular-nums;
+  margin-left: 2px;
 }
 .bz-home-island-sub {
   font-size: 9.5px;
@@ -292,7 +472,7 @@
   border-left: 1px solid rgba(255, 255, 255, .16);
 }
 
-/* ---------- 状态栏入口 ---------- */
+/* ---------- 状态栏 / 图标区 / 页眉图标 ---------- */
 
 .bz-home-statusbar {
   cursor: pointer;
@@ -302,71 +482,259 @@
   padding: 0 7px;
   border-radius: 6px;
   font-size: 10px;
-  color: var(--h-ai, #7a5ce0);
+  color: var(--accent);
   opacity: .9;
 }
-.bz-home-statusbar:hover { opacity: 1; background: var(--h-ai-soft, #f2effc); }
-.bz-home-statusbar-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: .8;
+.bz-home-statusbar:hover { opacity: 1; background: var(--accent-soft); }
+.bz-home-statusbar-ic { display: flex; }
+.bz-home-statusbar-ic svg { width: 10px; height: 10px; }
+.bz-home-ribbon,
+.bz-home-header-action { color: var(--accent); }
+.bz-home-ribbon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  transition: background .15s, color .15s;
 }
-.bz-home-ribbon { color: var(--h-ai, #7a5ce0); }
-.bz-home-header-action { color: var(--h-ai, #7a5ce0); }
+.bz-home-ribbon:hover { background: var(--w-hover); color: var(--w-ink); }
+.bz-home-ribbon svg,
+.bz-home-header-action svg { width: 17px; height: 17px; }
+.bz-home-header-action { display: inline-flex; align-items: center; justify-content: center; }
 
-.theme-dark .bz-home-edge-rail {
-  background: color-mix(in srgb, #191813 74%, transparent);
-  border-color: #302e27;
-  color: #948f7e;
+/* 当前形态那一枚入口常驻描边（原型 .spot） */
+.bz-home-spot {
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 5px;
 }
-.theme-dark .bz-home-edge-panel { background: #1d1c18; border-color: #302e27; }
-.theme-dark .bz-home-statusbar { color: #a28cff; }
-.theme-dark .bz-home-statusbar:hover { background: #282338; }
+
+/* ---------- 缩略形态弹出面板（浮在触发物旁） ---------- */
+
+.bz-home-pop-layer {
+  position: fixed;
+  z-index: 24;
+  max-width: 96vw;
+  max-height: calc(100vh - 24px);
+  pointer-events: none;
+}
+.bz-home-pop-layer--bottom {
+  left: 50%;
+  bottom: 106px;
+  transform: translateX(-50%);
+  width: 580px;
+  height: 566px;
+}
+.bz-home-pop-layer--island {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 50px;
+  width: 440px;
+  height: 590px;
+}
+.bz-home-pop-layer--ribbon {
+  left: 52px;
+  top: 96px;
+  width: 430px;
+  height: 580px;
+}
+.bz-home-pop-layer--statusbar {
+  right: 14px;
+  bottom: 40px;
+  width: 420px;
+  height: 540px;
+}
+.bz-home-pop-layer--header {
+  right: 16px;
+  top: 84px;
+  width: 430px;
+  height: 580px;
+}
+.bz-home-host--pop {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+.bz-home-host--pop .bzhm-panel {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  box-shadow: var(--shadow-pop);
+}
+.bz-home-pop-layer .bzhm-grip { opacity: .6; }
+
+/* 正文跟随：原型 noteSink / noteSettleR·L */
+.bz-home-note-sink { --ease-out: cubic-bezier(.22, .8, .24, 1); animation: bz-home-note-sink .55s var(--ease-out) both; }
+.bz-home-note-settle-r { --ease-out: cubic-bezier(.22, .8, .24, 1); animation: bz-home-note-settle-r .55s var(--ease-out) both; }
+.bz-home-note-settle-l { --ease-out: cubic-bezier(.22, .8, .24, 1); animation: bz-home-note-settle-l .55s var(--ease-out) both; }
+@keyframes bz-home-note-sink { from { opacity: .52; transform: scale(.997); } to { opacity: 1; transform: none; } }
+@keyframes bz-home-note-settle-r { from { opacity: .5; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+@keyframes bz-home-note-settle-l { from { opacity: .5; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 触发物入场（原型 dockRise / islandDrop / railInL·R / spotPulse） ---------- */
+
+.bz-home-trigger-enter--bottom { animation: bz-home-dock-rise .46s var(--pop) both; }
+@keyframes bz-home-dock-rise {
+  from { opacity: 0; transform: translateX(-50%) translateY(18px) scale(.96); }
+  to { opacity: 1; transform: translateX(-50%); }
+}
+.bz-home-trigger-enter--island { animation: bz-home-island-drop .44s var(--pop) both; }
+@keyframes bz-home-island-drop {
+  from { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(.96); }
+  to { opacity: 1; transform: translateX(-50%); }
+}
+.bz-home-trigger-enter--edge-left { animation: bz-home-rail-in-l .42s var(--ease-out) both; }
+.bz-home-trigger-enter--edge-right { animation: bz-home-rail-in-r .42s var(--ease-out) both; }
+@keyframes bz-home-rail-in-l { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes bz-home-rail-in-r { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+
+.bz-home-trigger-enter--ribbon,
+.bz-home-trigger-enter--statusbar,
+.bz-home-trigger-enter--header {
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 5px;
+  animation: bz-home-spot-pulse .62s var(--ease-out) both;
+}
+@keyframes bz-home-spot-pulse {
+  0% { outline-offset: 1px; outline-color: color-mix(in srgb, var(--accent) 18%, transparent); }
+  55% { outline-offset: 8px; outline-color: color-mix(in srgb, var(--accent) 62%, transparent); }
+  100% { outline-offset: 5px; outline-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+}
 
 /* ---------- 拖动反馈 ---------- */
 
 .bz-home-drag-ghost {
   position: fixed;
-  z-index: calc(var(--bz-z-panel, 40) + 5);
+  z-index: 92;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
   border-radius: 12px;
-  background: var(--h-card, #fff);
-  border: 1px solid var(--h-line, #e5e2d6);
+  background: var(--card);
+  border: 1px solid var(--line);
   box-shadow: 0 10px 26px rgba(0, 0, 0, .2);
   font-size: 12px;
-  color: var(--h-ink, #17150f);
+  color: var(--ink);
   pointer-events: none;
   transform: translateZ(0);
 }
-.bz-home-drag-ghost-ic svg { width: 15px; height: 15px; color: var(--h-ai, #7a5ce0); }
+.bz-home-drag-ghost-ic { display: flex; color: var(--accent); }
+.bz-home-drag-ghost-ic svg { width: 15px; height: 15px; }
 
-.bz-home-drop-target {
-  outline: 2px solid var(--bz-accent, #7a5ce0) !important;
-  outline-offset: -2px;
-  box-shadow: inset 0 0 0 999px color-mix(in srgb, #7a5ce0 10%, transparent);
+.bz-home-drop-wash {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  opacity: 0;
+  transition: opacity .18s var(--ease-out);
 }
+.bz-home-drop-wash.on { opacity: 1; }
+.theme-dark .bz-home-drop-wash { background: rgba(0, 0, 0, .42); }
+
+.bz-home-drop-zone {
+  position: fixed;
+  z-index: 86;
+  border-radius: 18px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s var(--ease-out);
+}
+.bz-home-drop-zone.on { opacity: 1; }
+.bz-home-drop-fill {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.bz-home-drop-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bz-home-drop-svg path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 70%, transparent);
+  stroke-width: 2;
+  stroke-dasharray: 7 6;
+  stroke-linecap: round;
+}
+.bz-home-drop-zone.on .bz-home-drop-svg path { animation: bzhm-dash-move 1.5s linear infinite; }
+@keyframes bzhm-dash-move { to { stroke-dashoffset: -26; } }
+
+.bz-home-drop-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px 11px 12px;
+  border-radius: 999px;
+  text-align: left;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  box-shadow: 0 18px 44px -20px rgba(30, 25, 15, .4);
+}
+.bz-home-drop-pill--center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.bz-home-drop-ic {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex: none;
+}
+.bz-home-drop-txt { display: flex; flex-direction: column; gap: 2px; }
+.bz-home-drop-name { font-size: 13px; font-weight: 600; letter-spacing: .01em; line-height: 1.2; color: var(--ink); }
+.bz-home-drop-sub { font-size: 9px; letter-spacing: .13em; color: var(--accent); line-height: 1.2; }
 
 .bz-home-drop-hint {
   position: fixed;
-  z-index: calc(var(--bz-z-panel, 40) + 6);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: #17150f;
-  color: #f5f2e8;
-  font-size: 12px;
-  letter-spacing: .04em;
+  z-index: 87;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity .12s ease;
+  animation: bzhm-hint-in .16s var(--ease-out);
 }
+@keyframes bzhm-hint-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---------- 换形态纸片 ---------- */
+
+.bz-home-motion-ghost {
+  position: fixed;
+  z-index: 84;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 42px 90px -34px rgba(30, 25, 15, .55), 0 8px 20px -8px rgba(30, 25, 15, .18);
+  display: grid;
+  place-items: center;
+  will-change: left, top, width, height, border-radius;
+}
+.theme-dark .bz-home-motion-ghost {
+  box-shadow: 0 42px 90px -30px rgba(0, 0, 0, .8), 0 8px 20px -8px rgba(0, 0, 0, .4);
+}
+.bz-home-mg-grip {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  opacity: .55;
+}
+.bz-home-mg-brand { color: var(--accent); opacity: .15; display: flex; }
 
 /* ---------- 移动端：浮窗退化为全屏，缩略形态隐藏 ---------- */
 
@@ -382,7 +750,10 @@
     width: 100vw;
     height: var(--bz-vvh, 100vh);
     max-height: var(--bz-vvh, 100vh);
+    min-width: 0;
+    min-height: 0;
     border-radius: 0;
+    resize: none;
     /* 避让 Obsidian 移动端头部（bz 全站 .bz-panel-mtop 同口径） */
     padding-top: max(44px, env(safe-area-inset-top, 0px));
     box-sizing: border-box;
@@ -390,6 +761,13 @@
   .bzhm-grip { display: none; }
   .bz-home-bottom,
   .bz-home-island,
-  .bz-home-edge { display: none; }
+  .bz-home-edge,
+  .bz-home-pop-layer { display: none; }
   .bz-home-edge { top: 0; bottom: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-home-drop-zone,
+  .bz-home-drop-zone.on .bz-home-drop-svg path,
+  .bz-home-drop-hint { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

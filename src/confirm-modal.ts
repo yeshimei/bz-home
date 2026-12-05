@@ -24,6 +24,9 @@ export class ConfirmModal extends Modal {
 
   onOpen(): void {
     const { contentEl, titleEl } = this;
+    /* 纸感弹层是 fixed z-index 999；确认窗必须再高一档，否则会被设置卡完整盖住 */
+    this.containerEl.addClass('bz-home-confirm-container');
+    this.modalEl.addClass('bz-home-confirm-modal');
     titleEl.setText(this.opts.title);
     contentEl.addClass('bz-home-confirm');
     contentEl.createEl('p', { text: this.opts.body });
