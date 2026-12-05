@@ -18,10 +18,64 @@
 import type { WorkspaceLeaf } from 'obsidian';
 import { Notice, Platform, setIcon } from 'obsidian';
 import type BzHomePlugin from '../main';
+import type { CopyData } from '../main';
 import type { BzHomeEntry } from '../registry';
 import type { Panel } from '../panel';
 import { brandHtml, entryGlyphHtml, formIconHtml } from '../panel';
 import { HomeView } from './view';
+
+/**
+ * 标签头拖拽守卫：模块级只装一次 window 捕获监听，多份副本共用一套；
+ * 认 header 用 WeakMap（键是标签头元素，属主是对应 HostManager），副本销毁即摘引用。
+ */
+const tabGuardOwners = new WeakMap<HTMLElement, HostManager>();
+let tabGuardInstalled = false;
+
+function installTabGuard(): void {
+  if (tabGuardInstalled) return;
+  tabGuardInstalled = true;
+  const headerOf = (target: EventTarget | null): HTMLElement | null => {
+    const el = target as Element | null;
+    if (!el || typeof el.closest !== 'function') return null;
+    const header = el.closest('.workspace-tab-header[data-bz-home-tab="1"]') as HTMLElement | null;
+    return header && tabGuardOwners.has(header) ? header : null;
+  };
+  const ownerOf = (el: HTMLElement): HostManager | undefined => tabGuardOwners.get(el);
+  const isCloseButton = (target: EventTarget | null): boolean => {
+    const el = target as Element | null;
+    return !!el && typeof el.closest === 'function'
+      && !!el.closest('.workspace-tab-header-inner-close-button');
+  };
+  const pointerdown = (e: PointerEvent): void => {
+    if (e.button !== 0) return;
+    const header = headerOf(e.target);
+    if (!header || isCloseButton(e.target)) return;
+    const owner = ownerOf(header);
+    if (!owner || owner.disposed) return;
+    e.stopPropagation();
+    owner.beginDrag(e, true);
+  };
+  const mousedown = (e: MouseEvent): void => {
+    if (e.button !== 0) return;
+    const header = headerOf(e.target);
+    if (!header || isCloseButton(e.target)) return;
+    const owner = ownerOf(header);
+    if (!owner || owner.disposed) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const dragstart = (e: DragEvent): void => {
+    const header = headerOf(e.target);
+    if (!header) return;
+    const owner = ownerOf(header);
+    if (!owner || owner.disposed) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener('pointerdown', pointerdown, true);
+  window.addEventListener('mousedown', mousedown, true);
+  window.addEventListener('dragstart', dragstart, true);
+}
 
 export type HostKind =
   | 'float' | 'left' | 'right' | 'tab'
@@ -55,6 +109,10 @@ interface HostData {
   kind?: HostKind;
   float?: { x: number; y: number } | null;
   floatSize?: { w: number; h: number } | null;
+  /** 拖动引导：已成功拖过一次后永久收起（字段待主代理补进 CopyData） */
+  gripHintDone?: boolean;
+  /** 引导期内已打开次数（前 3 次常显 grip） */
+  gripOpens?: number;
 }
 
 interface DropZone {
@@ -84,15 +142,31 @@ export class HostManager {
     fromCompact: boolean;
     fromTabHeader: boolean;
     root: HTMLElement;
+    /** 缩略形态触发物的矩形：转浮窗前判断是否真的拖出了触发物 */
+    sourceRect: DOMRect | null;
   } | null = null;
   /** 标签头 → 它所属的 leaf，window 级拦截时用来认「这块标签是不是我们自己的」 */
   private tabHeaderLeaves = new WeakMap<HTMLElement, WorkspaceLeaf>();
-  /** 原生标签拖拽拦截器：只要装一次，dispose 时摘掉 */
-  private tabDragGuard: {
-    pointerdown: (e: PointerEvent) => void;
-    mousedown: (e: MouseEvent) => void;
-    dragstart: (e: DragEvent) => void;
+  private tabHeaders = new Set<HTMLElement>();
+  /** 模块级守卫回调要判断副本是否已销毁，故对外可见 */
+  disposed = false;
+  /** 拖动矩形缓存：起手量一次，resize 失效；move 不再逐次 getBoundingClientRect */
+  private dragRects: {
+    vw: number;
+    vh: number;
+    status: DOMRect | null;
+    left: DOMRect | null;
+    right: DOMRect | null;
+    leftPane: DOMRect | null;
+    rightPane: DOMRect | null;
+    ribbon: DOMRect | null;
+    tabbar: DOMRect | null;
   } | null = null;
+  /** pointermove 用 rAF 合并：只处理最后一帧坐标 */
+  private dragRaf = 0;
+  private pendingMove: { x: number; y: number } | null = null;
+  /** 缩略形态拖到空白处的「浮窗 · 松手」提示胶囊 */
+  private blankHintEl: HTMLElement | null = null;
   private zone: DropZone | null = null;
   private dropEl: HTMLElement | null = null;
   private dropWashEl: HTMLElement | null = null;
@@ -100,6 +174,12 @@ export class HostManager {
   /** 浮窗拖动时跟着指针的纸片（原型 demo 里那张 84 层的纸） */
   private dragPaper: HTMLElement | null = null;
   private dragPaperRect: { x: number; y: number; w: number; h: number } | null = null;
+  /** 纸片当前宽高/圆角：宽高只在落点切换时写，move 帧只动 transform */
+  private paperMetrics: { w: number; h: number; radius: string } | null = null;
+  /** 首次拖动引导：提示条 2 秒后收起的定时器 */
+  private gripHintTimer = 0;
+  /** 弹层离场动画定时器：先加 --leaving 再摘 DOM */
+  private popLeaveTimer = 0;
   /** 缩略形态点击兼作拖动：拖完的 click 要吞掉，别又展开浮窗 */
   private suppressClickUntil = 0;
   private bottomEl: HTMLElement | null = null;
@@ -142,8 +222,11 @@ export class HostManager {
     }
     const raw = String(data?.kind || '');
     this.kind = (LEGACY_KIND[raw] ?? (raw || 'float')) as HostKind;
-    // 底栏按数量降档、72% 上限都跟视口宽度有关；窗口变了要重新排
-    this.resizeHandler = () => this.refreshChrome();
+    // 底栏按数量降档、72% 上限都跟视口宽度有关；窗口变了要重新排，拖动矩形缓存一并失效
+    this.resizeHandler = () => {
+      this.dragRects = null;
+      this.refreshChrome();
+    };
     window.addEventListener('resize', this.resizeHandler);
   }
 
@@ -286,7 +369,8 @@ export class HostManager {
     layer.style.display = '';
     root.classList.add('bz-home-host--float');
     root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge', 'bz-home-host--pop');
-    if (this.floatSize) this.applyFloatSize(root, this.displayFloatSize());
+    // 首开也按视口收敛：小视口下标题、关闭/设置钮与右下 resize 把手都必须留在视口内
+    this.applyFloatSize(root, this.displayFloatSize());
     if (this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
     else {
       root.classList.remove('bz-home-host--positioned');
@@ -302,6 +386,7 @@ export class HostManager {
     this.installEsc();
     this.plugin.refreshCompanionStates();
     this.panel.render();
+    this.armGripHint();
     this.enter('float');
   }
 
@@ -333,12 +418,17 @@ export class HostManager {
     panel.style.height = '';
   }
 
-  /** 浮窗尺寸按视口收一下：桌面存的是 840×600（与原型一致），手机 390 宽不能照搬 */
+  /** 浮窗尺寸按视口收一下：桌面存的是 840×600（与原型一致），手机 390 宽不能照搬；
+      首开预设取插件 sizePreset（840 / 720 / 跟随上次），再用视口夹住。 */
   private displayFloatSize(): { w: number; h: number } {
-    const saved = this.floatSize ?? { w: 840, h: 600 };
-    const maxW = Math.max(300, window.innerWidth - 16);
-    const maxH = Math.max(260, window.innerHeight - 16);
-    return { w: Math.min(saved.w, maxW), h: Math.min(saved.h, maxH) };
+    const preset = this.plugin.sizePreset;
+    const base = preset === '720'
+      ? (this.floatSize ?? { w: 720, h: 520 })
+      : (this.floatSize ?? { w: 840, h: 600 });
+    // 留出关闭/设置钮与右下 resize 把手的余量：左右各 24，上下 72
+    const maxW = Math.max(300, window.innerWidth - 48);
+    const maxH = Math.max(260, window.innerHeight - 72);
+    return { w: Math.min(base.w, maxW), h: Math.min(base.h, maxH) };
   }
 
   /** 记浮窗尺寸：resize 手柄作用在 .bzhm-panel 上，内联样式也落它 */
@@ -465,6 +555,7 @@ export class HostManager {
     this.panel.setHost(this.kind, KIND_NAME[this.kind]);
     this.plugin.refreshCompanionStates();
     this.panel.render();
+    this.armGripHint();
     this.enter(this.kind);
     if (leaf && isTab) this.glowTabHeader(leaf);
     this.persist();
@@ -531,8 +622,8 @@ export class HostManager {
   }
 
   /**
-   * 底栏入口全显（原型改动 02）：≤7 用 40px、8–12 用 34、13–18 用 28、>18 用 24，最低 22；
-   * 窗口 72% 仍装不下就末尾补「⋯」，点开完整面板。
+   * 底栏入口封顶：可见入口最多 12 个；≤7 用 40px、8–12 用 34px，
+   * 空间不够再 2px 一档往下让，但不低于 28px；第 13 个起全部进末尾「⋯」，点开完整面板。
    */
   private syncBottomItems(): void {
     const dock = this.bottomEl;
@@ -540,7 +631,7 @@ export class HostManager {
     if (!dock || !items || !dock.isConnected) return;
     const entries = this.plugin.entriesFor(this.copyId);
     const count = entries.length;
-    const tier = count <= 7 ? 40 : count <= 12 ? 34 : count <= 18 ? 28 : 24;
+    const limit = Math.min(count, 12);
     const maxWidth = Math.max(240, Math.floor(window.innerWidth * 0.72));
     dock.style.maxWidth = `${maxWidth}px`;
 
@@ -548,14 +639,13 @@ export class HostManager {
     const homeW = this.bottomHomeEl?.offsetWidth || 82;
     const fixed = 18 + 5 * 3 + 9 + gripW + homeW; // padding + dock gap + 分隔线 + 把手 + 入口
     const fitFor = (size: number): number => Math.max(1, Math.floor((maxWidth - fixed + 4) / (size + 4)));
-    let size = tier;
+    let size = count <= 7 ? 40 : 34;
     let fit = fitFor(size);
-    while (fit < count && size > 22) {
+    while (fit < limit && size > 28) {
       size -= 2;
       fit = fitFor(size);
     }
     dock.style.setProperty('--bz-dock-item', `${size}px`);
-    const limit = fit >= count ? count : Math.max(1, fit - 1);
 
     items.innerHTML = '';
     for (const e of entries.slice(0, limit)) {
@@ -997,54 +1087,15 @@ export class HostManager {
     const el = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
     if (!el) return;
     this.tabHeaderLeaves.set(el, leaf);
-    this.guardNativeTabDrag();
+    this.tabHeaders.add(el);
+    tabGuardOwners.set(el, this);
+    installTabGuard();
     if (el.dataset.bzDragBound === '1') return;
     el.dataset.bzDragBound = '1';
     el.dataset.bzHomeTab = '1';
     el.setAttribute('title', '拖动标签换形态');
     // 双保险：有些版本会重新把标签头设成可拖，窗口级 dragstart 拦截仍兜底
     el.setAttribute('draggable', 'false');
-  }
-
-  /** 装一次 window 级拦截；点关闭按钮要放行，不能把关闭也吃了 */
-  private guardNativeTabDrag(): void {
-    if (this.tabDragGuard) return;
-    const headerOf = (target: EventTarget | null): HTMLElement | null => {
-      const el = target as Element | null;
-      if (!el || typeof el.closest !== 'function') return null;
-      const header = el.closest('.workspace-tab-header[data-bz-home-tab="1"]') as HTMLElement | null;
-      return header && this.tabHeaderLeaves.has(header) ? header : null;
-    };
-    const isCloseButton = (target: EventTarget | null): boolean => {
-      const el = target as Element | null;
-      return !!el && typeof el.closest === 'function'
-        && !!el.closest('.workspace-tab-header-inner-close-button');
-    };
-    const pointerdown = (e: PointerEvent): void => {
-      if (e.button !== 0) return;
-      const header = headerOf(e.target);
-      if (!header || isCloseButton(e.target)) return;
-      // 拦在 Obsidian 前面：标签头的 pointerdown/mousedown 监听都不再收到
-      e.stopPropagation();
-      this.beginDrag(e, true);
-    };
-    const mousedown = (e: MouseEvent): void => {
-      if (e.button !== 0) return;
-      if (!headerOf(e.target) || isCloseButton(e.target)) return;
-      // 标签头默认聚焦/选字会跟我们的拖动打架；click 不受 preventDefault 影响
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    const dragstart = (e: DragEvent): void => {
-      if (!headerOf(e.target)) return;
-      // 核心：原生标签拖拽（workspace.onDragLeaf）到不了标签头
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    window.addEventListener('pointerdown', pointerdown, true);
-    window.addEventListener('mousedown', mousedown, true);
-    window.addEventListener('dragstart', dragstart, true);
-    this.tabDragGuard = { pointerdown, mousedown, dragstart };
   }
 
   /** 缩略形态：整个入口都能拖，点一下仍是原来的展开/打开行为 */
@@ -1106,6 +1157,7 @@ export class HostManager {
     this.installEsc();
     this.plugin.refreshCompanionStates();
     this.panel.render();
+    this.armGripHint();
     this.bindPopOutside();
   }
 
@@ -1114,12 +1166,33 @@ export class HostManager {
       document.removeEventListener('pointerdown', this.popOutside, true);
       this.popOutside = null;
     }
-    if (!this.popEl) return;
-    this.popEl.remove();
+    // 上一轮离场还没走完：先把旧层摘掉，避免残影叠在新层上
+    if (this.popLeaveTimer) {
+      window.clearTimeout(this.popLeaveTimer);
+      this.popLeaveTimer = 0;
+      this.popEl?.remove();
+    }
+    const layer = this.popEl;
+    if (!layer) return;
+    const root = this.panel.get();
+    const animate = !!root && root.classList.contains('bz-home-host--pop')
+      && this.plugin.effectiveMotion !== 'off';
     this.popEl = null;
     this.popKind = null;
-    this.hidePanel();
     this.removeEsc();
+    if (!animate) {
+      layer.remove();
+      this.hidePanel();
+      return;
+    }
+    // 先加 --leaving 播离场淡入反向，动画结束再摘 DOM、把面板收回寄存抽屉
+    root.classList.add('bz-home-host--pop--leaving');
+    this.popLeaveTimer = window.setTimeout(() => {
+      this.popLeaveTimer = 0;
+      layer.remove();
+      root.classList.remove('bz-home-host--pop', 'bz-home-host--pop--leaving');
+      this.hidePanel();
+    }, 160);
   }
 
   private togglePop(kind: HostKind): void {
@@ -1245,7 +1318,64 @@ export class HostManager {
     grip.addEventListener('pointerdown', (e) => this.beginDrag(e));
   }
 
-  private beginDrag(e: PointerEvent, fromTabHeader = false, fromCompact = false): void {
+  /* ---------- 首次拖动引导 ---------- */
+
+  private get hintData(): HostData {
+    return this.plugin.getCopyData(this.copyId) as HostData;
+  }
+
+  /** 前 3 次打开：grip 常显 60%，下方浮一条 2 秒提示；成功拖过一次后永久收起 */
+  private armGripHint(): void {
+    if (Platform.isMobile || this.disposed) return;
+    if (this.hintData.gripHintDone) return;
+    const root = this.panel.get();
+    if (!root) return;
+    const opens = (this.hintData.gripOpens ?? 0) + 1;
+    if (opens > 3) return;
+    this.plugin.patchCopy(this.copyId, { gripOpens: opens } as Partial<CopyData>);
+    this.ensureGripTip(root);
+    root.classList.add('bz-home-grip-hint', 'bz-home-grip-hint-tip');
+    if (this.gripHintTimer) window.clearTimeout(this.gripHintTimer);
+    this.gripHintTimer = window.setTimeout(() => {
+      this.gripHintTimer = 0;
+      root.classList.remove('bz-home-grip-hint-tip');
+    }, 2000);
+  }
+
+  private ensureGripTip(root: HTMLElement): HTMLElement {
+    let tip = root.querySelector<HTMLElement>('.bz-home-grip-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'bz-home-grip-tip';
+      tip.textContent = '拖住这里，停靠到任意位置';
+      root.appendChild(tip);
+    }
+    return tip;
+  }
+
+  /** 成功停靠一次后收起引导；状态写进副本数据 */
+  private markGripHintDone(): void {
+    if (this.hintData.gripHintDone) return;
+    this.plugin.patchCopy(this.copyId, { gripHintDone: true } as Partial<CopyData>);
+    const root = this.panel.get();
+    root?.classList.remove('bz-home-grip-hint', 'bz-home-grip-hint-tip');
+  }
+
+  /** 设置页「再看一次引导」入口：重置状态并立刻把提示显示一次 */
+  replayGripHint(): void {
+    this.plugin.patchCopy(this.copyId, { gripHintDone: false, gripOpens: 0 } as Partial<CopyData>);
+    const root = this.panel.get();
+    if (!root || Platform.isMobile) return;
+    this.ensureGripTip(root);
+    root.classList.add('bz-home-grip-hint', 'bz-home-grip-hint-tip');
+    if (this.gripHintTimer) window.clearTimeout(this.gripHintTimer);
+    this.gripHintTimer = window.setTimeout(() => {
+      this.gripHintTimer = 0;
+      root.classList.remove('bz-home-grip-hint-tip');
+    }, 2000);
+  }
+
+  beginDrag(e: PointerEvent, fromTabHeader = false, fromCompact = false): void {
     if (e.button !== 0) return;
     const root = this.panel.ensure();
     if (!root) return;
@@ -1264,6 +1394,8 @@ export class HostManager {
       /* 合成事件/已释放的指针：没有 capture 也能靠 window 监听完成拖动 */
     }
     const rect = root.getBoundingClientRect();
+    const sourceEl = fromCompact ? (e.currentTarget as HTMLElement | null) : null;
+    const sourceRect = sourceEl?.getBoundingClientRect() ?? null;
     const fromFloat = !fromCompact && !!root.closest('.bz-home-float-layer');
     this.drag = {
       pointerId: e.pointerId,
@@ -1276,7 +1408,13 @@ export class HostManager {
       fromCompact,
       fromTabHeader,
       root,
+      sourceRect,
     };
+    // 起手清空上一帧缓存：矩形重新量，rAF 挂账清零，空白提示收回
+    this.dragRects = null;
+    this.pendingMove = null;
+    if (this.dragRaf) { cancelAnimationFrame(this.dragRaf); this.dragRaf = 0; }
+    this.clearBlankHint();
     if (fromFloat) {
       // 原型：浮窗原地淡下去，一张纸片跟着指针；松手落在别处就是换位置，落在落点就停靠
       root.classList.add('bz-home-host--dragging', 'bz-home-host--drag-ghost');
@@ -1284,11 +1422,13 @@ export class HostManager {
     } else {
       root.classList.add('bz-home-host--dragging-out');
     }
-    const move = (ev: PointerEvent): void => this.onDragMove(ev);
+    const move = (ev: PointerEvent): void => this.queueMove(ev);
     const up = (ev: PointerEvent): void => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
+      if (this.dragRaf) { cancelAnimationFrame(this.dragRaf); this.dragRaf = 0; }
+      this.pendingMove = null;
       void this.onDragEnd(ev);
     };
     window.addEventListener('pointermove', move);
@@ -1296,31 +1436,57 @@ export class HostManager {
     window.addEventListener('pointercancel', up);
   }
 
-  private onDragMove(e: PointerEvent): void {
+  /** pointermove 高频回调：只挂最后一帧坐标，rAF 里合并跑落点判定与纸片位移 */
+  private queueMove(e: PointerEvent): void {
+    this.pendingMove = { x: e.clientX, y: e.clientY };
+    if (this.dragRaf) return;
+    this.dragRaf = requestAnimationFrame(() => {
+      this.dragRaf = 0;
+      const p = this.pendingMove;
+      this.pendingMove = null;
+      if (p) this.onDragMove(p.x, p.y);
+    });
+  }
+
+  private onDragMove(x: number, y: number): void {
     const st = this.drag;
     if (!st) return;
-    const dx = e.clientX - st.startX;
-    const dy = e.clientY - st.startY;
-    if (!st.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    const dx = x - st.startX;
+    const dy = y - st.startY;
+    // 触发阈值 8px：手抖几像素不进入拖动
+    if (!st.moved && Math.hypot(dx, dy) < 8) return;
     st.moved = true;
     if (st.fromFloat) {
-      const x = Math.max(8, Math.min(window.innerWidth - 80, st.origin.x + dx));
-      const y = Math.max(8, Math.min(window.innerHeight - 60, st.origin.y + dy));
-      const zoneNow = this.hitTest(e.clientX, e.clientY);
+      const px = Math.max(8, Math.min(window.innerWidth - 80, st.origin.x + dx));
+      const py = Math.max(8, Math.min(window.innerHeight - 60, st.origin.y + dy));
+      const zoneNow = this.hitTest(x, y);
       // 指到有形状的落点，纸片先替目标占位；否则纸片就是浮窗的新位置
       if (zoneNow?.rect && zoneNow.rect.height >= 200) {
         const r = zoneNow.rect;
         const radius = zoneNow.kind === 'left' || zoneNow.kind === 'right' ? '0px' : '18px';
         this.positionDragPaper(r.left, r.top, r.width, r.height, radius);
       } else {
-        this.positionDragPaper(x, y, st.size.w, st.size.h, '18px');
+        this.positionDragPaper(px, py, st.size.w, st.size.h, '18px');
       }
     } else {
-      this.showGhost(e.clientX, e.clientY);
+      this.showGhost(x, y);
+      // 缩略形态拖到空白处：只有真正拖出触发物 24px 以上才提示可转浮窗
+      if (this.outsideSource(x, y) >= 24) this.showBlankHint(x, y);
+      else this.clearBlankHint();
     }
-    const zone = this.hitTest(e.clientX, e.clientY);
-    if (zone?.kind !== this.zone?.kind) this.setZone(zone, e.clientX, e.clientY);
-    else if (zone) this.positionHint(e.clientX, e.clientY);
+    const zone = this.hitTest(x, y);
+    if (zone?.kind !== this.zone?.kind) this.setZone(zone, x, y);
+    else if (zone) this.positionHint(x, y);
+  }
+
+  /** 指针离触发物矩形的距离（px）；量不到矩形就退回离起手点的距离 */
+  private outsideSource(x: number, y: number): number {
+    const st = this.drag;
+    const r = st?.sourceRect;
+    if (!r) return st ? Math.hypot(x - st.startX, y - st.startY) : 0;
+    const ox = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    const oy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    return Math.hypot(ox, oy);
   }
 
   /** 浮窗拖动时的纸片：和换形态的那张同一套皮（.bz-home-motion-ghost） */
@@ -1328,7 +1494,12 @@ export class HostManager {
     this.clearDragPaper();
     const paper = document.createElement('div');
     paper.className = 'bz-home-motion-ghost';
-    paper.innerHTML = `<span class="bz-home-mg-grip"></span><span class="bz-home-mg-brand">${brandHtml(18)}</span>`;
+    paper.style.left = '0px';
+    paper.style.top = '0px';
+    paper.style.transformOrigin = 'top left';
+    paper.style.willChange = 'transform';
+    paper.innerHTML = `<span class="bz-home-mg-grip"></span><span class="bz-home-mg-brand">${brandHtml(18)}</span>`
+      + `<span class="bz-home-mg-label">${this.ghostLabel()}</span>`;
     document.body.appendChild(paper);
     this.dragPaper = paper;
     const panelEl = this.panel.get()?.querySelector<HTMLElement>('.bzhm-panel');
@@ -1336,14 +1507,21 @@ export class HostManager {
     this.positionDragPaper(rect.left, rect.top, rect.width, rect.height, radius);
   }
 
+  /**
+   * 纸片位移：固定在 0,0，宽高/圆角只在落点切换时写一次，move 帧只动 transform。
+   * transform-origin 固定 top left，translate3d 跟手，不走 left/top 布局属性。
+   */
   private positionDragPaper(x: number, y: number, w: number, h: number, radius: string): void {
     const paper = this.dragPaper;
     if (!paper) return;
-    paper.style.left = `${Math.round(x)}px`;
-    paper.style.top = `${Math.round(y)}px`;
-    paper.style.width = `${Math.round(w)}px`;
-    paper.style.height = `${Math.round(h)}px`;
-    paper.style.borderRadius = radius;
+    const m = this.paperMetrics;
+    if (!m || Math.abs(m.w - w) > 1 || Math.abs(m.h - h) > 1 || m.radius !== radius) {
+      paper.style.width = `${Math.round(w)}px`;
+      paper.style.height = `${Math.round(h)}px`;
+      paper.style.borderRadius = radius;
+      this.paperMetrics = { w, h, radius };
+    }
+    paper.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
     this.dragPaperRect = { x, y, w, h };
   }
 
@@ -1351,13 +1529,18 @@ export class HostManager {
     this.dragPaper?.remove();
     this.dragPaper = null;
     this.dragPaperRect = null;
+    this.paperMetrics = null;
   }
 
   private fadeDragPaper(): void {
     const paper = this.dragPaper;
     if (!paper) return;
     this.dragPaper = null;
-    paper.style.transition = 'opacity .3s ease';
+    if (this.plugin.effectiveMotion === 'off') {
+      paper.remove();
+      return;
+    }
+    paper.style.transition = 'opacity var(--bzhm-dur-1, 120ms) ease';
     paper.style.opacity = '0';
     window.setTimeout(() => paper.remove(), 320);
   }
@@ -1367,7 +1550,10 @@ export class HostManager {
     this.drag = null;
     if (!st) return;
     const zone = this.zone;
+    const endX = e.clientX;
+    const endY = e.clientY;
     this.clearGhost();
+    this.clearBlankHint();
     this.clearZone();
     st.root.classList.remove('bz-home-host--dragging', 'bz-home-host--dragging-out', 'bz-home-host--drag-ghost');
     if (!st.moved) {
@@ -1380,6 +1566,7 @@ export class HostManager {
       if (zone) {
         // 纸片已经替目标占好位，直接长出真面板，纸片淡出（原型 demo 的落地）
         await this.migrate(zone.kind, true);
+        this.markGripHintDone();
         this.fadeDragPaper();
         return;
       }
@@ -1394,14 +1581,56 @@ export class HostManager {
       return;
     }
     if (!zone) {
-      this.showFloat();
+      // 缩略形态：只有真正拖出触发物 24px 以上、落到空白处才转浮窗；否则保持原形态并轻提示
+      if (this.outsideSourceAt(st, endX, endY) >= 24) {
+        this.showFloat();
+        this.markGripHintDone();
+      } else {
+        new Notice('已保持原形态：拖住面板，停到底栏、侧栏等落点');
+      }
       return;
     }
     await this.migrate(zone.kind);
+    this.markGripHintDone();
   }
 
-  /** 拖动落点判定（按可见区域，不靠 elementFromPoint：浮窗自身会挡住指针） */
-  private hitTest(x: number, y: number): DropZone | null {
+  /** 松手点离触发物矩形的距离（与拖动中同一口径） */
+  private outsideSourceAt(st: NonNullable<HostManager['drag']>, x: number, y: number): number {
+    const r = st.sourceRect;
+    if (!r) return Math.hypot(x - st.startX, y - st.startY);
+    const ox = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    const oy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    return Math.hypot(ox, oy);
+  }
+
+  /** 空白处的「浮窗 · 松手」落点胶囊：只在缩略形态拖出触发物后出现 */
+  private showBlankHint(x: number, y: number): void {
+    if (this.blankHintEl?.isConnected) {
+      this.positionHintEl(this.blankHintEl, x, y);
+      return;
+    }
+    const hint = document.createElement('div');
+    hint.className = 'bz-home-drop-hint bz-home-blank-hint';
+    hint.appendChild(this.dropPill('float', false, false));
+    document.body.appendChild(hint);
+    this.blankHintEl = hint;
+    this.positionHintEl(hint, x, y);
+  }
+
+  private clearBlankHint(): void {
+    this.blankHintEl?.remove();
+    this.blankHintEl = null;
+  }
+
+  private positionHintEl(el: HTMLElement, x: number, y: number): void {
+    el.style.left = `${x}px`;
+    el.style.top = `${y - 34}px`;
+    el.style.transform = 'translate(-50%, -100%)';
+  }
+
+  /** 起手量一次各落点矩形与视口尺寸；resize 时缓存失效，move 帧不再逐次 getBoundingClientRect */
+  private ensureDragRects(): NonNullable<HostManager['dragRects']> {
+    if (this.dragRects) return this.dragRects;
     const q = (sel: string): HTMLElement | null => document.querySelector(sel) as HTMLElement | null;
     const rectOf = (el: HTMLElement | null): DOMRect | null => {
       if (!el || !el.isConnected) return null;
@@ -1409,41 +1638,51 @@ export class HostManager {
       if (r.width < 2 || r.height < 2) return null;
       return r;
     };
+    this.dragRects = {
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      status: rectOf(q('.status-bar')),
+      left: rectOf(q('.workspace-split.mod-left-split')),
+      right: rectOf(q('.workspace-split.mod-right-split')),
+      leftPane: rectOf(q('.workspace-split.mod-left-split .workspace-tab-container')),
+      rightPane: rectOf(q('.workspace-split.mod-right-split .workspace-tab-container')),
+      ribbon: rectOf(q('.workspace-ribbon.mod-left')),
+      tabbar: rectOf(q('.workspace-split.mod-root .workspace-tab-header-container'))
+        ?? rectOf(q('.workspace-tab-header-container')),
+    };
+    return this.dragRects;
+  }
+
+  /** 拖动落点判定（按缓存可见区域，不靠 elementFromPoint：浮窗自身会挡住指针） */
+  private hitTest(x: number, y: number): DropZone | null {
+    const c = this.ensureDragRects();
     const within = (r: DOMRect | null): boolean => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
-    const status = rectOf(q('.status-bar'));
-    if (within(status)) return { kind: 'statusbar', rect: status! };
+    if (within(c.status)) return { kind: 'statusbar', rect: c.status! };
 
     // 窗口最顶边 = 灵动岛（先于标签条：标签条也贴着顶边）
     if (y <= 4) return { kind: 'island' };
 
-    const left = rectOf(q('.workspace-split.mod-left-split'));
-    const right = rectOf(q('.workspace-split.mod-right-split'));
-    const leftOpen = !!left && left.width > 40;
-    const rightOpen = !!right && right.width > 40;
+    const leftOpen = !!c.left && c.left.width > 40;
+    const rightOpen = !!c.right && c.right.width > 40;
 
     // 侧栏关着时，窗口最左/最右 6px 是吸附区；再往里才是图标区
     if (x <= 6 && !leftOpen) return { kind: 'edge-left' };
-    if (x >= window.innerWidth - 6 && !rightOpen) return { kind: 'edge-right' };
+    if (x >= c.vw - 6 && !rightOpen) return { kind: 'edge-right' };
 
-    const ribbon = rectOf(q('.workspace-ribbon.mod-left'));
-    if (within(ribbon) && ribbon!.width > 8) return { kind: 'ribbon', rect: ribbon! };
+    if (within(c.ribbon) && c.ribbon!.width > 8) return { kind: 'ribbon', rect: c.ribbon! };
 
     // 落点对齐侧栏可放面板的那块（标签条以下、状态栏以上），和原型 dz 的 36.8 / 26.8 同口径
-    const leftPane = rectOf(q('.workspace-split.mod-left-split .workspace-tab-container'));
-    const rightPane = rectOf(q('.workspace-split.mod-right-split .workspace-tab-container'));
-    if (within(leftPane) && leftOpen) return { kind: 'left', rect: leftPane! };
-    if (within(rightPane) && rightOpen) return { kind: 'right', rect: rightPane! };
+    if (within(c.leftPane) && leftOpen) return { kind: 'left', rect: c.leftPane! };
+    if (within(c.rightPane) && rightOpen) return { kind: 'right', rect: c.rightPane! };
 
-    const tabbar = rectOf(q('.workspace-split.mod-root .workspace-tab-header-container'))
-      ?? rectOf(q('.workspace-tab-header-container'));
-    if (within(tabbar)) {
+    if (within(c.tabbar)) {
       // 标签条右端那一段 = 右上角图标区；其余 = 标签页
-      if (tabbar && x >= tabbar.right - 140) return { kind: 'header', rect: tabbar };
-      return { kind: 'tab', rect: tabbar ?? undefined };
+      if (c.tabbar && x >= c.tabbar.right - 140) return { kind: 'header', rect: c.tabbar };
+      return { kind: 'tab', rect: c.tabbar ?? undefined };
     }
 
-    if (y >= window.innerHeight - 72) return { kind: 'bottom' };
+    if (y >= c.vh - 72) return { kind: 'bottom' };
 
     return { kind: 'float' };
   }
@@ -1453,6 +1692,7 @@ export class HostManager {
     // 指针不在任何落点时 hitTest 给 float：那是「不动」，不是一种落点
     this.zone = zone && zone.kind !== 'float' ? zone : null;
     if (!this.zone) return;
+    this.clearBlankHint();
     zone = this.zone;
     // 整窗压一层淡墨，落点才像从工作区里浮出来（原型 .dl-wash）
     const wash = document.createElement('div');
@@ -1561,6 +1801,12 @@ export class HostManager {
     }
   }
 
+  /** 拖动纸片/ghost 上的文案：用当前副本名，缺省回退「面板 · 拖到落点停靠」 */
+  private ghostLabel(): string {
+    const name = this.plugin.copyName(this.copyId);
+    return name && name.trim() && name !== '主面板' ? name : '面板';
+  }
+
   private showGhost(x: number, y: number): void {
     if (!this.ghost) {
       const g = document.createElement('div');
@@ -1570,8 +1816,11 @@ export class HostManager {
       setIcon(ic, 'layout-grid');
       const t = document.createElement('span');
       t.className = 'bz-home-drag-ghost-title';
-      t.textContent = '入口';
-      g.append(ic, t);
+      t.textContent = this.ghostLabel();
+      const sub = document.createElement('span');
+      sub.className = 'bz-home-drag-ghost-sub';
+      sub.textContent = '拖到落点停靠';
+      g.append(ic, t, sub);
       document.body.appendChild(g);
       this.ghost = g;
     }
@@ -1663,6 +1912,12 @@ export class HostManager {
       }
     }
     panel.classList.add('bzhm-panel--waiting');
+    // 减少动效：不纸片、不位移，直接亮出目标面板
+    if (this.plugin.effectiveMotion === 'off') {
+      panel.classList.remove('bzhm-panel--waiting');
+      this.revealPanel(panel, kind);
+      return;
+    }
     const to = panel.getBoundingClientRect();
     if (to.width < 2 || to.height < 2) {
       panel.classList.remove('bzhm-panel--waiting');
@@ -1672,32 +1927,48 @@ export class HostManager {
     this.morphEl?.remove();
     const ghost = document.createElement('div');
     ghost.className = 'bz-home-motion-ghost';
-    ghost.style.left = `${from.left}px`;
-    ghost.style.top = `${from.top}px`;
-    ghost.style.width = `${from.width}px`;
-    ghost.style.height = `${from.height}px`;
+    // 纸片固定 0,0，宽高取 from 尺寸；只动画 transform: translate + scale，origin 左上
+    ghost.style.left = '0px';
+    ghost.style.top = '0px';
+    ghost.style.width = `${Math.round(from.width)}px`;
+    ghost.style.height = `${Math.round(from.height)}px`;
+    ghost.style.transformOrigin = 'top left';
     ghost.style.borderRadius = radius;
-    ghost.innerHTML = `<span class="bz-home-mg-grip"></span><span class="bz-home-mg-brand">${brandHtml(18)}</span>`;
+    ghost.innerHTML = `<span class="bz-home-mg-grip"></span><span class="bz-home-mg-brand">${brandHtml(18)}</span>`
+      + `<span class="bz-home-mg-label">${this.ghostLabel()}</span>`;
     document.body.appendChild(ghost);
     this.morphEl = ghost;
+
+    const toRadius = getComputedStyle(panel).borderRadius;
+    const sx = from.width > 0 ? to.width / from.width : 1;
+    const sy = from.height > 0 ? to.height / from.height : 1;
+    // 圆角不进 transform/布局动画：交纸片自身的圆角过渡，与纸片动画并行
+    ghost.style.transition = 'border-radius var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1))';
+    ghost.style.borderRadius = toRadius;
+    ghost.style.willChange = 'transform';
+    const duration = this.plugin.effectiveMotion === 'lite' ? 200 : 320;
     const a = ghost.animate([
-      { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`, borderRadius: radius },
-      { left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`, borderRadius: getComputedStyle(panel).borderRadius },
-    ], { duration: 340, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' });
+      { transform: `translate(${from.left}px, ${from.top}px) scale(1, 1)` },
+      { transform: `translate(${to.left}px, ${to.top}px) scale(${sx}, ${sy})` },
+    ], { duration, easing: 'cubic-bezier(.22,.8,.24,1)', fill: 'forwards' });
     let landed = false;
     const land = (): void => {
       if (landed || token !== this.morphToken) return;
       landed = true;
+      ghost.style.willChange = '';
       ghost.remove();
       if (this.morphEl === ghost) this.morphEl = null;
       panel.classList.remove('bzhm-panel--waiting');
       this.revealPanel(panel, kind);
     };
     a.onfinish = land;
-    window.setTimeout(land, 700);
+    window.setTimeout(land, duration + 380);
   }
 
   private revealPanel(panel: HTMLElement, kind: HostKind): void {
+    panel.classList.remove('bzhm-panel--waiting');
+    // 减少动效：只亮出来，不做方向微移
+    if (this.plugin.effectiveMotion === 'off') return;
     const dir: Record<string, [number, number]> = {
       left: [-6, 0], right: [6, 0], tab: [0, 8], bottom: [0, 8], island: [0, -8],
       'edge-left': [-6, 0], 'edge-right': [6, 0], ribbon: [-6, 0], statusbar: [0, 8], header: [0, -8], float: [0, 8],
@@ -1739,21 +2010,21 @@ export class HostManager {
 
   /** 插件卸载：摘掉所有自绘宿主 */
   dispose(): void {
+    this.disposed = true;
     if (this.saveTimer !== null) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+    if (this.gripHintTimer) window.clearTimeout(this.gripHintTimer);
+    if (this.popLeaveTimer) window.clearTimeout(this.popLeaveTimer);
+    if (this.dragRaf) cancelAnimationFrame(this.dragRaf);
     this.removeEsc();
     if (this.resizeHandler) {
       window.removeEventListener('resize', this.resizeHandler);
       this.resizeHandler = null;
     }
-    if (this.tabDragGuard) {
-      window.removeEventListener('pointerdown', this.tabDragGuard.pointerdown, true);
-      window.removeEventListener('mousedown', this.tabDragGuard.mousedown, true);
-      window.removeEventListener('dragstart', this.tabDragGuard.dragstart, true);
-      this.tabDragGuard = null;
-    }
+    for (const el of this.tabHeaders) tabGuardOwners.delete(el);
+    this.tabHeaders.clear();
     this.floatResizeObserver?.disconnect();
     this.floatResizeObserver = null;
     this.morphToken += 1;
