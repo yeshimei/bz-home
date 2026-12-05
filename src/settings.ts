@@ -28,6 +28,7 @@ export class BzHomeSettingTab extends PluginSettingTab {
 
     this.renderCopies(containerEl);
     this.renderEntries(containerEl);
+    this.renderAppearance(containerEl);
     this.renderMisc(containerEl);
   }
 
@@ -157,6 +158,39 @@ export class BzHomeSettingTab extends PluginSettingTab {
           }));
       }
     }
+  }
+
+  /* ---------------- 外观与动效 ---------------- */
+
+  private renderAppearance(containerEl: HTMLElement): void {
+    containerEl.createEl('h2', { text: '外观与动效' });
+
+    new Setting(containerEl)
+      .setName('动效')
+      .setDesc('完整 / 轻 / 关；系统开启「减少动效」时按关处理，切回完整立即恢复。')
+      .addDropdown((dd) => dd
+        .addOption('full', '完整')
+        .addOption('lite', '轻')
+        .addOption('off', '关')
+        .setValue(this.plugin.motionPref)
+        .onChange((v) => this.plugin.setMotion(v as 'full' | 'lite' | 'off')));
+
+    new Setting(containerEl)
+      .setName('舒适密度')
+      .setDesc('辅助文字放大一档、行距略松；浅色 / 深色都即时生效。')
+      .addToggle((toggle) => toggle
+        .setValue(this.plugin.density === 'comfort')
+        .onChange((v) => this.plugin.setDensity(v ? 'comfort' : 'normal')));
+
+    new Setting(containerEl)
+      .setName('默认尺寸')
+      .setDesc('首次打开浮窗用的尺寸；「跟随上次」沿用上次拖动后的尺寸，拖动浮窗右下角即可改当前尺寸。')
+      .addDropdown((dd) => dd
+        .addOption('840', '840 × 600')
+        .addOption('720', '720 × 520')
+        .addOption('last', '跟随上次')
+        .setValue(this.plugin.sizePreset)
+        .onChange((v) => this.plugin.setSizePreset(v as '840' | '720' | 'last')));
   }
 
   /* ---------------- 其他 ---------------- */
