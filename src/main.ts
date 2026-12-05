@@ -9,7 +9,7 @@
  * 多份面板可以同时停在浮窗 / 侧栏 / 标签页 / 底栏 / 灵动岛……，
  * 每份副本各自隐藏不同的入口。
  */
-import { Notice, Plugin, TFile } from 'obsidian';
+import { Notice, Platform, Plugin, TFile } from 'obsidian';
 import {
   BRIDGE_KEY,
   EntryRegistry,
@@ -85,6 +85,12 @@ export interface PluginData {
   recent?: Array<{ id: string; at: number }>;
   /** 用户在设置页拖过之后的全局面板入口顺序（id 列表；未列到的按原 order 排在后面） */
   entryOrder?: string[];
+  /** 动效档位：完整 / 轻 / 关；另受系统「减少动效」影响 */
+  motion?: 'full' | 'lite' | 'off';
+  /** 首次打开浮窗的尺寸预设 */
+  sizePreset?: '840' | '720' | 'last';
+  /** 辅助字号密度：标准 / 舒适 */
+  density?: 'normal' | 'comfort';
   /** 用户点「清空记录」的时间：早于它的行为流不再显示，之后的新动作照常出现 */
   behaviorClearedAt?: number;
   /** 旧版单面板字段，仅用于迁移 */
@@ -140,6 +146,7 @@ export default class BzHomePlugin extends Plugin {
     this.data = this.normalizeData(
       ((await this.loadData().catch(() => null)) as PluginData | null) ?? {},
     );
+    this.applyBodyAttrs();
 
     // 上一次启用/热重载可能留下没收回的浮层（插件被禁用时视图还在、dispose 没轮到）：
     // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
@@ -1122,6 +1129,58 @@ export default class BzHomePlugin extends Plugin {
   setRestoreFloat(value: boolean): void {
     this.data.restoreFloat = value;
     this.scheduleSave();
+  }
+
+  /* ---------------- 显示档位：动效 / 密度 / 首次尺寸 ---------------- */
+
+  /** 动效档位（用户在设置里选的原始值） */
+  get motionPref(): 'full' | 'lite' | 'off' {
+    const value = this.data.motion;
+    return value === 'lite' || value === 'off' ? value : 'full';
+  }
+
+  setMotion(value: 'full' | 'lite' | 'off'): void {
+    this.data.motion = value;
+    this.scheduleSave();
+    this.applyBodyAttrs();
+  }
+
+  /** 实际生效的档位：系统「减少动效」时按 off 走，JS 与 CSS 都读这个值 */
+  get effectiveMotion(): 'full' | 'lite' | 'off' {
+    if (this.motionPref === 'off') return 'off';
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 'off';
+    return this.motionPref;
+  }
+
+  /** 辅助字号密度 */
+  get density(): 'normal' | 'comfort' {
+    return this.data.density === 'comfort' ? 'comfort' : 'normal';
+  }
+
+  setDensity(value: 'normal' | 'comfort'): void {
+    this.data.density = value;
+    this.scheduleSave();
+    this.applyBodyAttrs();
+  }
+
+  /** 首次打开浮窗用的尺寸预设；'last' 表示沿用上次尺寸 */
+  get sizePreset(): '840' | '720' | 'last' {
+    const value = this.data.sizePreset;
+    return value === '720' || value === 'last' ? value : '840';
+  }
+
+  setSizePreset(value: '840' | '720' | 'last'): void {
+    this.data.sizePreset = value;
+    this.scheduleSave();
+  }
+
+  /** 把档位写到 body，CSS 与各宿主统一按属性取，不再各自读设置 */
+  private applyBodyAttrs(): void {
+    const body = document.body;
+    if (!body) return;
+    body.dataset.bzhmMotion = this.effectiveMotion;
+    body.dataset.bzhmDensity = this.density;
+    body.dataset.bzhmPlatform = Platform.isWin ? 'win' : Platform.isMacOS ? 'mac' : 'other';
   }
 
   /** 是否记录 L2 动作；关掉后时间线不再增长，旧记录保留 */
