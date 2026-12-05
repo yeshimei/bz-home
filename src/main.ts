@@ -18,7 +18,7 @@ import {
   type EntryTarget,
   type EntryTargetKind,
 } from './registry';
-import { Panel, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
+import { Panel, type BadgeKind, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
 import { HostManager, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
@@ -26,7 +26,6 @@ import { readBehaviorTimeline } from './behavior';
 import {
   COMPANIONS,
   COMPANION_COLOR,
-  companionBadge,
   companionOf,
   enableCompanion,
   isCompanionHealthy,
@@ -141,12 +140,22 @@ export default class BzHomePlugin extends Plugin {
   private behaviorReading = false;
   private behaviorReadAt = 0;
   private behaviorRefreshTimer: number | null = null;
+  /** 行为流读取失败：面板 live dot 落琥珀，不清掉已有 L1 记录 */
+  private behaviorError = false;
+  private motionQuery: MediaQueryList | null = null;
+
+  private onMotionChange = (): void => this.applyBodyAttrs();
 
   async onload(): Promise<void> {
     this.data = this.normalizeData(
       ((await this.loadData().catch(() => null)) as PluginData | null) ?? {},
     );
     this.applyBodyAttrs();
+    // 系统「减少动效」开关变化时刷新 body 档位（effectiveMotion 会按 reduce 落到 off）
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      this.motionQuery.addEventListener('change', this.onMotionChange);
+    }
 
     // 上一次启用/热重载可能留下没收回的浮层（插件被禁用时视图还在、dispose 没轮到）：
     // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
@@ -206,6 +215,10 @@ export default class BzHomePlugin extends Plugin {
   }
 
   onunload(): void {
+    if (this.motionQuery) {
+      this.motionQuery.removeEventListener('change', this.onMotionChange);
+      this.motionQuery = null;
+    }
     if ((window as unknown as Record<string, unknown>)[BRIDGE_KEY]) {
       delete (window as unknown as Record<string, unknown>)[BRIDGE_KEY];
     }
@@ -261,7 +274,7 @@ export default class BzHomePlugin extends Plugin {
     const prev = this.data.entryOrder || [];
     if (next.length === prev.length && next.every((id, i) => id === prev[i])) return;
     this.data.entryOrder = next;
-    this.renderAll();
+    this.refreshEntries();
     this.scheduleSave();
   }
 
@@ -284,7 +297,7 @@ export default class BzHomePlugin extends Plugin {
     if (hidden) set.add(entryId);
     else set.delete(entryId);
     rt.data.hidden = [...set];
-    this.renderAll();
+    this.refreshEntries();
     this.scheduleSave();
   }
 
@@ -296,7 +309,7 @@ export default class BzHomePlugin extends Plugin {
     const rt = this.copies.get(copyId);
     if (!rt) return;
     rt.data.hidden = [];
-    this.renderAll();
+    this.refreshEntries();
     this.scheduleSave();
   }
 
@@ -393,6 +406,14 @@ export default class BzHomePlugin extends Plugin {
     return `${base} ${n}`;
   }
 
+  /** 副本身份色点：按副本 id 哈希取调色板，顺序变化也不掉回同一色 */
+  private copyAccent(copyId: string): string {
+    const palette = ['#6E56CF', '#2F9E5F', '#E6951D', '#3D7BD6', '#C2559D', '#E67341'];
+    let h = 0;
+    for (const ch of copyId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return palette[h % palette.length];
+  }
+
   private createRuntime(copy: CopyData): CopyRuntime {
     const paper = new PaperOverlay(this.app, this, copy.id);
     const panel = new Panel({
@@ -400,6 +421,8 @@ export default class BzHomePlugin extends Plugin {
       run: (entry) => this.runEntry(entry, copy.id),
       badge: (entry) => this.badgeOf(entry),
       dim: (entry) => this.isDim(entry),
+      badgeKind: (entry) => this.badgeKind(entry),
+      badgeAction: (entry) => this.badgeAction(entry),
       hot: (entry) => this.hotOf(entry),
       duplicate: () => this.duplicateCopy(copy.id),
       close: () => this.copies.get(copy.id)?.host.close(),
@@ -409,9 +432,11 @@ export default class BzHomePlugin extends Plugin {
       timeline: () => this.timelineFor(copy.id),
       timelineLevel: () => (this.recordTimeline && this.behaviorTimeline.length ? 'L2 · 动作级' : 'L1 · 打开记录'),
       timelineHot: () => this.hotCount(copy.id),
+      timelineError: () => this.behaviorError,
       destroy: () => paper.dispose(),
       quick: (kind) => this.runQuick(kind),
       copyName: copy.name,
+      copyAccent: this.copyAccent(copy.id),
       place: (kind) => this.placeCopy(copy.id, kind as HostKind),
     });
     const host = new HostManager(this, panel, copy.id);
@@ -424,10 +449,39 @@ export default class BzHomePlugin extends Plugin {
     return rt;
   }
 
+  /** 整份重画：不可见副本只标脏，下次 show 时由宿主流程再画；不做全量 innerHTML 重建 */
   renderAll(): void {
     for (const rt of this.copies.values()) {
+      if (!rt.host.isVisible()) {
+        rt.panel.markDirty();
+        continue;
+      }
       rt.panel.render();
       rt.host.refreshChrome();
+    }
+  }
+
+  /** 只刷新可见副本的入口列（注册表 / 显隐 / 顺序 / 徽章状态变化） */
+  private refreshEntries(): void {
+    for (const rt of this.copies.values()) {
+      if (!rt.host.isVisible()) { rt.panel.markDirty(); continue; }
+      rt.panel.renderEntries();
+    }
+  }
+
+  /** 只刷新可见副本的时间线（行为流 / 打开记录 / 周历筛选变化） */
+  private refreshTimeline(): void {
+    for (const rt of this.copies.values()) {
+      if (!rt.host.isVisible()) { rt.panel.markDirty(); continue; }
+      rt.panel.renderTimeline();
+    }
+  }
+
+  /** 只刷新可见副本的 meta 行与 live dot（动静计数 / 读取状态变化） */
+  private refreshMeta(): void {
+    for (const rt of this.copies.values()) {
+      if (!rt.host.isVisible()) { rt.panel.markDirty(); continue; }
+      rt.panel.renderMeta();
     }
   }
 
@@ -436,7 +490,8 @@ export default class BzHomePlugin extends Plugin {
   async runEntry(entry: BzHomeEntry, copyId: string): Promise<void> {
     this.setActiveCopy(copyId);
     this.pushRecent(entry.id);
-    this.renderAll();
+    this.refreshTimeline();
+    this.refreshMeta();
     if (entry.run) {
       await entry.run();
       return;
@@ -668,7 +723,7 @@ export default class BzHomePlugin extends Plugin {
     this.data.custom = [...(this.data.custom || []), stored];
     this.registerStoredEntry(stored, (this.data.custom.length - 1));
     this.scheduleSave();
-    this.renderAll();
+    this.refreshEntries();
     new Notice(`已添加入口「${name}」`);
     return true;
   }
@@ -682,7 +737,7 @@ export default class BzHomePlugin extends Plugin {
       }
     }
     this.scheduleSave();
-    this.renderAll();
+    this.refreshEntries();
   }
 
   isCustomEntry(entryId: string): boolean {
@@ -759,10 +814,34 @@ export default class BzHomePlugin extends Plugin {
   /** 行尾灰字：内置插件看安装状态；内容入口优先用自定义说明，没写才标类型 */
   private badgeOf(entry: BzHomeEntry): string {
     const spec = companionOf(entry.id);
-    if (spec) return companionBadge(this.companionStates.get(entry.id), spec);
+    if (spec) {
+      const state = this.companionStates.get(entry.id);
+      if (!state) return spec.desc;
+      if (!isCompanionHealthy(state)) return '未安装';
+      if (!state.enabled) return '已停用';
+      return spec.desc;
+    }
     const desc = (entry.desc || '').trim();
     if (desc) return desc;
     return badgeOfTarget(entry);
+  }
+
+  /** 徽章状态色：未安装琥珀 / 已停用灰；其余内容入口不着色 */
+  private badgeKind(entry: BzHomeEntry): BadgeKind {
+    if (!companionOf(entry.id)) return undefined;
+    const state = this.companionStates.get(entry.id);
+    if (!state) return undefined;
+    if (!isCompanionHealthy(state)) return 'warn';
+    if (!state.enabled) return 'off';
+    return undefined;
+  }
+
+  /** hover 行时徽章换成的下一步文案 */
+  private badgeAction(entry: BzHomeEntry): string | undefined {
+    const kind = this.badgeKind(entry);
+    if (kind === 'warn') return '点击安装 →';
+    if (kind === 'off') return '点击启用 →';
+    return undefined;
   }
 
   /** 只有「没装好」才灰（装了但禁用着不灰，与 bz 首页同判据） */
@@ -880,11 +959,20 @@ export default class BzHomePlugin extends Plugin {
     try {
       const next = await readBehaviorTimeline(this.app, this.timelineDays, 18, this.data.behaviorClearedAt || 0);
       const sig = (list: PanelTimelineItem[]): string => list.map((x) => `${x.time}|${x.name}|${x.title}`).join('\n');
-      if (sig(next) === sig(this.behaviorTimeline)) return;
+      const changed = sig(next) !== sig(this.behaviorTimeline);
       this.behaviorTimeline = next;
-      this.renderAll();
+      const hadError = this.behaviorError;
+      this.behaviorError = false;
+      if (changed) {
+        this.refreshTimeline();
+        this.refreshMeta();
+      } else if (hadError) {
+        this.refreshMeta();
+      }
     } catch {
-      /* 行为流缺失/损坏：保留当前 L1，不打扰用户 */
+      /* 行为流缺失/损坏：保留当前 L1，live dot 落琥珀，不打扰用户 */
+      this.behaviorError = true;
+      this.refreshMeta();
     } finally {
       this.behaviorReading = false;
     }
@@ -950,7 +1038,8 @@ export default class BzHomePlugin extends Plugin {
         /* 单个失败不连累另外两个 */
       }
     }));
-    this.renderAll();
+    this.refreshEntries();
+    this.refreshMeta();
   }
 
   /** 面板每次显示时补一次状态（安装 / 启用后不必重开插件）；4 秒内不重复读盘 */
@@ -960,7 +1049,7 @@ export default class BzHomePlugin extends Plugin {
     this.companionRefreshAt = now;
     // 顺带补扫入口：用户可能在面板关着的时候启用了别的插件
     const added = this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
-    if (added > 0) this.renderAll();
+    if (added > 0) this.refreshEntries();
     void this.refreshCompanions();
   }
 
@@ -1087,7 +1176,7 @@ export default class BzHomePlugin extends Plugin {
       callback: () => {
         const n = this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
         void this.refreshCompanions();
-        this.renderAll();
+        this.refreshEntries();
         new Notice(n > 0 ? `新增 ${n} 个入口` : '没有发现新入口');
       },
     });
@@ -1176,8 +1265,8 @@ export default class BzHomePlugin extends Plugin {
 
   /** 把档位写到 body，CSS 与各宿主统一按属性取，不再各自读设置 */
   private applyBodyAttrs(): void {
+    if (typeof document === 'undefined' || !document.body) return;
     const body = document.body;
-    if (!body) return;
     body.dataset.bzhmMotion = this.effectiveMotion;
     body.dataset.bzhmDensity = this.density;
     body.dataset.bzhmPlatform = Platform.isWin ? 'win' : Platform.isMacOS ? 'mac' : 'other';
@@ -1191,7 +1280,8 @@ export default class BzHomePlugin extends Plugin {
   setRecordTimeline(value: boolean): void {
     this.data.recordTimeline = value;
     this.scheduleSave();
-    this.renderAll();
+    this.refreshTimeline();
+    this.refreshMeta();
     if (value) void this.refreshBehavior(true);
   }
 
@@ -1213,7 +1303,8 @@ export default class BzHomePlugin extends Plugin {
     this.data.behaviorClearedAt = Date.now();
     this.behaviorTimeline = [];
     this.scheduleSave();
-    this.renderAll();
+    this.refreshTimeline();
+    this.refreshMeta();
     void this.refreshBehavior(true);
   }
 
@@ -1279,6 +1370,9 @@ export default class BzHomePlugin extends Plugin {
     data.behaviorClearedAt = typeof data.behaviorClearedAt === 'number' && Number.isFinite(data.behaviorClearedAt)
       ? data.behaviorClearedAt
       : 0;
+    data.motion = data.motion === 'lite' || data.motion === 'off' ? data.motion : 'full';
+    data.density = data.density === 'comfort' ? 'comfort' : 'normal';
+    data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
     data.active = typeof data.active === 'string' && copies.some((c) => c.id === data.active)
       ? data.active
       : copies[0].id;
@@ -1316,15 +1410,15 @@ export default class BzHomePlugin extends Plugin {
       version: 1,
       register: (entry: BzHomeEntry) => {
         this.registry.register(entry);
-        this.renderAll();
+        this.refreshEntries();
       },
       unregister: (id: string) => {
         this.registry.unregister(id);
-        this.renderAll();
+        this.refreshEntries();
       },
       unregisterOwner: (owner: string) => {
         this.registry.unregisterByOwner(owner);
-        this.renderAll();
+        this.refreshEntries();
       },
       list: () => this.registry.list(),
       open: () => this.activeRuntime()?.host.open(),

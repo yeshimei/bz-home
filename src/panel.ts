@@ -2,9 +2,9 @@
  * 入口面板：Home 唯一的内容形态——一张「入口清单」。
  *
  * 版式 1:1 对齐 design/forms-prototype.html：
- *   头行：近 7 天周历 + 日期 + 复制/关闭
- *   三栏：入口（含今天动静）/ 今天白卡 / 最近 + 快捷操作 + 横杠提示 + 形态下拉
- *   容器查询：≤779 两栏（收掉白卡）、≤559 单列（收掉右栏，底部出形态胶囊）
+ *   头行：近 7 天周历 + 日期 + 副本 chip + 复制/关闭
+ *   两栏：入口（含今天动静）/ L2 动作时间线 + 横杠提示 + 形态下拉
+ *   容器查询：≤559 单列（收掉右栏，底部出形态胶囊）
  *
  * 类名统一 bzhm- 前缀：bz 首页也用 .bz-home-* 一套，两个插件同时启用时同名会互相
  * 覆盖，故这里刻意不复用它的类名。
@@ -26,11 +26,14 @@ export interface PanelTimelineItem {
   title: string;
   sub: string;
   color?: string;
-  /** 原始时间戳（导出用；渲染只认 day/time） */
+  /** 原始时间戳（导出用；周历筛选按它的本地日 key 分组） */
   at?: number;
 }
 
 export type QuickKind = 'new' | 'search' | 'settings';
+
+/** 行尾徽章的状态色：warn = 未安装（琥珀），off = 已停用（灰） */
+export type BadgeKind = 'warn' | 'off' | undefined;
 
 export interface PanelApi {
   entries(): BzHomeEntry[];
@@ -39,6 +42,10 @@ export interface PanelApi {
   badge?(entry: BzHomeEntry): string;
   /** 该行是否灰化（外部插件没装好） */
   dim?(entry: BzHomeEntry): boolean;
+  /** 徽章状态色：未安装 / 已停用 */
+  badgeKind?(entry: BzHomeEntry): BadgeKind;
+  /** hover 行时徽章换成的下一步文案 */
+  badgeAction?(entry: BzHomeEntry): string | undefined;
   /** 今天有动静：彩点落色、计入「N 个入口今天有动静」 */
   hot?(entry: BzHomeEntry): boolean;
   /** 头部复制钮：复制当前面板副本 */
@@ -49,7 +56,7 @@ export interface PanelApi {
   add?(panelEl: HTMLElement): void;
   /** 右上角齿轮：纸感设置层 */
   settings?(panelEl: HTMLElement): void;
-  /** 最近打开过的入口（最多 4 条） */
+  /** 最近打开过的入口（最多 4 条；时间线缺数据时回退用） */
   recent?(): PanelRecent[];
   /** 时间线（L2 动作级）；没有数据时显示空态 */
   timeline?(): PanelTimelineItem[];
@@ -57,12 +64,16 @@ export interface PanelApi {
   timelineLevel?(): string;
   /** 时间线「N 个入口有动静」：有行为流时按行为流里的域算 */
   timelineHot?(): number;
+  /** 行为流读取失败：live dot 落琥珀 */
+  timelineError?(): boolean;
   /** 面板销毁前，宿主用来收掉挂在外面的纸感层 */
   destroy?(): void;
   /** 右栏快捷操作 */
   quick?(kind: QuickKind): void;
-  /** 副本名（形态菜单里不展示，保留给宿主） */
+  /** 副本名（头行 chip 与形态菜单头部展示） */
   copyName?: string;
+  /** 副本身份色点（复制时按序号分配） */
+  copyAccent?: string;
   /** 形态下拉：直接切到另一种宿主 */
   place?(kind: string): void;
 }
@@ -198,6 +209,11 @@ export function entryGlyphHtml(e: BzHomeEntry, size = 17): string {
   return `<span data-bz-lucide="${escapeAttr(e.icon || 'box')}" aria-hidden="true"></span>`;
 }
 
+function dayKeyOf(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
 export class Panel {
   root: HTMLElement | null = null;
   private api: PanelApi;
@@ -210,13 +226,22 @@ export class Panel {
   private tlScroll = 0;
   /** 两栏比例：0.2–0.8，默认 46% */
   private split = initialSplit();
+  /** 周历选中的日期 key（YYYY-MM-DD）；null = 今天（不过滤） */
+  private selectedDay: string | null = null;
+  /** 入口列本地过滤词 */
+  private entryQuery = '';
+  /** 不可见期间被标脏：下次显示时整份重画 */
+  private dirty = false;
+
   private formMenu: HTMLElement | null = null;
   private formMenuTrigger: HTMLElement | null = null;
   private onDocClick = (e: MouseEvent): void => this.handleDocClick(e);
   private onDocKey = (e: KeyboardEvent): void => this.handleDocKey(e);
-  private onSplitMove = (e: PointerEvent): void => this.dragSplit(e);
+  private onSplitMove = (e: PointerEvent): void => this.queueSplitFrame(e);
   private onSplitUp = (): void => this.endSplitDrag();
   private splitBody: HTMLElement | null = null;
+  private splitCache: { padL: number; padR: number; content: number; left: number; raf: number; x: number } | null = null;
+  private onResize = (): void => this.refreshScrollHints();
 
   constructor(api: PanelApi) {
     this.api = api;
@@ -232,8 +257,6 @@ export class Panel {
     this.root = root;
     this.bind(root);
     this.render();
-    document.addEventListener('click', this.onDocClick);
-    document.addEventListener('keydown', this.onDocKey);
     return root;
   }
 
@@ -246,12 +269,16 @@ export class Panel {
     return this.root?.querySelector<HTMLElement>('.bzhm-panel') ?? null;
   }
 
+  /** 不可见副本只标脏：show 流程里宿主会再调一次 render() */
+  markDirty(): void {
+    this.dirty = true;
+  }
+
   destroy(): void {
     this.closeFormMenu();
     this.endSplitDrag();
+    window.removeEventListener('resize', this.onResize);
     this.api.destroy?.();
-    document.removeEventListener('click', this.onDocClick);
-    document.removeEventListener('keydown', this.onDocKey);
     this.root?.remove();
     this.root = null;
   }
@@ -287,147 +314,156 @@ export class Panel {
 
   setCopyName(name: string): void {
     this.copyName = name;
-  }
-
-  private applySplit(): void {
-    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
-    const split = this.root?.querySelector<HTMLElement>('.bzhm-p-split');
-    if (!body) return;
-    body.style.setProperty('--bzhm-p-left', `${(this.split * 100).toFixed(2)}%`);
-    if (split) {
-      const pct = Math.round(this.split * 100);
-      split.setAttribute('aria-valuenow', String(pct));
-      split.setAttribute('aria-valuetext', `入口 ${pct}% · 时间线 ${100 - pct}%`);
+    const chip = this.root?.querySelector<HTMLElement>('.bzhm-chip');
+    if (chip) {
+      chip.title = name;
+      chip.querySelector<HTMLElement>('.bzhm-chip-n')?.replaceChildren(name);
+    }
+    const menuCopy = this.formMenu?.querySelector<HTMLElement>('.bzhm-fmenu-copy');
+    if (menuCopy) {
+      menuCopy.title = name;
+      menuCopy.replaceChildren(name);
     }
   }
 
-  private startSplit(e: PointerEvent): void {
-    if (e.button !== 0) return;
-    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
-    const split = e.currentTarget as HTMLElement;
-    if (!body) return;
-    e.preventDefault();
-    this.splitBody = body;
-    split.classList.add('bzhm-p-split--drag');
-    body.classList.add('bzhm-p-body--splitting');
-    document.addEventListener('pointermove', this.onSplitMove);
-    document.addEventListener('pointerup', this.onSplitUp);
-    document.addEventListener('pointercancel', this.onSplitUp);
-    this.dragSplit(e);
-  }
+  /* ---------------- 分块重渲染 ---------------- */
 
-  private dragSplit(e: PointerEvent): void {
-    const body = this.splitBody;
-    if (!body) return;
-    const styles = getComputedStyle(body);
-    const padL = parseFloat(styles.paddingLeft) || 0;
-    const padR = parseFloat(styles.paddingRight) || 0;
-    const content = body.clientWidth - padL - padR;
-    if (content <= 0) return;
-    const rect = body.getBoundingClientRect();
-    const x = e.clientX - rect.left - padL;
-    const min = 200 / content;
-    const max = (content - 240 - 14) / content;
-    const next = Math.min(Math.max(x / content, Math.max(min, 0.2)), Math.min(max, 0.8));
-    this.split = next;
-    this.applySplit();
-  }
-
-  private endSplitDrag(): void {
-    const body = this.splitBody;
-    const split = this.root?.querySelector<HTMLElement>('.bzhm-p-split');
-    if (body) body.classList.remove('bzhm-p-body--splitting');
-    split?.classList.remove('bzhm-p-split--drag');
-    this.splitBody = null;
-    document.removeEventListener('pointermove', this.onSplitMove);
-    document.removeEventListener('pointerup', this.onSplitUp);
-    document.removeEventListener('pointercancel', this.onSplitUp);
-    try {
-      localStorage.setItem(SPLIT_KEY, String(this.split));
-    } catch {
-      /* 不持久也不影响当前会话 */
-    }
-  }
-
-  private onSplitKey(e: KeyboardEvent): void {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    e.stopPropagation();
-    const step = e.key === 'ArrowLeft' ? -0.02 : 0.02;
-    this.split = Math.min(0.8, Math.max(0.2, this.split + step));
-    this.applySplit();
-    try {
-      localStorage.setItem(SPLIT_KEY, String(this.split));
-    } catch {
-      /* 不持久也不影响当前会话 */
-    }
-  }
-
-  /** 重新渲染（注册表变化 / 显示时）。重画前记住滚动位置：形态切换只搬 DOM，不该回到顶部 */
+  /** 整份重画：入口 + 时间线 + meta。宿主 show 流程调用 */
   render(): void {
     const root = this.root;
     if (!root) return;
-    const list = root.querySelector<HTMLElement>('.bzhm-entries');
-    if (!list) return;
-    this.closeFormMenu();
+    this.dirty = false;
+    this.renderEntries();
+    this.renderTimeline();
+    this.renderMeta();
+  }
+
+  /** 只重画入口列（注册表 / 显隐 / 顺序 / 徽章状态变化） */
+  renderEntries(): void {
+    const root = this.root;
+    const list = root?.querySelector<HTMLElement>('.bzhm-entries');
+    if (!root || !list) return;
+    // 以当前可视滚动位置为准：滚动事件可能还没回写 listScroll，不能拿 0 去顶掉用户位置
+    const prevScroll = list.scrollTop;
     const all = this.api.entries();
-    const count = all.length;
-    const hot = this.api.timelineHot?.() ?? all.filter((e) => this.api.hot?.(e) === true).length;
-    const cnt = root.querySelector<HTMLElement>('[data-count="entries"]');
-    if (cnt) cnt.textContent = pad2(count);
-    const meta = root.querySelector<HTMLElement>('.bzhm-meta-t');
-    if (meta) meta.textContent = hot > 0 ? `${hot} 个入口今天有动静` : '今天还没有动静';
-    if (!count) {
+    const q = this.entryQuery.trim().toLowerCase();
+    const visible = q ? all.filter((e) => e.name.toLowerCase().includes(q)) : all;
+
+    if (!visible.length) {
+      list.replaceChildren();
       list.innerHTML = this.emptyHtml();
       list.scrollTop = 0;
     } else {
-      list.innerHTML = all.map((e) => this.entryHtml(e)).join('');
-      list.scrollTop = this.listScroll;
-      for (const row of Array.from(root.querySelectorAll<HTMLElement>('[data-entry-id]'))) {
-        const id = row.dataset.entryId || '';
-        const entry = all.find((e) => e.id === id);
-        const slot = row.querySelector<HTMLElement>('.bzhm-eic [data-lucide]');
+      // 按 id keyed diff：已有的行原地更新，缺的补，多余的删，不再整段 innerHTML
+      const existing = new Map<string, HTMLElement>();
+      for (const row of Array.from(list.children)) {
+        const id = (row as HTMLElement).dataset.entryId || '';
+        if (id) existing.set(id, row as HTMLElement);
+      }
+      const used = new Set<string>();
+      const frag = document.createDocumentFragment();
+      for (const e of visible) {
+        let row = existing.get(e.id);
+        if (row) this.updateRow(row, e);
+        else {
+          row = this.buildRow(e);
+          this.updateRow(row, e);
+        }
+        used.add(e.id);
+        frag.appendChild(row);
+      }
+      for (const [id, row] of existing) if (!used.has(id)) row.remove();
+      list.replaceChildren(frag);
+      list.scrollTop = prevScroll;
+      for (const row of Array.from(list.children)) {
+        const rowEl = row as HTMLElement;
+        const slot = rowEl.querySelector<HTMLElement>('.bzhm-eic [data-lucide]');
+        const entry = visible.find((x) => x.id === rowEl.dataset.entryId);
         if (entry && slot) setIcon(slot, slot.dataset.lucide || entry.icon || 'box');
       }
     }
-    this.renderTimeline(root, hot);
+
+    const cnt = root.querySelector<HTMLElement>('[data-count="entries"]');
+    if (cnt) cnt.textContent = pad2(visible.length);
+    this.refreshScrollHint(list);
   }
 
-  private renderTimeline(root: HTMLElement, hot: number): void {
-    const list = root.querySelector<HTMLElement>('.bzhm-tl-list');
-    if (!list) return;
-    const items: PanelTimelineItem[] = this.api.timeline?.() ?? (this.api.recent?.() ?? []).map((r) => ({
+  /** 只重画时间线（行为流 / 打开记录 / 周历筛选变化） */
+  renderTimeline(): void {
+    const root = this.root;
+    const list = root?.querySelector<HTMLElement>('.bzhm-tl-list');
+    if (!root || !list) return;
+    const raw: PanelTimelineItem[] = this.api.timeline?.() ?? (this.api.recent?.() ?? []).map((r) => ({
       time: r.time,
       name: r.entry.name,
       title: '打开',
       sub: r.entry.desc || '最近动作',
       color: r.entry.color,
     }));
-    const count = root.querySelector<HTMLElement>('[data-tl-count]');
-    if (count) count.textContent = String(items.filter((it) => !it.day || it.day === '今天').length);
-    const live = root.querySelector<HTMLElement>('[data-tl-live]');
-    if (live) live.textContent = hot > 0 ? `${hot} 个入口` : '没有动静';
+    const items = this.selectedDay
+      ? raw.filter((it) => it.at !== undefined && dayKeyOf(it.at) === this.selectedDay)
+      : raw;
+
+    const cnt = root.querySelector<HTMLElement>('[data-tl-cnt]');
+    if (cnt) {
+      if (this.selectedDay) {
+        const d = new Date(`${this.selectedDay}T00:00:00`);
+        cnt.textContent = `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} · ${items.length} 件`;
+      } else {
+        const todayCount = raw.filter((x) => !x.day || x.day === '今天').length;
+        cnt.textContent = `今天 ${todayCount} 件`;
+      }
+    }
     const level = root.querySelector<HTMLElement>('[data-tl-level]');
     if (level) level.textContent = this.api.timelineLevel?.() || 'L1 · 打开记录';
+
     if (!items.length) {
-      list.innerHTML = '<div class="bzhm-tl-empty">还没有动作<br><span>打开左边任意入口，动作会出现在这里</span></div>';
-      return;
-    }
-    const html: string[] = [];
-    let lastDay = '';
-    for (const it of items) {
-      if (it.day && it.day !== lastDay) {
-        lastDay = it.day;
-        /* 顶部已经写了「今天 N 件」，今天不再重复日头；只有昨天及更早才打分隔 */
-        if (it.day !== '今天') {
-          const n = items.filter((x) => x.day === it.day).length;
-          html.push(`<div class="bzhm-tl-day"><span>${escapeHtml(it.day)}</span><span class="bzhm-mono">${n} 件</span></div>`);
+      list.replaceChildren();
+      list.innerHTML = this.selectedDay
+        ? '<div class="bzhm-tl-empty">这一天没有记录<br><span>切换到今天，看看最近的动作</span></div>'
+        : '<div class="bzhm-tl-empty">还没有动作<br><span>打开左边任意入口，动作会出现在这里</span></div>';
+      list.scrollTop = 0;
+    } else {
+      const html: string[] = [];
+      let lastDay = '';
+      for (const it of items) {
+        if (it.day && it.day !== lastDay) {
+          lastDay = it.day;
+          /* 顶部已经写了「今天 N 件」，今天不再重复日头；只有昨天及更早才打分隔 */
+          if (it.day !== '今天') {
+            const n = items.filter((x) => x.day === it.day).length;
+            html.push(`<div class="bzhm-tl-day"><span>${escapeHtml(it.day)}</span><span class="bzhm-mono">${n} 件</span></div>`);
+          }
         }
+        html.push(this.timelineItemHtml(it));
       }
-      html.push(this.timelineItemHtml(it));
+      list.replaceChildren();
+      list.innerHTML = html.join('');
+      list.scrollTop = this.tlScroll;
     }
-    list.innerHTML = html.join('');
-    list.scrollTop = this.tlScroll;
+    this.refreshScrollHint(root.querySelector<HTMLElement>('.bzhm-tl-scroll'));
+  }
+
+  /** 只重画 meta 行与两处 live dot（动静计数 / 读取状态变化） */
+  renderMeta(): void {
+    const root = this.root;
+    if (!root) return;
+    const hot = this.api.timelineHot?.() ?? this.api.entries().filter((e) => this.api.hot?.(e) === true).length;
+    const err = this.api.timelineError?.() === true;
+    const state = err ? 'err' : hot > 0 ? 'on' : 'off';
+
+    const metaText = root.querySelector<HTMLElement>('[data-meta-t]');
+    if (metaText) metaText.textContent = err ? '动作记录读取失败' : hot > 0 ? `${hot} 个入口今天有动静` : '今天还没有动静';
+    this.setLiveDot(root.querySelector<HTMLElement>('[data-meta-dot]'), state);
+
+    const liveText = root.querySelector<HTMLElement>('[data-tl-live]');
+    if (liveText) liveText.textContent = err ? '读取失败' : hot > 0 ? `${hot} 个入口` : '没有动静';
+    this.setLiveDot(root.querySelector<HTMLElement>('[data-tl-dot]'), state);
+  }
+
+  private setLiveDot(el: HTMLElement | null, state: 'on' | 'off' | 'err'): void {
+    if (!el) return;
+    el.className = `bzhm-live bzhm-live--${state}`;
   }
 
   private timelineItemHtml(it: PanelTimelineItem): string {
@@ -441,10 +477,73 @@ export class Panel {
       + '</div></div>';
   }
 
-  /* ---------------- 内部 ---------------- */
+  /* ---------------- 入口行 ---------------- */
+
+  private buildRow(e: BzHomeEntry): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'bzhm-erow';
+    row.role = 'button';
+    row.tabIndex = 0;
+    row.dataset.entryId = e.id;
+    row.innerHTML =
+      '<span class="bzhm-dot" aria-hidden="true"></span>'
+      + '<span class="bzhm-eic" aria-hidden="true"></span>'
+      + '<span class="bzhm-enm"></span>'
+      + '<span class="bzhm-ect"></span>';
+    return row;
+  }
+
+  private updateRow(row: HTMLElement, e: BzHomeEntry): void {
+    const dim = this.api.dim?.(e) === true;
+    const badge = this.api.badge?.(e) || '';
+    const kind = this.api.badgeKind?.(e);
+    const action = this.api.badgeAction?.(e);
+    const hot = this.api.hot?.(e) === true;
+    const color = e.color || 'var(--accent)';
+
+    row.classList.toggle('bzhm-erow--dim', dim);
+    row.title = e.desc || e.name;
+
+    const dot = row.querySelector<HTMLElement>('.bzhm-dot');
+    dot?.classList.toggle('bzhm-dot--on', hot);
+
+    const eic = row.querySelector<HTMLElement>('.bzhm-eic');
+    if (eic) {
+      eic.style.color = color;
+      eic.innerHTML = this.entryIcon(e);
+    }
+    row.querySelector<HTMLElement>('.bzhm-enm')?.replaceChildren(e.name);
+
+    const ect = row.querySelector<HTMLElement>('.bzhm-ect');
+    if (ect) {
+      ect.className = 'bzhm-ect'
+        + (kind === 'warn' ? ' bzhm-ect--warn' : '')
+        + (kind === 'off' ? ' bzhm-ect--off' : '');
+      const badgeHtml = badge ? `<span class="bzhm-ect-badge">${escapeHtml(badge)}</span>` : '';
+      const actHtml = action ? `<span class="bzhm-ect-act">${escapeHtml(action)}</span>` : '';
+      ect.innerHTML = badgeHtml + actHtml;
+    }
+  }
+
+  private entryIcon(e: BzHomeEntry): string {
+    const name = ENTRY_ICON[e.id] || (e.icon && ICONS[e.icon] ? e.icon : '');
+    if (name) return icon(name, 17);
+    return `<span data-lucide="${escapeAttr(e.icon || 'box')}" aria-hidden="true"></span>`;
+  }
+
+  private emptyHtml(): string {
+    return `<div class="bzhm-empty">
+      <span class="bzhm-empty-ic">${brand(20)}</span>
+      <span class="bzhm-empty-t">还没有入口</span>
+      <span class="bzhm-empty-d">在设置里添加入口，或安装 bz 后自动接入。</span>
+    </div>`;
+  }
+
+  /* ---------------- 骨架与事件绑定 ---------------- */
 
   private frameHtml(): string {
     const pct = Math.round(this.split * 100);
+    const accent = this.api.copyAccent || 'var(--accent)';
     return `
       <div class="bzhm-panel">
         <div class="bzhm-grip" role="button" aria-label="拖动切换停靠形态" title="拖动：浮窗 / 左栏页 / 右栏页 / 标签页 / 底栏 / 灵动岛">
@@ -454,6 +553,10 @@ export class Panel {
           <div class="bzhm-week" role="group" aria-label="近七天">${this.weekHtml()}</div>
           <span class="bzhm-head-div"></span>
           <span class="bzhm-date">${this.dateText()}</span>
+          <span class="bzhm-chip" title="${escapeHtml(this.copyName)}">
+            <i class="bzhm-chip-dot" style="--c:${escapeAttr(accent)}"></i>
+            <span class="bzhm-chip-n">${escapeHtml(this.copyName)}</span>
+          </span>
           <div class="bzhm-head-acts">
             <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="切换形态" title="切换形态"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
             <button type="button" class="bzhm-icb bzhm-icb--copy" data-home-copy aria-label="复制面板" title="复制面板">${icon('copy', 14)}</button>
@@ -466,12 +569,14 @@ export class Panel {
             <div class="bzhm-col-head">
               <span class="bzhm-lbl">入口</span>
               <span class="bzhm-cnt" data-count="entries">00</span>
+              <button type="button" class="bzhm-icb bzhm-icb-sm" data-search-toggle aria-label="过滤入口" title="过滤入口">${icon('search', 13)}</button>
+              <input type="text" class="bzhm-search" data-search-input placeholder="过滤入口" aria-label="按名称过滤入口" hidden>
               <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="添加入口" title="添加入口">${icon('plus', 13)}</button>
             </div>
             <div class="bzhm-entries" aria-label="入口"></div>
             <div class="bzhm-meta">
-              <span class="bzhm-tdots"><i></i><i></i><i></i></span>
-              <span class="bzhm-meta-t">今天还没有动静</span>
+              <span class="bzhm-live bzhm-live--off" data-meta-dot aria-hidden="true"></span>
+              <span class="bzhm-meta-t" data-meta-t>今天还没有动静</span>
             </div>
           </div>
           <div class="bzhm-p-split" role="separator" aria-orientation="vertical" aria-label="分配入口与时间线的宽度" aria-valuemin="20" aria-valuemax="80" aria-valuenow="${pct}" aria-valuetext="入口 ${pct}% · 时间线 ${100 - pct}%" tabindex="0" title="拖动分配两栏宽度 · 双击复位"><i></i></div>
@@ -479,8 +584,8 @@ export class Panel {
             <div class="bzhm-tl-card">
               <div class="bzhm-tl-head">
                 <span class="bzhm-lbl">时间线</span>
-                <span class="bzhm-tl-cnt">今天 <b data-tl-count>0</b> 件</span>
-                <span class="bzhm-tl-live"><span class="bzhm-tdots"><i></i><i></i><i></i></span><span data-tl-live>没有动静</span></span>
+                <span class="bzhm-tl-cnt" data-tl-cnt>今天 0 件</span>
+                <span class="bzhm-tl-live"><span class="bzhm-live bzhm-live--off" data-tl-dot aria-hidden="true"></span><span data-tl-live>没有动静</span></span>
               </div>
               <div class="bzhm-tl-scroll"><div class="bzhm-tl-list"></div></div>
               <div class="bzhm-tl-foot"><span>只记动作，不搬内容</span><span class="bzhm-mono" data-tl-level>L1 · 打开记录</span></div>
@@ -521,73 +626,32 @@ export class Panel {
       + `<span class="bzhm-dim">周${wd}</span>`;
   }
 
-  private flowDateText(): string {
-    const now = new Date();
-    return `${pad2(now.getMonth() + 1)} / ${pad2(now.getDate())}`;
-  }
-
-  private entryIcon(e: BzHomeEntry): string {
-    const name = ENTRY_ICON[e.id] || (e.icon && ICONS[e.icon] ? e.icon : '');
-    if (name) return icon(name, 17);
-    return `<span data-lucide="${escapeAttr(e.icon || 'box')}" aria-hidden="true"></span>`;
-  }
-
-  private entryHtml(e: BzHomeEntry): string {
-    const dim = this.api.dim?.(e) === true;
-    const badge = this.api.badge?.(e) || '';
-    const hot = this.api.hot?.(e) === true;
-    const color = e.color || 'var(--accent)';
-    return `
-      <div role="button" tabindex="0" class="bzhm-erow${dim ? ' bzhm-erow--dim' : ''}" data-entry-id="${escapeAttr(e.id)}" title="${escapeAttr(e.desc || e.name)}">
-        <span class="bzhm-dot${hot ? ' bzhm-dot--on' : ''}" aria-hidden="true"></span>
-        <span class="bzhm-eic" style="color:${escapeAttr(color)}" aria-hidden="true">${this.entryIcon(e)}</span>
-        <span class="bzhm-enm">${escapeHtml(e.name)}</span>
-        ${badge ? `<span class="bzhm-ect">${escapeHtml(badge)}</span>` : ''}
-      </div>`;
-  }
-
-  private recentHtml(r: PanelRecent): string {
-    const e = r.entry;
-    const color = e.color || 'var(--accent)';
-    const inner = ENTRY_ICON[e.id] || (e.icon && ICONS[e.icon] ? e.icon : '');
-    const ic = inner ? icon(inner, 14) : `<span data-lucide="${escapeAttr(e.icon || 'box')}" aria-hidden="true"></span>`;
-    return `<button type="button" class="bzhm-rrow" data-recent-id="${escapeAttr(e.id)}" title="打开${escapeAttr(e.name)}">`
-      + `<span class="bzhm-ric" style="color:${escapeAttr(color)}" aria-hidden="true">${ic}</span>`
-      + `<span class="bzhm-rnm">${escapeHtml(e.name)}</span>`
-      + `<span class="bzhm-rtm">${escapeHtml(r.time)}</span></button>`;
-  }
-
-  private emptyHtml(): string {
-    return `<div class="bzhm-empty">
-      <span class="bzhm-empty-ic">${brand(20)}</span>
-      <span class="bzhm-empty-t">还没有入口</span>
-      <span class="bzhm-empty-d">在设置里添加入口，或安装 bz 后自动接入。</span>
-    </div>`;
-  }
-
   private bind(root: HTMLElement): void {
     const list = root.querySelector<HTMLElement>('.bzhm-entries');
     list?.addEventListener('scroll', () => {
       if (list.clientHeight > 0) this.listScroll = list.scrollTop;
+      this.refreshScrollHint(list);
     });
     const tl = root.querySelector<HTMLElement>('.bzhm-tl-list');
+    const tlScroll = root.querySelector<HTMLElement>('.bzhm-tl-scroll');
     tl?.addEventListener('scroll', () => {
       if (tl.clientHeight > 0) this.tlScroll = tl.scrollTop;
     });
+    tlScroll?.addEventListener('scroll', () => this.refreshScrollHint(tlScroll));
+    window.addEventListener('resize', this.onResize);
+
     const split = root.querySelector<HTMLElement>('.bzhm-p-split');
     split?.addEventListener('pointerdown', (e) => this.startSplit(e));
     split?.addEventListener('dblclick', () => this.resetSplit());
     split?.addEventListener('keydown', (e) => this.onSplitKey(e));
     this.applySplit();
+
     root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((el) => {
-      el.addEventListener('click', () => {
-        root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((x) => {
-          const on = x === el;
-          x.classList.toggle('bzhm-wk--sel', on);
-          x.setAttribute('aria-pressed', String(on));
-        });
-      });
+      el.addEventListener('click', () => this.selectDay(el));
     });
+
+    this.bindSearch(root);
+
     root.addEventListener('keydown', (e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-erow');
       if (!row) return;
@@ -629,6 +693,165 @@ export class Panel {
     });
   }
 
+  /* ---------------- 入口本地过滤 ---------------- */
+
+  private bindSearch(root: HTMLElement): void {
+    const toggle = root.querySelector<HTMLElement>('[data-search-toggle]');
+    const input = root.querySelector<HTMLInputElement>('[data-search-input]');
+    if (!toggle || !input) return;
+
+    const showInput = (show: boolean): void => {
+      input.hidden = !show;
+      toggle.classList.toggle('bzhm-is-on', show);
+      if (show) input.focus();
+    };
+
+    toggle.addEventListener('click', () => {
+      if (input.hidden) {
+        showInput(true);
+      } else {
+        this.entryQuery = '';
+        input.value = '';
+        showInput(false);
+        this.renderEntries();
+      }
+    });
+
+    input.addEventListener('input', () => {
+      this.entryQuery = input.value;
+      this.renderEntries();
+    });
+    // 只在输入框内处理按键，不抢 Obsidian 全局快捷键
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.entryQuery = '';
+        input.value = '';
+        this.renderEntries();
+        input.blur();
+      }
+    });
+  }
+
+  /* ---------------- 周历筛选 ---------------- */
+
+  private selectDay(el: HTMLElement): void {
+    const key = el.dataset.day || '';
+    const todayKey = dayKeyOf(Date.now());
+    // 点今天 = 复位到不过滤；点非今天再切/取消选中
+    this.selectedDay = key === todayKey ? null : this.selectedDay === key ? null : key;
+    this.root?.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((x) => {
+      const on = this.selectedDay
+        ? x.dataset.day === this.selectedDay
+        : x.dataset.day === todayKey;
+      x.classList.toggle('bzhm-wk--sel', on);
+      x.setAttribute('aria-pressed', String(on));
+    });
+    this.renderTimeline();
+  }
+
+  /* ---------------- 分割线 ---------------- */
+
+  private applySplit(): void {
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    const split = this.root?.querySelector<HTMLElement>('.bzhm-p-split');
+    if (!body) return;
+    body.style.setProperty('--bzhm-p-left', `${(this.split * 100).toFixed(2)}%`);
+    if (split) {
+      const pct = Math.round(this.split * 100);
+      split.setAttribute('aria-valuenow', String(pct));
+      split.setAttribute('aria-valuetext', `入口 ${pct}% · 时间线 ${100 - pct}%`);
+    }
+  }
+
+  private startSplit(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    const split = e.currentTarget as HTMLElement;
+    if (!body) return;
+    e.preventDefault();
+    // 拖动开始缓存布局值：move 帧里只算比例，不再读 computed style / clientWidth
+    const styles = getComputedStyle(body);
+    const padL = parseFloat(styles.paddingLeft) || 0;
+    const padR = parseFloat(styles.paddingRight) || 0;
+    const rect = body.getBoundingClientRect();
+    const content = body.clientWidth - padL - padR;
+    this.splitBody = body;
+    this.splitCache = { padL, padR, content, left: rect.left, raf: 0, x: e.clientX };
+    split.classList.add('bzhm-p-split--drag');
+    body.classList.add('bzhm-p-body--splitting');
+    document.addEventListener('pointermove', this.onSplitMove);
+    document.addEventListener('pointerup', this.onSplitUp);
+    document.addEventListener('pointercancel', this.onSplitUp);
+    this.queueSplitFrame(e);
+  }
+
+  private queueSplitFrame(e: PointerEvent): void {
+    if (!this.splitCache) return;
+    this.splitCache.x = e.clientX;
+    if (this.splitCache.raf) return;
+    this.splitCache.raf = requestAnimationFrame(() => this.applySplitDrag());
+  }
+
+  private applySplitDrag(): void {
+    const cache = this.splitCache;
+    if (!cache) return;
+    cache.raf = 0;
+    const body = this.splitBody;
+    if (!body || cache.content <= 0) return;
+    const x = cache.x - cache.left - cache.padL;
+    const min = 200 / cache.content;
+    const max = (cache.content - 240 - 14) / cache.content;
+    const next = Math.min(Math.max(x / cache.content, Math.max(min, 0.2)), Math.min(max, 0.8));
+    this.split = next;
+    this.applySplit();
+  }
+
+  private endSplitDrag(): void {
+    const body = this.splitBody;
+    const split = this.root?.querySelector<HTMLElement>('.bzhm-p-split');
+    if (this.splitCache?.raf) cancelAnimationFrame(this.splitCache.raf);
+    this.splitCache = null;
+    if (body) body.classList.remove('bzhm-p-body--splitting');
+    split?.classList.remove('bzhm-p-split--drag');
+    this.splitBody = null;
+    document.removeEventListener('pointermove', this.onSplitMove);
+    document.removeEventListener('pointerup', this.onSplitUp);
+    document.removeEventListener('pointercancel', this.onSplitUp);
+    try {
+      localStorage.setItem(SPLIT_KEY, String(this.split));
+    } catch {
+      /* 不持久也不影响当前会话 */
+    }
+  }
+
+  private onSplitKey(e: KeyboardEvent): void {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const step = e.key === 'ArrowLeft' ? -0.02 : 0.02;
+    this.split = Math.min(0.8, Math.max(0.2, this.split + step));
+    this.applySplit();
+    try {
+      localStorage.setItem(SPLIT_KEY, String(this.split));
+    } catch {
+      /* 不持久也不影响当前会话 */
+    }
+  }
+
+  /* ---------------- 滚动暗示 ---------------- */
+
+  private refreshScrollHint(wrap: HTMLElement | null): void {
+    if (!wrap) return;
+    wrap.classList.toggle('bzhm-scroll-more', wrap.scrollHeight > wrap.clientHeight + 2);
+  }
+
+  private refreshScrollHints(): void {
+    this.refreshScrollHint(this.root?.querySelector<HTMLElement>('.bzhm-entries') ?? null);
+    this.refreshScrollHint(this.root?.querySelector<HTMLElement>('.bzhm-tl-scroll') ?? null);
+  }
+
   /* ---------------- 形态菜单 ---------------- */
 
   private toggleFormMenu(trigger: HTMLElement): void {
@@ -649,6 +872,7 @@ export class Panel {
     menu.setAttribute('aria-label', '切换形态');
     menu.innerHTML =
       '<div class="bzhm-fmenu-h"><span class="bzhm-lbl">切换形态</span>'
+      + `<span class="bzhm-fmenu-copy" title="${escapeHtml(this.copyName)}">${escapeHtml(this.copyName)}</span>`
       + `<span class="bzhm-cnt">${shapes.length}</span>`
       + `<button type="button" class="bzhm-fmenu-x" data-menu-close aria-label="关闭">${icon('x', 12)}</button></div>`
       + '<div class="bzhm-fmenu-list">'
@@ -666,6 +890,10 @@ export class Panel {
     this.formMenu = menu;
     this.formMenuTrigger = trigger;
     trigger.setAttribute('aria-expanded', 'true');
+
+    // 菜单不开就不挂 document 监听：避免多副本时一份点击跑 N 套菜单判断
+    document.addEventListener('click', this.onDocClick);
+    document.addEventListener('keydown', this.onDocKey);
 
     const r = trigger.getBoundingClientRect();
     const w = menu.offsetWidth;
@@ -690,6 +918,8 @@ export class Panel {
     if (!this.formMenu) return;
     this.formMenu.remove();
     this.formMenu = null;
+    document.removeEventListener('click', this.onDocClick);
+    document.removeEventListener('keydown', this.onDocKey);
     window.removeEventListener('scroll', this.closeFormMenuHandler);
     window.removeEventListener('resize', this.closeFormMenuHandler);
     if (this.formMenuTrigger) {
