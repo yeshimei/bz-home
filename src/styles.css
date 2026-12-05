@@ -56,8 +56,6 @@ body {
   --bz-font-caption: 11px;
   --bz-font-meta: 12px;
   --bz-font-label: 13px;
-  --bz-dur-fast: .15s;
-  --bz-dur-base: .2s;
   --bz-ease-pop: var(--pop);
 }
 
@@ -597,7 +595,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bz-home-ext button {
   font-family: inherit; font-size: 12.5px; line-height: 1.2;
   border-radius: 8px; padding: 7px 12px; cursor: pointer;
-  transition: background var(--bz-dur-fast) ease, border-color var(--bz-dur-fast) ease;
+  transition: background var(--bzhm-dur-1) var(--bzhm-ease-out), border-color var(--bzhm-dur-1) var(--bzhm-ease-out);
 }
 .bz-home-ext button.bz-home-ext-repo,
 .bz-home-ext button.bz-home-ext-later {
