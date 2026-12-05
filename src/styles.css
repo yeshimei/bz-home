@@ -1539,3 +1539,32 @@ body {
 @keyframes bzhm-mdl-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes bzhm-mdl-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 
+/* ---- 设置层：原地更新与焦点 ---- */
+
+/* 整窗换（add ↔ settings、兜底重建）时跳过入场；原地更新只换 pane，本就不会重播 */
+.bzhm-mdl-layer.bzhm-is-quiet,
+.bzhm-mdl-layer.bzhm-is-quiet .bzhm-mdl-card { animation: none; }
+
+/* 弹层内可操作项的可见焦点环：按钮 / 链接 / 标签 / 分段 / 列表行统一一圈 */
+.bzhm-mdl-layer .bzhm-mdl-btn:focus-visible,
+.bzhm-mdl-layer .bzhm-mdl-link:focus-visible,
+.bzhm-mdl-layer .bzhm-set-tab:focus-visible,
+.bzhm-mdl-layer .bzhm-set-seg button:focus-visible,
+.bzhm-mdl-layer .bzhm-add-kind:focus-visible,
+.bzhm-mdl-layer .bzhm-add-btn:focus-visible,
+.bzhm-mdl-layer .bzhm-set-addbtn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* 动效档位由 body 属性驱动（main.ts 维护）：关 → 弹层不位移不缩放；轻 → 入场压到最短一档 */
+body[data-bzhm-motion="off"] .bzhm-mdl-layer,
+body[data-bzhm-motion="off"] .bzhm-mdl-layer .bzhm-mdl-card { animation: none; }
+body[data-bzhm-motion="lite"] .bzhm-mdl-layer .bzhm-mdl-card { animation-duration: var(--bzhm-dur-1); }
+
+/* 舒适密度：弹层正文略放大，辅助文字跟着提一档；行距沿用面板基线 */
+body[data-bzhm-density="comfort"] .bzhm-mdl-layer { font-size: 13.8px; }
+body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-l span,
+body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10.5px; }
+
