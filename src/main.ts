@@ -22,6 +22,7 @@ import { Panel, type PanelRecent, type PanelTimelineItem, type QuickKind } from 
 import { HostManager, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
+import { readBehaviorTimeline } from './behavior';
 import {
   COMPANIONS,
   COMPANION_COLOR,
@@ -82,6 +83,10 @@ export interface PluginData {
   timelineDays?: 7 | 30 | 90;
   /** 最近打开过的入口：跨副本、按时间倒序，最多留 16 条 */
   recent?: Array<{ id: string; at: number }>;
+  /** 用户在设置页拖过之后的全局面板入口顺序（id 列表；未列到的按原 order 排在后面） */
+  entryOrder?: string[];
+  /** 用户点「清空记录」的时间：早于它的行为流不再显示，之后的新动作照常出现 */
+  behaviorClearedAt?: number;
   /** 旧版单面板字段，仅用于迁移 */
   kind?: string;
   float?: { x: number; y: number } | null;
@@ -125,6 +130,11 @@ export default class BzHomePlugin extends Plugin {
   private companionRefreshAt = 0;
   private saveTimer: number | null = null;
   private scriptConfirmed = false;
+  /** bz 行为流映射出的时间线；为空时回退本机打开记录 */
+  private behaviorTimeline: PanelTimelineItem[] = [];
+  private behaviorReading = false;
+  private behaviorReadAt = 0;
+  private behaviorRefreshTimer: number | null = null;
 
   async onload(): Promise<void> {
     this.data = this.normalizeData(
@@ -148,6 +158,7 @@ export default class BzHomePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
       this.renderAll();
+      void this.refreshBehavior(true);
     });
 
     this.registerCommands();
@@ -228,7 +239,23 @@ export default class BzHomePlugin extends Plugin {
   /** 这份副本实际显示的入口：全局注册表减去本副本隐藏的 id */
   entriesFor(copyId: string): BzHomeEntry[] {
     const hidden = new Set(this.getCopyData(copyId).hidden || []);
-    return this.registry.list().filter((e) => !hidden.has(e.id));
+    const list = this.registry.list().filter((e) => !hidden.has(e.id));
+    const order = this.data.entryOrder || [];
+    if (!order.length) return list;
+    const rank = new Map(order.map((id, i) => [id, i]));
+    // 稳定排序：用户排过的按用户顺序，没排过的保持原 order（新装的入口落在末尾）
+    return list.sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER)
+      - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+  }
+
+  /** 设置页「入口」拖动排序后写回；全局生效，所有副本的入口列同步重画 */
+  setEntryOrder(ids: string[]): void {
+    const next = [...new Set(ids.filter((id) => typeof id === 'string' && id))];
+    const prev = this.data.entryOrder || [];
+    if (next.length === prev.length && next.every((id, i) => id === prev[i])) return;
+    this.data.entryOrder = next;
+    this.renderAll();
+    this.scheduleSave();
   }
 
   patchCopy(copyId: string, patch: Partial<CopyData>): void {
@@ -250,7 +277,7 @@ export default class BzHomePlugin extends Plugin {
     if (hidden) set.add(entryId);
     else set.delete(entryId);
     rt.data.hidden = [...set];
-    rt.panel.render();
+    this.renderAll();
     this.scheduleSave();
   }
 
@@ -262,7 +289,7 @@ export default class BzHomePlugin extends Plugin {
     const rt = this.copies.get(copyId);
     if (!rt) return;
     rt.data.hidden = [];
-    rt.panel.render();
+    this.renderAll();
     this.scheduleSave();
   }
 
@@ -373,6 +400,8 @@ export default class BzHomePlugin extends Plugin {
       settings: () => paper.openSettings('general'),
       recent: () => this.recentFor(copy.id),
       timeline: () => this.timelineFor(copy.id),
+      timelineLevel: () => (this.recordTimeline && this.behaviorTimeline.length ? 'L2 · 动作级' : 'L1 · 打开记录'),
+      timelineHot: () => this.hotCount(copy.id),
       destroy: () => paper.dispose(),
       quick: (kind) => this.runQuick(kind),
       copyName: copy.name,
@@ -389,7 +418,10 @@ export default class BzHomePlugin extends Plugin {
   }
 
   renderAll(): void {
-    for (const rt of this.copies.values()) rt.panel.render();
+    for (const rt of this.copies.values()) {
+      rt.panel.render();
+      rt.host.refreshChrome();
+    }
   }
 
   /* ---------------- 入口执行 ---------------- */
@@ -746,6 +778,12 @@ export default class BzHomePlugin extends Plugin {
     list.unshift({ id, at: Date.now() });
     this.data.recent = list.slice(0, 16);
     this.scheduleSave();
+    // bz 域动作落行为流有延迟：打开入口后等一拍再读，读到就换成动作级
+    if (this.behaviorRefreshTimer) window.clearTimeout(this.behaviorRefreshTimer);
+    this.behaviorRefreshTimer = window.setTimeout(() => {
+      this.behaviorRefreshTimer = null;
+      void this.refreshBehavior(true);
+    }, 1500);
   }
 
   /** 「最近」：按这份副本可见的入口过滤，最多 4 条 */
@@ -776,8 +814,10 @@ export default class BzHomePlugin extends Plugin {
     return `${Math.floor(days / 7)} 周前`;
   }
 
-  /** 时间线（L2 动作级）：先用最近动作流，正文不搬 */
+  /** 时间线：优先 bz 行为流的动作级记录（L2），没有就回退本机打开记录（L1），正文不搬 */
   private timelineFor(copyId: string): PanelTimelineItem[] {
+    if (!this.recordTimeline) return [];
+    if (this.behaviorTimeline.length) return this.behaviorTimeline;
     const visible = new Map(this.entriesFor(copyId).map((e) => [e.id, e]));
     const cutoff = Date.now() - this.timelineDays * 86400000;
     const out: PanelTimelineItem[] = [];
@@ -794,10 +834,16 @@ export default class BzHomePlugin extends Plugin {
         title: verb,
         sub: badgeOfTarget(entry) || entry.desc || '入口',
         color: entry.color || (target ? TARGET_COLOR[target.kind] : undefined),
+        at: r.at,
       });
       if (out.length >= 18) break;
     }
     return out;
+  }
+
+  /** 设置页导出用：当前实际显示的时间线（有行为流就是 L2） */
+  timelineRecords(): PanelTimelineItem[] {
+    return this.timelineFor(this.activeId);
   }
 
   private timelineTime(at: number): string {
@@ -818,12 +864,35 @@ export default class BzHomePlugin extends Plugin {
     return `${d.getMonth() + 1}月${d.getDate()}日`;
   }
 
+  /** 只读 bz 的小橘行为流（CONFIG/STORAGE/smartcat-behavior.json）；变了才重画面板 */
+  async refreshBehavior(force = false): Promise<void> {
+    if (this.behaviorReading) return;
+    if (!force && Date.now() - this.behaviorReadAt < 4000) return;
+    this.behaviorReading = true;
+    this.behaviorReadAt = Date.now();
+    try {
+      const next = await readBehaviorTimeline(this.app, this.timelineDays, 18, this.data.behaviorClearedAt || 0);
+      const sig = (list: PanelTimelineItem[]): string => list.map((x) => `${x.time}|${x.name}|${x.title}`).join('\n');
+      if (sig(next) === sig(this.behaviorTimeline)) return;
+      this.behaviorTimeline = next;
+      this.renderAll();
+    } catch {
+      /* 行为流缺失/损坏：保留当前 L1，不打扰用户 */
+    } finally {
+      this.behaviorReading = false;
+    }
+  }
+
   resetSplit(copyId: string): void {
     this.copies.get(copyId)?.panel.resetSplit();
   }
 
   /** 灵动岛等缩略宿主用：今天有动静的入口数 */
   hotCount(copyId?: string): number {
+    if (!this.recordTimeline) return 0;
+    if (this.behaviorTimeline.length) {
+      return new Set(this.behaviorTimeline.filter((x) => x.day === '今天').map((x) => x.name)).size;
+    }
     return this.entriesFor(copyId || this.activeId).filter((e) => this.hotOf(e)).length;
   }
 
@@ -1063,6 +1132,8 @@ export default class BzHomePlugin extends Plugin {
   setRecordTimeline(value: boolean): void {
     this.data.recordTimeline = value;
     this.scheduleSave();
+    this.renderAll();
+    if (value) void this.refreshBehavior(true);
   }
 
   /** 时间线保留范围（天） */
@@ -1074,12 +1145,17 @@ export default class BzHomePlugin extends Plugin {
   setTimelineDays(value: 7 | 30 | 90): void {
     this.data.timelineDays = value;
     this.scheduleSave();
+    void this.refreshBehavior(true);
   }
 
   clearTimeline(): void {
     this.data.recent = [];
+    // 行为流是 bz 的数据，不删；只把「此刻之前」的从本面板隐藏，之后新动作照常出现
+    this.data.behaviorClearedAt = Date.now();
+    this.behaviorTimeline = [];
     this.scheduleSave();
     this.renderAll();
+    void this.refreshBehavior(true);
   }
 
   /** 设置页开关：执行脚本前要不要确认 */
@@ -1138,6 +1214,12 @@ export default class BzHomePlugin extends Plugin {
     data.restoreFloat = data.restoreFloat !== false;
     data.recordTimeline = data.recordTimeline !== false;
     data.timelineDays = data.timelineDays === 7 || data.timelineDays === 90 ? data.timelineDays : 30;
+    data.entryOrder = Array.isArray(data.entryOrder)
+      ? [...new Set(data.entryOrder.filter((id) => typeof id === 'string' && id))]
+      : [];
+    data.behaviorClearedAt = typeof data.behaviorClearedAt === 'number' && Number.isFinite(data.behaviorClearedAt)
+      ? data.behaviorClearedAt
+      : 0;
     data.active = typeof data.active === 'string' && copies.some((c) => c.id === data.active)
       ? data.active
       : copies[0].id;

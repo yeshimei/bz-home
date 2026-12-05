@@ -124,6 +124,11 @@ export class PaperOverlay {
   private onLayerInput = (e: Event): void => this.handleInput(e);
   private onLayerChange = (e: Event): void => this.handleChange(e);
   private onLayerKey = (e: KeyboardEvent): void => this.handleKey(e);
+  private onLayerPointerDown = (e: PointerEvent): void => this.startEntryDrag(e);
+  private onDragMove = (e: PointerEvent): void => this.moveEntryDrag(e);
+  private onDragUp = (): void => this.endEntryDrag();
+  private dragEntry: HTMLElement | null = null;
+  private dragList: HTMLElement | null = null;
   private lastAdded: string | null = null;
 
   constructor(app: App, plugin: BzHomePlugin, copyId: string) {
@@ -189,15 +194,18 @@ export class PaperOverlay {
     layer.addEventListener('click', this.onLayerClick);
     layer.addEventListener('input', this.onLayerInput);
     layer.addEventListener('change', this.onLayerChange);
+    layer.addEventListener('pointerdown', this.onLayerPointerDown);
     document.addEventListener('keydown', this.onLayerKey, true);
     this.hydrateIcons(layer);
   }
 
   private destroyLayer(): void {
+    this.cancelEntryDrag();
     if (!this.layer) return;
     this.layer.removeEventListener('click', this.onLayerClick);
     this.layer.removeEventListener('input', this.onLayerInput);
     this.layer.removeEventListener('change', this.onLayerChange);
+    this.layer.removeEventListener('pointerdown', this.onLayerPointerDown);
     document.removeEventListener('keydown', this.onLayerKey, true);
     this.layer.remove();
     this.layer = null;
@@ -214,6 +222,63 @@ export class PaperOverlay {
     window.setTimeout(() => {
       this.layer?.querySelector<HTMLInputElement>('[data-add-search]')?.focus();
     }, 0);
+  }
+
+  /* ---------------- 入口排序 ---------------- */
+
+  /** 按住设置页入口行的抓手拖动：只改 DOM 顺序，松手才落盘，列表不重画、滚动位置不动 */
+  private startEntryDrag(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    const grip = (e.target as Element).closest('.bzhm-set-grip');
+    if (!grip) return;
+    const row = grip.closest<HTMLElement>('.bzhm-set-entry');
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    e.preventDefault();
+    this.cancelEntryDrag();
+    this.dragEntry = row;
+    this.dragList = list;
+    row.classList.add('bzhm-set-entry--drag');
+    document.addEventListener('pointermove', this.onDragMove);
+    document.addEventListener('pointerup', this.onDragUp);
+    document.addEventListener('pointercancel', this.onDragUp);
+  }
+
+  private moveEntryDrag(e: PointerEvent): void {
+    const row = this.dragEntry;
+    const list = this.dragList;
+    if (!row || !list) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const over = hit?.closest<HTMLElement>('.bzhm-set-entry') ?? null;
+    if (over && over !== row && over.parentElement === list) {
+      const rect = over.getBoundingClientRect();
+      list.insertBefore(row, e.clientY < rect.top + rect.height / 2 ? over : over.nextSibling);
+    }
+    // 拖到列表上下边缘时自己滚，长列表不用先松手再滚
+    const box = list.getBoundingClientRect();
+    if (e.clientY < box.top + 28) list.scrollTop -= 12;
+    else if (e.clientY > box.bottom - 28) list.scrollTop += 12;
+  }
+
+  private endEntryDrag(): void {
+    const row = this.dragEntry;
+    const list = this.dragList;
+    if (row && list) {
+      const ids = Array.from(list.querySelectorAll<HTMLElement>('.bzhm-set-entry'))
+        .map((el) => el.dataset.entryId || '')
+        .filter(Boolean);
+      this.plugin.setEntryOrder(ids);
+    }
+    this.cancelEntryDrag();
+  }
+
+  private cancelEntryDrag(): void {
+    document.removeEventListener('pointermove', this.onDragMove);
+    document.removeEventListener('pointerup', this.onDragUp);
+    document.removeEventListener('pointercancel', this.onDragUp);
+    this.dragEntry?.classList.remove('bzhm-set-entry--drag');
+    this.dragEntry = null;
+    this.dragList = null;
   }
 
   /* ---------------- 添加 ---------------- */
@@ -523,7 +588,7 @@ export class PaperOverlay {
       <div class="bzhm-set-shell">
         <nav class="bzhm-set-nav" aria-label="设置分组">
           ${tabs.map((t) => `<button type="button" class="bzhm-set-tab${this.setTab === t.id ? ' bzhm-is-on' : ''}" data-set-tab="${t.id}">${iconHtml(t.i, 14)}<span>${t.n}</span>${t.c ? `<span class="bzhm-set-count">${t.c}</span>` : ''}</button>`).join('')}
-          <div class="bzhm-set-nav-foot">bz home · 0.3</div>
+          <div class="bzhm-set-nav-foot">bz home · ${escapeHtml(this.plugin.manifest.version)}</div>
         </nav>
         <div class="bzhm-set-pane">${this.settingsPaneHTML()}</div>
       </div>
@@ -555,6 +620,9 @@ export class PaperOverlay {
         ${this.setRowHTML('默认尺寸', '宽 × 高', '<span class="bzhm-set-value">840 × 600</span>')}
         ${this.setRowHTML('两栏比例', `入口 ${pct}% · 时间线 ${100 - pct}%`, `<button type="button" class="bzhm-mdl-link" data-split-reset>复位 46%</button>`)}
       </div>
+      <div class="bzhm-set-group"><h5>脚本</h5>
+        ${this.setRowHTML('执行脚本前确认', '关掉后，点击脚本入口会直接执行，不再弹确认窗。只建议在自己完全信任的库里关。', this.switchHTML('script-confirm', this.plugin.getData().confirmScripts !== false))}
+      </div>
       <p class="bzhm-set-note">拖动浮窗中间的分割线也能改比例；双击复位。设置只保存在本机。</p>`;
   }
 
@@ -563,21 +631,17 @@ export class PaperOverlay {
     const rows = all.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const sub = e.desc || targetOf(e)?.path || targetOf(e)?.command || e.id;
-      return `<div class="bzhm-set-entry">
+      return `<div class="bzhm-set-entry" data-entry-id="${escapeHtml(e.id)}">
         <span class="bzhm-set-grip" title="拖动排序">${iconHtml('grip', 12)}</span>
         <span class="bzhm-set-ic" style="color:${escapeHtml(e.color || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(e.color || '#6E56CF')} 11%, transparent)">${entryGlyphHtml(e, 13)}</span>
         <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b><span>${escapeHtml(sub)}</span></div>
         ${this.switchHTML(`entry:${e.id}`, !hidden)}
       </div>`;
     }).join('');
-    const confirm = this.plugin.getData().confirmScripts !== false;
     return `<div class="bzhm-set-pane-head"><h4>入口</h4><p>拖动排序；关掉的入口不删数据。</p></div>
       <div class="bzhm-set-entries">${rows || '<p class="bzhm-set-note">还没有入口。</p>'}</div>
       <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}添加入口</button>
-      <p class="bzhm-set-note">入口只存指针，不搬内容；关掉后数据仍在原处。</p>
-      <div class="bzhm-set-group"><h5>脚本</h5>
-        ${this.setRowHTML('执行脚本前确认', '关掉后，点击脚本入口会直接执行，不再弹确认窗。只建议在自己完全信任的库里关。', this.switchHTML('script-confirm', confirm))}
-      </div>`;
+      <p class="bzhm-set-note">入口只存指针，不搬内容；关掉后数据仍在原处。</p>`;
   }
 
   private timelinePaneHTML(): string {
@@ -590,9 +654,9 @@ export class PaperOverlay {
           { v: '30', n: '30 天' },
           { v: '90', n: '90 天' },
         ], String(days)))}
-        ${this.setRowHTML('数据源', '本机动作记录 · data.json', '<span class="bzhm-set-pill">已连接</span>')}
+        ${this.setRowHTML('数据源', '本机行为流 · smartcat-behavior.json', '<span class="bzhm-set-pill">只读</span>')}
       </div>
-      <p class="bzhm-set-note">时间线按 L2 动作级记录：入口、动作、数量与时间；不抓正文、不抓卡片内容。没有行为流的插件会留空。</p>
+      <p class="bzhm-set-note">优先读 bz 的小橘行为流（smartcat-behavior.json），缺失或损坏时回退本机「打开记录」；不抓正文、不抓卡片内容，也不补假数据。</p>
       <div class="bzhm-set-actions"><button type="button" class="bzhm-mdl-btn" data-timeline-export>${iconHtml('download', 12)}导出 JSON</button>
         <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--danger" data-timeline-clear>${iconHtml('trash', 12)}清空记录</button></div>`;
   }
@@ -633,18 +697,17 @@ export class PaperOverlay {
   }
 
   private exportTimeline(): void {
-    const entries = new Map(this.plugin.registry.all().map((e) => [e.id, e]));
-    const actions = [...(this.plugin.getData().recent || [])]
-      .sort((a, b) => b.at - a.at)
-      .map((r) => ({
-        id: r.id,
-        name: entries.get(r.id)?.name || r.id,
-        at: r.at,
-        time: new Date(r.at).toISOString(),
-      }));
+    const items = this.plugin.timelineRecords();
+    const actions = items.map((it) => ({
+      name: it.name,
+      title: it.title,
+      sub: it.sub,
+      at: it.at || 0,
+      time: it.at ? new Date(it.at).toISOString() : `${it.day || ''} ${it.time}`.trim(),
+    }));
     const payload = {
       app: 'bz home',
-      version: 0.3,
+      version: this.plugin.manifest.version,
       exportedAt: new Date().toISOString(),
       rangeDays: this.plugin.timelineDays,
       actions,
@@ -662,7 +725,7 @@ export class PaperOverlay {
   private confirmClearTimeline(): void {
     new ConfirmModal(this.app, {
       title: '清空时间线',
-      body: '会删掉本机记录的所有动作历史；入口本身和原文件都不受影响。',
+      body: '会清掉本机打开记录，并把此刻之前的 bz 行为流从本面板隐藏；入口、行为流原文件都不受影响。',
       cta: '清空记录',
       danger: true,
       onConfirm: () => {

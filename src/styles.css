@@ -546,7 +546,9 @@
   .bzhm-meta { padding: 8px 8px 0; }
   .bzhm-narrow { display: flex; }
   .bzhm-head { padding: 10px 12px 9px; }
-  .bzhm-head-acts { display: none; }
+  /* 原型只收起「换形态 / 复制」，设置与关闭必须留着；左侧栏 300px 也能开设置 */
+  .bzhm-head-acts .bzhm-icb--form,
+  .bzhm-head-acts .bzhm-icb--copy { display: none; }
 }
 
 @container (max-width: 350px) {
@@ -1473,8 +1475,10 @@
 .bzhm-set-entries { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 10px; }
 .bzhm-set-entry { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 8px; transition: background .15s; }
 .bzhm-set-entry:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
-.bzhm-set-grip { color: var(--dim); opacity: .5; display: flex; flex: none; cursor: grab; }
+.bzhm-set-grip { color: var(--dim); opacity: .5; display: flex; flex: none; cursor: grab; touch-action: none; }
 .bzhm-set-entry:hover .bzhm-set-grip { opacity: .85; }
+.bzhm-set-entry--drag { background: var(--surface); box-shadow: 0 6px 18px -10px rgba(35,30,18,.28); opacity: .92; }
+.bzhm-set-entry--drag .bzhm-set-grip { cursor: grabbing; opacity: 1; }
 .bzhm-set-ic { width: 25px; height: 25px; border-radius: 8px; display: grid; place-items: center; flex: none; }
 .bzhm-set-main { flex: 1; min-width: 0; }
 .bzhm-set-main b { display: block; font-size: 11.5px; font-weight: 600; line-height: 1.4; }

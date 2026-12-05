@@ -26,6 +26,8 @@ export interface PanelTimelineItem {
   title: string;
   sub: string;
   color?: string;
+  /** 原始时间戳（导出用；渲染只认 day/time） */
+  at?: number;
 }
 
 export type QuickKind = 'new' | 'search' | 'settings';
@@ -51,6 +53,10 @@ export interface PanelApi {
   recent?(): PanelRecent[];
   /** 时间线（L2 动作级）；没有数据时显示空态 */
   timeline?(): PanelTimelineItem[];
+  /** 时间线脚注的数据级别：有行为流写 L2，只有本机打开记录写 L1 */
+  timelineLevel?(): string;
+  /** 时间线「N 个入口有动静」：有行为流时按行为流里的域算 */
+  timelineHot?(): number;
   /** 面板销毁前，宿主用来收掉挂在外面的纸感层 */
   destroy?(): void;
   /** 右栏快捷操作 */
@@ -366,7 +372,7 @@ export class Panel {
     this.closeFormMenu();
     const all = this.api.entries();
     const count = all.length;
-    const hot = all.filter((e) => this.api.hot?.(e) === true).length;
+    const hot = this.api.timelineHot?.() ?? all.filter((e) => this.api.hot?.(e) === true).length;
     const cnt = root.querySelector<HTMLElement>('[data-count="entries"]');
     if (cnt) cnt.textContent = pad2(count);
     const meta = root.querySelector<HTMLElement>('.bzhm-meta-t');
@@ -398,9 +404,11 @@ export class Panel {
       color: r.entry.color,
     }));
     const count = root.querySelector<HTMLElement>('[data-tl-count]');
-    if (count) count.textContent = String(items.length);
+    if (count) count.textContent = String(items.filter((it) => !it.day || it.day === '今天').length);
     const live = root.querySelector<HTMLElement>('[data-tl-live]');
     if (live) live.textContent = hot > 0 ? `${hot} 个入口` : '没有动静';
+    const level = root.querySelector<HTMLElement>('[data-tl-level]');
+    if (level) level.textContent = this.api.timelineLevel?.() || 'L1 · 打开记录';
     if (!items.length) {
       list.innerHTML = '<div class="bzhm-tl-empty">还没有动作<br><span>打开左边任意入口，动作会出现在这里</span></div>';
       return;
@@ -429,7 +437,7 @@ export class Panel {
       + '<span class="bzhm-tl-node"><i></i></span>'
       + '<div class="bzhm-tl-main">'
       + `<div class="bzhm-tl-title"><span class="bzhm-tl-en">${escapeHtml(it.name)}</span> ${escapeHtml(it.title)}</div>`
-      + `<div class="bzhm-tl-sub">${escapeHtml(it.sub)}</div>`
+      + (it.sub ? `<div class="bzhm-tl-sub">${escapeHtml(it.sub)}</div>` : '')
       + '</div></div>';
   }
 
@@ -447,8 +455,8 @@ export class Panel {
           <span class="bzhm-head-div"></span>
           <span class="bzhm-date">${this.dateText()}</span>
           <div class="bzhm-head-acts">
-            <button type="button" class="bzhm-icb" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="切换形态" title="切换形态"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
-            <button type="button" class="bzhm-icb" data-home-copy aria-label="复制面板" title="复制面板">${icon('copy', 14)}</button>
+            <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="切换形态" title="切换形态"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
+            <button type="button" class="bzhm-icb bzhm-icb--copy" data-home-copy aria-label="复制面板" title="复制面板">${icon('copy', 14)}</button>
             <button type="button" class="bzhm-icb" data-settings-open aria-haspopup="dialog" aria-label="设置" title="设置">${icon('gear', 14)}</button>
             <button type="button" class="bzhm-icb" data-home-close aria-label="关闭" title="关闭">${icon('x', 14)}</button>
           </div>
@@ -475,7 +483,7 @@ export class Panel {
                 <span class="bzhm-tl-live"><span class="bzhm-tdots"><i></i><i></i><i></i></span><span data-tl-live>没有动静</span></span>
               </div>
               <div class="bzhm-tl-scroll"><div class="bzhm-tl-list"></div></div>
-              <div class="bzhm-tl-foot"><span>只记动作，不搬内容</span><span class="bzhm-mono">L2 · 动作级</span></div>
+              <div class="bzhm-tl-foot"><span>只记动作，不搬内容</span><span class="bzhm-mono" data-tl-level>L1 · 打开记录</span></div>
             </div>
           </div>
         </div>

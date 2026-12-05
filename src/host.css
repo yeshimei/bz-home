@@ -260,8 +260,22 @@
     0 10px 26px -10px rgba(0, 0, 0, .7),
     inset 0 1px 0 rgba(255, 255, 255, .05);
 }
-.bz-home-edge--left .bz-home-edge-rail { border-radius: 0 999px 999px 0; border-left: 0; }
-.bz-home-edge--right .bz-home-edge-rail { border-radius: 999px 0 0 999px; border-right: 0; }
+.bz-home-edge--left .bz-home-edge-rail {
+  width: 23px;
+  margin-left: -1px;
+  border-radius: 0 999px 999px 0;
+  border-left: 0;
+  box-shadow: 14px 0 30px -16px rgba(30, 25, 15, .5);
+}
+.bz-home-edge--right .bz-home-edge-rail {
+  width: 23px;
+  margin-right: -1px;
+  border-radius: 999px 0 0 999px;
+  border-right: 0;
+  box-shadow: -14px 0 30px -16px rgba(30, 25, 15, .5);
+}
+.theme-dark .bz-home-edge--left .bz-home-edge-rail { box-shadow: 14px 0 26px -14px rgba(0, 0, 0, .75); }
+.theme-dark .bz-home-edge--right .bz-home-edge-rail { box-shadow: -14px 0 26px -14px rgba(0, 0, 0, .75); }
 .bz-home-edge:hover .bz-home-edge-rail { opacity: 1; }
 
 .bz-home-edge-dots { display: flex; flex-direction: column; align-items: center; gap: 5px; }
@@ -315,6 +329,7 @@
   gap: 5px;
   padding: 7px 9px;
   border-radius: 18px;
+  max-width: 72vw;
   background: color-mix(in srgb, var(--w-pane) 74%, transparent);
   border: 1px solid var(--w-line);
   box-shadow:
@@ -331,8 +346,9 @@
 .bz-home-bottom-items { display: flex; align-items: flex-end; gap: 4px; }
 .bz-home-bottom-grip {
   width: 20px;
-  height: 40px;
-  align-self: stretch;
+  height: var(--bz-dock-item, 40px);
+  min-height: 28px;
+  align-self: center;
   padding: 0;
   border: 0;
   border-radius: 9px;
@@ -350,11 +366,11 @@
 .bz-home-draggable:active { cursor: grabbing; }
 .bz-home-bottom-item {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: var(--bz-dock-item, 40px);
+  height: var(--bz-dock-item, 40px);
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(var(--bz-dock-item, 40px) * .3);
   background: transparent;
   color: var(--ink);
   display: inline-flex;
@@ -369,7 +385,9 @@
   transform: translateY(-8px) scale(1.1);
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
-.bz-home-bottom-item svg { width: 20px; height: 20px; }
+.bz-home-bottom-item svg { width: calc(var(--bz-dock-item, 40px) * .5); height: calc(var(--bz-dock-item, 40px) * .5); }
+.bz-home-bottom-more { font-family: var(--mono); font-size: 15px; letter-spacing: .08em; color: var(--dim); }
+.bz-home-bottom-more:hover { color: var(--ink); }
 
 /* dock 悬停名签：原型 .tip--dock */
 .bz-home-bottom-item::after {
@@ -412,10 +430,11 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 40px;
+  height: var(--bz-dock-item, 40px);
+  min-height: 28px;
   padding: 0 12px 0 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(var(--bz-dock-item, 40px) * .3);
   background: var(--accent-soft);
   color: var(--accent);
   cursor: pointer;
@@ -681,6 +700,23 @@
   top: 50%;
   transform: translate(-50%, -50%);
 }
+/* 窄落点只留 27px 图标点（原型 .dz-label--dot）：图标区 44、状态栏、页眉、标签头不出字，免得胶囊被裁 */
+.bz-home-drop-pill--dot {
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  gap: 0;
+  border-radius: 50%;
+  justify-content: center;
+  box-shadow: 0 10px 24px -12px rgba(30, 25, 15, .4);
+}
+.bz-home-drop-pill--dot .bz-home-drop-ic {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: transparent;
+}
+.bz-home-drop-pill--dot .bz-home-drop-txt { display: none; }
 .bz-home-drop-ic {
   width: 24px;
   height: 24px;
@@ -737,34 +773,34 @@
 .bz-home-mg-brand { color: var(--accent); opacity: .15; display: flex; }
 
 /* ---------- 移动端：浮窗退化为全屏，缩略形态隐藏 ---------- */
+/* 用平台类而不是 max-width：桌面 1024 窗口在 150% 缩放下 CSS 宽只有 683，
+   按宽度判会把桌面误当手机，贴边 / 底栏 / 岛全被藏掉。 */
 
-@media (max-width: 768px) {
-  .bz-home-host--float {
-    position: fixed;
-    inset: 0;
-    transform: none;
-    left: 0;
-    top: 0;
-  }
-  .bz-home-host--float .bzhm-panel {
-    width: 100vw;
-    height: var(--bz-vvh, 100vh);
-    max-height: var(--bz-vvh, 100vh);
-    min-width: 0;
-    min-height: 0;
-    border-radius: 0;
-    resize: none;
-    /* 避让 Obsidian 移动端头部（bz 全站 .bz-panel-mtop 同口径） */
-    padding-top: max(44px, env(safe-area-inset-top, 0px));
-    box-sizing: border-box;
-  }
-  .bzhm-grip { display: none; }
-  .bz-home-bottom,
-  .bz-home-island,
-  .bz-home-edge,
-  .bz-home-pop-layer { display: none; }
-  .bz-home-edge { top: 0; bottom: 0; }
+body.is-mobile .bz-home-host--float {
+  position: fixed;
+  inset: 0;
+  transform: none;
+  left: 0;
+  top: 0;
 }
+body.is-mobile .bz-home-host--float .bzhm-panel {
+  width: 100vw;
+  height: var(--bz-vvh, 100vh);
+  max-height: var(--bz-vvh, 100vh);
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+  resize: none;
+  /* 避让 Obsidian 移动端头部（bz 全站 .bz-panel-mtop 同口径） */
+  padding-top: max(44px, env(safe-area-inset-top, 0px));
+  box-sizing: border-box;
+}
+body.is-mobile .bzhm-grip { display: none; }
+body.is-mobile .bz-home-bottom,
+body.is-mobile .bz-home-island,
+body.is-mobile .bz-home-edge,
+body.is-mobile .bz-home-pop-layer { display: none; }
+body.is-mobile .bz-home-edge { top: 0; bottom: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .bz-home-drop-zone,
