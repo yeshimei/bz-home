@@ -226,6 +226,14 @@ export class HostManager {
     this.resizeHandler = () => {
       this.dragRects = null;
       this.refreshChrome();
+      // 视口变小（缩放 / 窗口收窄）时，开着的浮窗要跟着回到视口内，头和 resize 把手不能飞出去
+      if (this.kind === 'float') {
+        const root = this.panel.get();
+        if (root && this.isVisible()) {
+          this.applyFloatSize(root, this.displayFloatSize());
+          if (this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
+        }
+      }
     };
     window.addEventListener('resize', this.resizeHandler);
   }
@@ -1058,6 +1066,8 @@ export class HostManager {
       if (!root) return;
       // 有模态框开着（安装窗 / 别的插件的引导窗）时，Esc 归它，别顺带把面板也关了
       if (document.querySelector('.modal-container')) return;
+      // 纸感设置层 / 添加层开着时同理：Esc 只关当前这一层，面板留在原地
+      if (document.querySelector('.bzhm-mdl-layer')) return;
       this.close();
     };
     document.addEventListener('keydown', this.escHandler, true);

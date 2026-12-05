@@ -54,6 +54,10 @@ export interface CopyData {
   floatSize?: { w: number; h: number } | null;
   /** 这份副本不显示的入口 id */
   hidden?: string[];
+  /** 首次拖动引导：已经停靠过（永久收起提示） */
+  gripHintDone?: boolean;
+  /** 首次拖动引导：打开过几次（前 3 次常显 grip） */
+  gripOpens?: number;
 }
 
 export interface StoredEntry {
@@ -1331,6 +1335,8 @@ export default class BzHomePlugin extends Plugin {
             ? { w: item.floatSize.w, h: item.floatSize.h }
             : null,
           hidden: Array.isArray(item.hidden) ? item.hidden.map(String) : [],
+          gripHintDone: item.gripHintDone === true,
+          gripOpens: Number.isFinite(item.gripOpens) ? Math.max(0, Math.floor(item.gripOpens as number)) : 0,
         });
       }
     }

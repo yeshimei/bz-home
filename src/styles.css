@@ -33,6 +33,7 @@ body {
   --accent-soft: #F1EEFB;
   --green: #2F9E5F;
   --amber: #D98A1F;
+  --amber-ink: #96590C;
   --red: #C74A2C;
   --mini: #F5F3EC;
   --sans: "Noto Sans SC", -apple-system, "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -77,6 +78,7 @@ body {
   --accent-soft: #282338;
   --green: #55B481;
   --amber: #E3A44F;
+  --amber-ink: #E3A44F;
   --red: #DB6B4E;
   --mini: #191813;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 26px -14px rgba(0, 0, 0, .5), 0 32px 64px -32px rgba(0, 0, 0, .7);
@@ -345,7 +347,7 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.bzhm-ect--warn .bzhm-ect-badge { color: var(--amber); }
+.bzhm-ect--warn .bzhm-ect-badge { color: var(--amber-ink); }
 .bzhm-ect--off .bzhm-ect-badge { color: var(--dim); }
 .bzhm-ect-act { display: none; }
 .bzhm-erow:hover .bzhm-ect-badge { display: none; }
@@ -1006,9 +1008,6 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 }
 .theme-dark .bzhm-mdl-card { box-shadow: 0 46px 100px -30px rgba(0, 0, 0, .82), 0 10px 30px -14px rgba(0, 0, 0, .5); }
 .bzhm-mdl-card--add { width: 720px; height: min(640px, 100%); }
-.bzhm-mdl-card--add.bzhm-is-drop {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 38%, transparent), 0 46px 100px -34px rgba(30, 25, 15, .58);
-}
 .bzhm-mdl-head { padding: 16px 20px 12px; flex: none; }
 .bzhm-mdl-kicker {
   display: flex;
@@ -1064,7 +1063,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   gap: 14px;
   padding: 10px 20px;
   border-top: 1px solid var(--line2);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--dim);
 }
 .bzhm-mdl-layer .bzhm-mdl-btn {
@@ -1074,7 +1073,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   border-radius: 8px;
   background: var(--card);
   color: var(--ink2);
-  font-size: 10.5px;
+  font-size: 11px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1090,7 +1089,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bzhm-mdl-layer .bzhm-mdl-link {
   height: 20px;
   min-height: 0;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 16px;
   color: var(--accent);
   padding: 2px 4px;
@@ -1226,7 +1225,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bzhm-add-name b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bzhm-add-main > span {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--dim);
   line-height: 1.6;
   white-space: nowrap;
@@ -1238,7 +1237,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   padding: 1px 5px;
   border-radius: 4px;
   font-family: var(--mono);
-  font-size: 8px;
+  font-size: 10px;
   line-height: 1.5;
   letter-spacing: .02em;
 }
@@ -1250,14 +1249,13 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--ink2);
   background: var(--card);
   transition: var(--bzhm-dur-1);
   flex: none;
 }
 .bzhm-mdl-layer .bzhm-add-btn:hover { border-color: var(--accent); color: var(--accent); }
-.bzhm-mdl-layer .bzhm-add-btn.bzhm-done { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); color: var(--accent); }
 .bzhm-add-query { padding: 4px 0 2px; }
 .bzhm-add-row--query {
   background: color-mix(in srgb, var(--accent) 5%, transparent);
@@ -1278,7 +1276,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 }
 .bzhm-add-added-head { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 4px; }
 .bzhm-add-added-head .bzhm-lbl { font-size: 9.5px; }
-.bzhm-add-added-head .bzhm-add-cnt { font-family: var(--mono); font-size: 9px; color: var(--dim); }
+.bzhm-add-added-head .bzhm-add-cnt { font-family: var(--mono); font-size: 10px; color: var(--dim); }
 .bzhm-add-added-head .bzhm-mdl-link { margin-left: auto; }
 .bzhm-add-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 48px; overflow: auto; padding: 0 4px 2px; }
 .bzhm-add-chip {
@@ -1288,7 +1286,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   padding: 3px 8px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--ink2);
   background: var(--card);
 }
@@ -1324,13 +1322,13 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bzhm-mdl-layer .bzhm-set-tab:hover { background: var(--line2); color: var(--ink); }
 .bzhm-mdl-layer .bzhm-set-tab.bzhm-is-on { background: var(--accent-soft); color: var(--accent-2); }
 .bzhm-mdl-layer .bzhm-set-tab.bzhm-is-on .ic { color: var(--accent); }
-.bzhm-mdl-layer .bzhm-set-tab .bzhm-set-count { margin-left: auto; font-family: var(--mono); font-size: 9px; color: var(--dim); padding-left: 6px; }
+.bzhm-mdl-layer .bzhm-set-tab .bzhm-set-count { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--dim); padding-left: 6px; }
 .bzhm-mdl-layer .bzhm-set-tab.bzhm-is-on .bzhm-set-count { color: var(--accent); }
 .bzhm-set-nav-foot {
   margin-top: auto;
   padding: 10px 9px 4px;
   font-family: var(--mono);
-  font-size: 8.5px;
+  font-size: 10px;
   letter-spacing: .05em;
   color: var(--dim);
   opacity: .7;
@@ -1339,12 +1337,11 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bzhm-set-pane-head h4 { margin: 0; font-family: var(--serif); font-size: 17px; font-weight: 600; line-height: 1.6; }
 .bzhm-set-pane-head p { margin: 3px 0 12px; font-size: 10.5px; line-height: 1.7; color: var(--dim); }
 .bzhm-set-group + .bzhm-set-group { margin-top: 14px; }
-.bzhm-set-group h5 { margin: 0 0 2px; font-size: 9px; font-weight: 500; line-height: 1.6; letter-spacing: .16em; color: var(--dim); }
+.bzhm-set-group h5 { margin: 0 0 2px; font-size: 11px; font-weight: 500; line-height: 1.6; letter-spacing: .16em; color: var(--dim); }
 .bzhm-set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 0; }
 .bzhm-set-l { min-width: 0; }
 .bzhm-set-l b { display: block; font-size: 12px; font-weight: 600; line-height: 1.5; }
-.bzhm-set-l span { display: block; font-size: 10px; line-height: 1.65; color: var(--dim); margin-top: 1px; }
-.bzhm-set-value { font-family: var(--mono); font-size: 10.5px; color: var(--ink2); white-space: nowrap; }
+.bzhm-set-l span { display: block; font-size: 11px; line-height: 1.65; color: var(--dim); margin-top: 1px; }
 .bzhm-set-pill {
   display: inline-flex;
   align-items: center;
@@ -1354,7 +1351,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   border-radius: 999px;
   background: color-mix(in srgb, var(--green) 10%, transparent);
   color: var(--green);
-  font-size: 9.5px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .bzhm-set-pill::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
@@ -1374,7 +1371,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   border: 0;
   border-radius: 6px;
   background: transparent;
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--dim);
   transition: var(--bzhm-dur-1);
   white-space: nowrap;
@@ -1399,7 +1396,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bzhm-set-switch input:checked + i { background: var(--accent); }
 .bzhm-set-switch input:checked + i::after { transform: translateX(14px); }
 .bzhm-set-switch input:focus-visible + i { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
-.bzhm-set-note { margin: 12px 0 0; font-size: 9.5px; line-height: 1.7; color: var(--dim); }
+.bzhm-set-note { margin: 12px 0 0; font-size: 11px; line-height: 1.7; color: var(--dim); }
 .bzhm-set-entries { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 10px; }
 .bzhm-set-entry { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 8px; transition: background var(--bzhm-dur-1); }
 .bzhm-set-entry:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
@@ -1423,7 +1420,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   border-radius: 8px;
   background: transparent;
   color: var(--ink2);
-  font-size: 10.5px;
+  font-size: 11px;
   transition: var(--bzhm-dur-1);
 }
 .bzhm-mdl-layer .bzhm-set-addbtn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
@@ -1457,4 +1454,32 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 @keyframes bzhm-mdl-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes bzhm-mdl-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 
+/* ---- 设置层：原地更新与焦点 ---- */
+
+/* 整窗换（add ↔ settings、兜底重建）时跳过入场；原地更新只换 pane，本就不会重播 */
+.bzhm-mdl-layer.bzhm-is-quiet,
+.bzhm-mdl-layer.bzhm-is-quiet .bzhm-mdl-card { animation: none; }
+
+/* 弹层内可操作项的可见焦点环：按钮 / 链接 / 标签 / 分段 / 列表行统一一圈 */
+.bzhm-mdl-layer .bzhm-mdl-btn:focus-visible,
+.bzhm-mdl-layer .bzhm-mdl-link:focus-visible,
+.bzhm-mdl-layer .bzhm-set-tab:focus-visible,
+.bzhm-mdl-layer .bzhm-set-seg button:focus-visible,
+.bzhm-mdl-layer .bzhm-add-kind:focus-visible,
+.bzhm-mdl-layer .bzhm-add-btn:focus-visible,
+.bzhm-mdl-layer .bzhm-set-addbtn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* 动效档位由 body 属性驱动（main.ts 维护）：关 → 弹层不位移不缩放；轻 → 入场压到最短一档 */
+body[data-bzhm-motion="off"] .bzhm-mdl-layer,
+body[data-bzhm-motion="off"] .bzhm-mdl-layer .bzhm-mdl-card { animation: none; }
+body[data-bzhm-motion="lite"] .bzhm-mdl-layer .bzhm-mdl-card { animation-duration: var(--bzhm-dur-1); }
+
+/* 舒适密度：弹层正文略放大，辅助文字跟着提一档；行距沿用面板基线 */
+body[data-bzhm-density="comfort"] .bzhm-mdl-layer { font-size: 13.8px; }
+body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-l span,
+body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10.5px; }
 

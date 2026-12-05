@@ -130,6 +130,8 @@ export class PaperOverlay {
   private dragEntry: HTMLElement | null = null;
   private dragList: HTMLElement | null = null;
   private lastAdded: string | null = null;
+  /** 打开弹层前的触发元素：关闭后把焦点还回面板，不让焦点落在背景 Obsidian */
+  private triggerEl: HTMLElement | null = null;
 
   constructor(app: App, plugin: BzHomePlugin, copyId: string) {
     this.app = app;
@@ -137,56 +139,60 @@ export class PaperOverlay {
     this.copyId = copyId;
   }
 
-  openAdd(back: 'settings' | null = null): void {
+  openAdd(back: 'settings' | null = null, opts: { quiet?: boolean } = {}): void {
     this.returnTo = back;
     this.mode = 'add';
     this.addKind = 'all';
     this.addQuery = '';
     this.addResultsScroll = 0;
-    this.mount(this.addHTML());
+    this.mount(this.addHTML(), opts);
     this.focusAddSearch();
   }
 
   /** 文件菜单 / 当前笔记：直接带着路径打开，落在「自定义」那一行 */
-  openAddForPath(path: string, back: 'settings' | null = null): void {
+  openAddForPath(path: string, back: 'settings' | null = null, opts: { quiet?: boolean } = {}): void {
     this.returnTo = back;
     this.mode = 'add';
     this.addKind = 'all';
     this.addQuery = path;
     this.addResultsScroll = 0;
-    this.mount(this.addHTML());
+    this.mount(this.addHTML(), opts);
     this.focusAddSearch();
   }
 
-  openSettings(tab = 'general', back: 'add' | null = null): void {
+  openSettings(tab = 'general', back: 'add' | null = null, opts: { quiet?: boolean } = {}): void {
     this.returnTo = back;
     this.mode = 'settings';
     this.setTab = tab;
     this.settingsScroll = 0;
-    this.mount(this.settingsHTML());
+    this.mount(this.settingsHTML(), opts);
   }
 
   /** 面板销毁 / 插件卸载：只收层，不再按「返回上一层」跳回去 */
   dispose(): void {
     this.returnTo = null;
+    this.triggerEl = null;
     this.destroyLayer();
   }
 
   close(): void {
     const back = this.returnTo;
     this.destroyLayer();
-    if (back === 'settings') this.openSettings('general', null);
-    else if (back === 'add') this.openAdd(null);
+    this.restoreTriggerFocus();
+    // add ↔ settings 来回属于整窗换：复用层外壳，跳过入场动画
+    if (back === 'settings') this.openSettings('general', null, { quiet: true });
+    else if (back === 'add') this.openAdd(null, { quiet: true });
   }
 
   /* ---------------- 层 ---------------- */
 
-  private mount(html: string): void {
+  private mount(html: string, opts: { quiet?: boolean } = {}): void {
     const mode = this.mode;
     this.destroyLayer();
     this.mode = mode;
     const layer = document.createElement('div');
     layer.className = 'bzhm-mdl-layer';
+    if (opts.quiet) layer.classList.add('bzhm-is-quiet');
     layer.setAttribute('data-bzhm-mdl', this.mode || '');
     layer.innerHTML = html;
     document.body.appendChild(layer);
@@ -197,6 +203,8 @@ export class PaperOverlay {
     layer.addEventListener('pointerdown', this.onLayerPointerDown);
     document.addEventListener('keydown', this.onLayerKey, true);
     this.hydrateIcons(layer);
+    this.captureTrigger();
+    this.focusOnOpen();
   }
 
   private destroyLayer(): void {
@@ -222,6 +230,83 @@ export class PaperOverlay {
     window.setTimeout(() => {
       this.layer?.querySelector<HTMLInputElement>('[data-add-search]')?.focus();
     }, 0);
+  }
+
+  /* ---------------- 焦点：陷阱 / 还原 ---------------- */
+
+  private static FOCUSABLE = 'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select, textarea, [href], [tabindex]:not([tabindex="-1"])';
+
+  private focusableInLayer(): HTMLElement[] {
+    if (!this.layer) return [];
+    return Array.from(this.layer.querySelectorAll<HTMLElement>(PaperOverlay.FOCUSABLE))
+      .filter((el) => el === document.activeElement || el.offsetParent !== null);
+  }
+
+  /** 记录打开弹层时的焦点元素，关闭后还回去；拿不到就回面板根 */
+  private captureTrigger(): void {
+    const active = document.activeElement as HTMLElement | null;
+    this.triggerEl = active && active !== document.body && typeof active.focus === 'function' ? active : null;
+  }
+
+  private restoreTriggerFocus(): void {
+    const trigger = this.triggerEl;
+    this.triggerEl = null;
+    if (trigger && trigger.isConnected) {
+      trigger.focus();
+      return;
+    }
+    const root = this.plugin.copies.get(this.copyId)?.panel.get();
+    const btn = root?.querySelector<HTMLElement>('[data-settings-open], [data-add]');
+    (btn ?? root)?.focus?.();
+  }
+
+  /** 首焦：添加落搜索框；设置落第一个导航标签，避免直接停在头行关闭钮上 */
+  private focusOnOpen(): void {
+    window.setTimeout(() => {
+      if (!this.layer) return;
+      if (this.mode === 'add') {
+        this.layer.querySelector<HTMLInputElement>('[data-add-search]')?.focus();
+        return;
+      }
+      const first = this.layer.querySelector<HTMLElement>('[data-set-tab]') ?? this.focusableInLayer()[0];
+      first?.focus();
+    }, 0);
+  }
+
+  /** 重绘前记下当前控件 key，重绘后按 key 把焦点还到同一个控件 */
+  private captureFocusKey(): string | null {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || !this.layer?.contains(el)) return null;
+    const toggle = el.closest<HTMLElement>('[data-set-toggle]');
+    if (toggle?.dataset.setToggle) return `t:${toggle.dataset.setToggle}`;
+    const seg = el.closest<HTMLElement>('[data-set-seg]');
+    if (seg?.dataset.setSeg) return `s:${seg.dataset.setSeg}:${seg.dataset.value || ''}`;
+    const tab = el.closest<HTMLElement>('[data-set-tab]');
+    if (tab?.dataset.setTab) return `tab:${tab.dataset.setTab}`;
+    return null;
+  }
+
+  private restoreFocus(key: string | null): void {
+    if (!key || !this.layer) return;
+    const sep = key.indexOf(':');
+    const kind = key.slice(0, sep);
+    const rest = key.slice(sep + 1);
+    let el: HTMLElement | null = null;
+    if (kind === 't') {
+      el = this.layer.querySelector(`[data-set-toggle="${this.cssEscape(rest)}"]`);
+    } else if (kind === 's') {
+      const ci = rest.indexOf(':');
+      const k = rest.slice(0, ci);
+      const v = rest.slice(ci + 1);
+      el = this.layer.querySelector(`[data-set-seg="${this.cssEscape(k)}"][data-value="${this.cssEscape(v)}"]`);
+    } else if (kind === 'tab') {
+      el = this.layer.querySelector(`[data-set-tab="${this.cssEscape(rest)}"]`);
+    }
+    el?.focus();
+  }
+
+  private cssEscape(s: string): string {
+    return typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(s) : s.replace(/"/g, '\\"');
   }
 
   /* ---------------- 入口排序 ---------------- */
@@ -612,16 +697,30 @@ export class PaperOverlay {
           { v: 'float', n: '浮窗' },
           { v: 'bottom', n: '底栏' },
           { v: 'last', n: '上次' },
-        ], form))}
-        ${this.setRowHTML('缩略形态', '悬停短暂展开，移开自动收起', this.switchHTML('hover-expand', this.plugin.hoverExpand))}
-        ${this.setRowHTML('恢复上次位置', '重启后回到上次的落点与尺寸', this.switchHTML('restore-float', this.plugin.restoreFloat))}
+        ], form, '默认形态'))}
+        ${this.setRowHTML('缩略形态', '悬停短暂展开，移开自动收起', this.switchHTML('hover-expand', this.plugin.hoverExpand, '缩略形态'))}
+        ${this.setRowHTML('恢复上次位置', '重启后回到上次的落点与尺寸', this.switchHTML('restore-float', this.plugin.restoreFloat, '恢复上次位置'))}
+        ${this.setRowHTML('拖动引导', '首次打开时提示拖住顶部横杠停靠到任意位置；可以随时再看一次',
+          '<button type="button" class="bzhm-mdl-link" data-replay-hint>再看一次</button>')}
+      </div>
+      <div class="bzhm-set-group"><h5>外观</h5>
+        ${this.setRowHTML('动效', '完整 / 轻 / 关；系统开启「减少动效」时按关处理', this.segmentHTML('motion', [
+          { v: 'full', n: '完整' },
+          { v: 'lite', n: '轻' },
+          { v: 'off', n: '关' },
+        ], this.plugin.motionPref, '动效档位'))}
+        ${this.setRowHTML('舒适密度', '辅助文字放大一档、行距略松；浅色 / 深色都即时生效', this.switchHTML('density', this.plugin.density === 'comfort', '舒适密度'))}
       </div>
       <div class="bzhm-set-group"><h5>浮窗</h5>
-        ${this.setRowHTML('默认尺寸', '宽 × 高', '<span class="bzhm-set-value">840 × 600</span>')}
+        ${this.setRowHTML('默认尺寸', '预设只影响下次首开；当前尺寸拖动浮窗右下角即可改', this.segmentHTML('size', [
+          { v: '840', n: '840 × 600' },
+          { v: '720', n: '720 × 520' },
+          { v: 'last', n: '跟随上次' },
+        ], this.plugin.sizePreset, '默认尺寸预设'))}
         ${this.setRowHTML('两栏比例', `入口 ${pct}% · 时间线 ${100 - pct}%`, `<button type="button" class="bzhm-mdl-link" data-split-reset>复位 46%</button>`)}
       </div>
       <div class="bzhm-set-group"><h5>脚本</h5>
-        ${this.setRowHTML('执行脚本前确认', '关掉后，点击脚本入口会直接执行，不再弹确认窗。只建议在自己完全信任的库里关。', this.switchHTML('script-confirm', this.plugin.getData().confirmScripts !== false))}
+        ${this.setRowHTML('执行脚本前确认', '关掉后，点击脚本入口会直接执行，不再弹确认窗。只建议在自己完全信任的库里关。', this.switchHTML('script-confirm', this.plugin.getData().confirmScripts !== false, '执行脚本前确认'))}
       </div>
       <p class="bzhm-set-note">拖动浮窗中间的分割线也能改比例；双击复位。设置只保存在本机。</p>`;
   }
@@ -635,7 +734,7 @@ export class PaperOverlay {
         <span class="bzhm-set-grip" title="拖动排序">${iconHtml('grip', 12)}</span>
         <span class="bzhm-set-ic" style="color:${escapeHtml(e.color || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(e.color || '#6E56CF')} 11%, transparent)">${entryGlyphHtml(e, 13)}</span>
         <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b><span>${escapeHtml(sub)}</span></div>
-        ${this.switchHTML(`entry:${e.id}`, !hidden)}
+        ${this.switchHTML(`entry:${e.id}`, !hidden, `显示入口 ${e.name}`)}
       </div>`;
     }).join('');
     return `<div class="bzhm-set-pane-head"><h4>入口</h4><p>拖动排序；关掉的入口不删数据。</p></div>
@@ -648,12 +747,12 @@ export class PaperOverlay {
     const days = this.plugin.timelineDays;
     return `<div class="bzhm-set-pane-head"><h4>时间线</h4><p>只记动作，不搬正文。</p></div>
       <div class="bzhm-set-group"><h5>记录</h5>
-        ${this.setRowHTML('记录我的操作', '读书、复习、记账这些动作会出现在今天的时间线', this.switchHTML('record-timeline', this.plugin.recordTimeline))}
+        ${this.setRowHTML('记录我的操作', '读书、复习、记账这些动作会出现在今天的时间线', this.switchHTML('record-timeline', this.plugin.recordTimeline, '记录我的操作'))}
         ${this.setRowHTML('保留范围', '超过这个时间的记录自动收起', this.segmentHTML('days', [
           { v: '7', n: '7 天' },
           { v: '30', n: '30 天' },
           { v: '90', n: '90 天' },
-        ], String(days)))}
+        ], String(days), '保留范围'))}
         ${this.setRowHTML('数据源', '本机行为流 · smartcat-behavior.json', '<span class="bzhm-set-pill">只读</span>')}
       </div>
       <p class="bzhm-set-note">优先读 bz 的小橘行为流（smartcat-behavior.json），缺失或损坏时回退本机「打开记录」；不抓正文、不抓卡片内容，也不补假数据。</p>
@@ -678,12 +777,13 @@ export class PaperOverlay {
     key: string,
     options: Array<{ v: string; n: string }>,
     value: string,
+    label?: string,
   ): string {
-    return `<div class="bzhm-set-seg">${options.map((o) => `<button type="button" data-set-seg="${escapeHtml(key)}" data-value="${escapeHtml(o.v)}"${o.v === value ? ' class="bzhm-is-on"' : ''}>${escapeHtml(o.n)}</button>`).join('')}</div>`;
+    return `<div class="bzhm-set-seg" role="group"${label ? ` aria-label="${escapeHtml(label)}"` : ''}>${options.map((o) => `<button type="button" data-set-seg="${escapeHtml(key)}" data-value="${escapeHtml(o.v)}" aria-pressed="${o.v === value ? 'true' : 'false'}"${o.v === value ? ' class="bzhm-is-on"' : ''}>${escapeHtml(o.n)}</button>`).join('')}</div>`;
   }
 
-  private switchHTML(key: string, on: boolean): string {
-    return `<label class="bzhm-set-switch"><input type="checkbox" data-set-toggle="${escapeHtml(key)}"${on ? ' checked' : ''}><i></i></label>`;
+  private switchHTML(key: string, on: boolean, label?: string): string {
+    return `<label class="bzhm-set-switch"><input type="checkbox" data-set-toggle="${escapeHtml(key)}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${on ? ' checked' : ''}><i></i></label>`;
   }
 
   private currentSplitPct(): number {
@@ -748,6 +848,7 @@ export class PaperOverlay {
       this.setTab = tab.dataset.setTab || 'general';
       this.settingsScroll = 0;
       this.renderSettings();
+      tab.focus();
       return;
     }
     const kind = target.closest<HTMLElement>('[data-add-kind]');
@@ -769,16 +870,20 @@ export class PaperOverlay {
     }
     const manage = target.closest<HTMLElement>('[data-open-settings]');
     if (manage) {
-      this.openSettings(manage.dataset.openSettings || 'entries', 'add');
+      this.openSettings(manage.dataset.openSettings || 'entries', 'add', { quiet: true });
       return;
     }
     if (target.closest('[data-add-open]')) {
-      this.openAdd('settings');
+      this.openAdd('settings', { quiet: true });
+      return;
+    }
+    if (target.closest('[data-replay-hint]')) {
+      this.replayGripHint();
       return;
     }
     if (target.closest('[data-split-reset]')) {
       this.plugin.resetSplit(this.copyId);
-      this.renderSettings();
+      this.renderSettings(true);
       return;
     }
     if (target.closest('[data-timeline-export]')) {
@@ -799,7 +904,24 @@ export class PaperOverlay {
       } else if (key === 'days' && (value === '7' || value === '30' || value === '90')) {
         this.plugin.setTimelineDays(Number(value) as 7 | 30 | 90);
         this.renderSettings(true);
+      } else if (key === 'motion' && (value === 'full' || value === 'lite' || value === 'off')) {
+        this.plugin.setMotion(value);
+        this.renderSettings(true);
+      } else if (key === 'size' && (value === '840' || value === '720' || value === 'last')) {
+        this.plugin.setSizePreset(value);
+        this.renderSettings(true);
       }
+    }
+  }
+
+  /** 再看一次拖动引导：宿主侧提供 replayGripHint()；拿不到时留交接，不阻塞设置层 */
+  private replayGripHint(): void {
+    const rt = this.plugin.copies.get(this.copyId);
+    const host = rt?.host as unknown as { replayGripHint?: () => void } | undefined;
+    if (typeof host?.replayGripHint === 'function') {
+      host.replayGripHint();
+    } else {
+      new Notice('拖动引导待宿主侧接入 replayGripHint()');
     }
   }
 
@@ -830,6 +952,11 @@ export class PaperOverlay {
       this.plugin.setRecordTimeline(input.checked);
       return;
     }
+    if (key === 'density') {
+      this.plugin.setDensity(input.checked ? 'comfort' : 'normal');
+      this.renderSettings(true);
+      return;
+    }
     if (key.startsWith('entry:')) {
       const id = key.slice('entry:'.length);
       this.plugin.setCopyEntryHidden(this.copyId, id, !input.checked);
@@ -839,25 +966,71 @@ export class PaperOverlay {
   }
 
   private handleKey(e: KeyboardEvent): void {
-    if (e.key !== 'Escape') return;
+    if (!this.layer) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.close();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    // 焦点陷阱：Tab / Shift+Tab 在 layer 内循环，不落到背景 Obsidian
+    const items = this.focusableInLayer();
+    if (!items.length) {
+      e.preventDefault();
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    const inside = !!active && this.layer.contains(active);
+    const first = items[0];
+    const last = items[items.length - 1];
     e.preventDefault();
-    e.stopPropagation();
-    this.close();
+    const idx = active ? items.indexOf(active) : -1;
+    if (e.shiftKey) {
+      if (!inside || idx <= 0) last.focus();
+      else items[idx - 1].focus();
+    } else if (!inside || idx === items.length - 1) {
+      first.focus();
+    } else if (idx < 0) {
+      first.focus();
+    } else {
+      items[idx + 1].focus();
+    }
   }
 
   private renderAdd(): void {
     if (!this.layer || this.mode !== 'add') return;
-    this.mount(this.addHTML());
+    this.mount(this.addHTML(), { quiet: true });
     this.focusAddSearch();
   }
 
+  /**
+   * 设置层原地更新：复用 layer 与遮罩，只替换 `.bzhm-set-pane` 的 innerHTML，
+   * 不整窗重挂（不重播入场、不缩放）；保留滚动位置，重绘后按 key 恢复焦点。
+   */
   private renderSettings(preserveScroll = false): void {
     if (!this.layer || this.mode !== 'settings') return;
     const pane = this.layer.querySelector<HTMLElement>('.bzhm-set-pane');
-    const top = preserveScroll ? (pane?.scrollTop ?? this.settingsScroll) : 0;
-    this.mount(this.settingsHTML());
-    const next = this.layer?.querySelector<HTMLElement>('.bzhm-set-pane');
-    if (next) next.scrollTop = top;
+    if (!pane) {
+      // 兜底：pane 丢失才整窗换，并跳过入场
+      this.mount(this.settingsHTML(), { quiet: true });
+      return;
+    }
+    const top = preserveScroll ? pane.scrollTop : 0;
+    const focusKey = this.captureFocusKey();
+    pane.innerHTML = this.settingsPaneHTML();
+    this.syncSetTabs();
+    this.hydrateIcons(pane);
+    pane.scrollTop = top;
+    this.settingsScroll = top;
+    this.restoreFocus(focusKey);
+  }
+
+  /** 原地更新后同步左侧导航的选中态（导航按钮本身不重绘） */
+  private syncSetTabs(): void {
+    this.layer?.querySelectorAll<HTMLElement>('[data-set-tab]').forEach((btn) => {
+      btn.classList.toggle('bzhm-is-on', btn.dataset.setTab === this.setTab);
+    });
   }
 
   /** 给面板/设置页复用：把设置层滚动位置留住 */
