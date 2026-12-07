@@ -42,6 +42,7 @@ import {
   isSafeExternalUrl,
   targetOf,
 } from './targets';
+import { VaultIndex } from './vault-index';
 import { FileSuggestModal } from './add-entry-modal';
 import { ConfirmModal } from './confirm-modal';
 import { CopyEntriesModal } from './copy-entries-modal';
@@ -147,6 +148,8 @@ export default class BzHomePlugin extends Plugin {
   /** 行为流读取失败：面板 live dot 落琥珀，不清掉已有 L1 记录 */
   private behaviorError = false;
   private motionQuery: MediaQueryList | null = null;
+  /** 库内文件索引：首次打开添加页时构建，库变更后置脏重建 */
+  vaultIndex: VaultIndex;
 
   private onMotionChange = (): void => this.applyBodyAttrs();
 
@@ -168,6 +171,12 @@ export default class BzHomePlugin extends Plugin {
     this.registerCompanions();
     this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
     this.loadCustomEntries();
+
+    this.vaultIndex = new VaultIndex(this.app);
+    // 库内增 / 删 / 改名后置脏：下次搜索或取路径时重建，不在事件里同步扫盘
+    this.registerEvent(this.app.vault.on('create', () => this.vaultIndex.invalidate()));
+    this.registerEvent(this.app.vault.on('delete', () => this.vaultIndex.invalidate()));
+    this.registerEvent(this.app.vault.on('rename', () => this.vaultIndex.invalidate()));
 
     for (const copy of this.data.copies || []) this.createRuntime(copy);
     this.activeId = this.data.active && this.copies.has(this.data.active)
@@ -553,6 +562,11 @@ export default class BzHomePlugin extends Plugin {
       new Notice(`bz Reader 打开「${file.name}」失败，请到 Reader 里重试或检查文件`);
       return;
     }
+    // 视频不进 Obsidian 标签页：交系统默认播放器，失败再回退 Electron shell
+    if (target.kind === 'video') {
+      await this.openWithDefaultPlayer(file);
+      return;
+    }
     try {
       const leaf = this.app.workspace.getLeaf('tab');
       await leaf.openFile(file);
@@ -570,6 +584,34 @@ export default class BzHomePlugin extends Plugin {
       }
       new Notice(`打开「${entry.name}」失败：${String((e as Error)?.message || e)}`);
     }
+  }
+
+  /** 视频走系统默认播放器：先 Obsidian 的 openWithDefaultApp，失败回退 Electron shell.openPath */
+  private async openWithDefaultPlayer(file: TFile): Promise<void> {
+    const fallback = (this.app as unknown as {
+      openWithDefaultApp?: (path: string) => Promise<void> | void;
+    }).openWithDefaultApp;
+    if (typeof fallback === 'function') {
+      try {
+        await fallback.call(this.app, file.path);
+        return;
+      } catch {
+        /* 落到下面 shell 回退 */
+      }
+    }
+    const req = (window as unknown as { require?: (id: string) => unknown }).require;
+    const shell = req?.('electron') as { shell?: { openPath?: (p: string) => Promise<string> } } | undefined;
+    if (shell?.shell?.openPath) {
+      try {
+        const adapter = this.app.vault.adapter as unknown as { getFullPath?: (p: string) => string };
+        const full = adapter.getFullPath ? adapter.getFullPath(file.path) : file.path;
+        const err = await shell.shell.openPath(full);
+        if (!err) return;
+      } catch {
+        /* 落到统一提示 */
+      }
+    }
+    new Notice(`打开「${file.name}」失败：未找到可用的默认播放器`);
   }
 
   /**
