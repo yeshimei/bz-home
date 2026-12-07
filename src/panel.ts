@@ -420,8 +420,8 @@ export class Panel {
     if (!items.length) {
       list.replaceChildren();
       list.innerHTML = this.selectedDay
-        ? '<div class="bzhm-tl-empty">这一天没有记录<br><span>切换到今天，看看最近的动作</span></div>'
-        : '<div class="bzhm-tl-empty">还没有动作<br><span>打开左边任意入口，动作会出现在这里</span></div>';
+        ? '<div class="bzhm-tl-empty">这一天没有记录</div>'
+        : '<div class="bzhm-tl-empty">还没有动作</div>';
       list.scrollTop = 0;
     } else {
       const html: string[] = [];
@@ -535,7 +535,6 @@ export class Panel {
     return `<div class="bzhm-empty">
       <span class="bzhm-empty-ic">${brand(20)}</span>
       <span class="bzhm-empty-t">还没有入口</span>
-      <span class="bzhm-empty-d">在设置里添加入口，或安装 bz 后自动接入。</span>
     </div>`;
   }
 
@@ -573,7 +572,7 @@ export class Panel {
               <input type="text" class="bzhm-search" data-search-input placeholder="过滤入口" aria-label="按名称过滤入口" hidden>
               <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="添加入口" title="添加入口">${icon('plus', 13)}</button>
             </div>
-            <div class="bzhm-entries" aria-label="入口"></div>
+            <div class="bzhm-entries bzhm-noscroll" aria-label="入口"></div>
             <div class="bzhm-meta">
               <span class="bzhm-live bzhm-live--off" data-meta-dot aria-hidden="true"></span>
               <span class="bzhm-meta-t" data-meta-t>今天还没有动静</span>
@@ -587,8 +586,7 @@ export class Panel {
                 <span class="bzhm-tl-cnt" data-tl-cnt>今天 0 件</span>
                 <span class="bzhm-tl-live"><span class="bzhm-live bzhm-live--off" data-tl-dot aria-hidden="true"></span><span data-tl-live>没有动静</span></span>
               </div>
-              <div class="bzhm-tl-scroll"><div class="bzhm-tl-list"></div></div>
-              <div class="bzhm-tl-foot"><span>只记动作，不搬内容</span><span class="bzhm-mono" data-tl-level>L1 · 打开记录</span></div>
+              <div class="bzhm-tl-scroll bzhm-noscroll"><div class="bzhm-tl-list"></div></div>
             </div>
           </div>
         </div>
@@ -875,7 +873,7 @@ export class Panel {
       + `<span class="bzhm-fmenu-copy" title="${escapeHtml(this.copyName)}">${escapeHtml(this.copyName)}</span>`
       + `<span class="bzhm-cnt">${shapes.length}</span>`
       + `<button type="button" class="bzhm-fmenu-x" data-menu-close aria-label="关闭">${icon('x', 12)}</button></div>`
-      + '<div class="bzhm-fmenu-list">'
+      + '<div class="bzhm-fmenu-list bzhm-noscroll">'
       + shapes.map(([kind, label]) => {
         const on = kind === this.hostKind;
         return `<button type="button" class="bzhm-fmi${on ? ' on' : ''}" role="option"`
@@ -884,8 +882,7 @@ export class Panel {
           + `<span class="bzhm-fmi-n">${label}</span>`
           + `<span class="bzhm-fmi-c">${icon('check', 12)}</span></button>`;
       }).join('')
-      + '</div>'
-      + `<div class="bzhm-fmenu-f">${icon('grip', 10)}<span>拖住顶部横杠，也能直接停靠</span></div>`;
+      + '</div>';
     document.body.appendChild(menu);
     this.formMenu = menu;
     this.formMenuTrigger = trigger;

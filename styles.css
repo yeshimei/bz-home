@@ -1492,6 +1492,103 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-l span,
 body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10.5px; }
 
 
+/* ---------- src/panel-add.css ---------- */
+/* ============================================================================
+   2026-12-07 面板补充（本文件只放「后到」的面板级规则，聚合顺序在 styles.css 之后）
+   归属：panel.ts 改造批次独占；其他批次改面板样式请先在 styles.css 里改，不要写到这里。
+   ========================================================================== */
+
+/* ---------- 隐藏滚动条（契约第三条；类定义若由 styles.css 一批合入，本规则同值兜底） ---------- */
+
+.bzhm-noscroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.bzhm-noscroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
+/* 兜底：撤掉上一轮「hover 才出细滚动条」的做法（styles.css 819–822 的原文删除归导入批次，
+   本文件按契约同口径把 hover 态也压回 none，避免本批次构建产物里 hover 仍露 3px 条） */
+.bzhm-entries:hover,
+.bzhm-tl-scroll:hover,
+.bzhm-fmenu-list:hover {
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+}
+.bzhm-entries:hover::-webkit-scrollbar,
+.bzhm-tl-scroll:hover::-webkit-scrollbar,
+.bzhm-fmenu-list:hover::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
+/* ============================================================================
+   浮窗竖线把手（契约第六条 / 条目 4）
+   - flex-basis 保持 14px 不动；命中区靠 ::after 左右各外扩 3px（合计 20px）
+   - 静止几乎不可见；hover / :focus-visible / .bzhm-p-split--drag 淡入
+   - 只动 opacity / transform / background-color；线宽始终 1px（grip 尺寸按契约收到 3×28）
+   说明：styles.css 714–754 的旧规则仍在（归导入批次删），本文件顺序在后，逐条覆盖之。
+   ========================================================================== */
+
+.bzhm-p-split {
+  /* 基线命中宽度不改：两栏 flex-basis 不跳动 */
+  flex: 0 0 14px;
+}
+
+/* 命中区外扩：左右各 3px，不参与布局、不改宽度 */
+.bzhm-p-split::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+
+/* 竖线：1px 细渐变（上下透明），静止 0.06 极淡底 */
+.bzhm-p-split::before {
+  width: 1px;
+  background: linear-gradient(180deg, transparent, var(--line-strong) 12%, var(--line-strong) 88%, transparent);
+  opacity: .06;
+  transition: opacity var(--bzhm-dur-1), background var(--bzhm-dur-1);
+}
+
+/* 小圆角 grip：3×28，静止隐藏；active 时 accent 低透明 + 轻阴影 */
+.bzhm-p-split i {
+  width: 3px;
+  height: 28px;
+  margin: -14px 0 0 -1.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  opacity: 0;
+  box-shadow: none;
+  transition:
+    opacity var(--bzhm-dur-1),
+    background var(--bzhm-dur-1),
+    transform var(--bzhm-dur-1),
+    box-shadow var(--bzhm-dur-1);
+}
+
+/* 接近 / 聚焦 / 拖动中：线与 grip 淡入 */
+.bzhm-p-split:hover::before,
+.bzhm-p-split:focus-visible::before,
+.bzhm-p-split--drag::before {
+  width: 1px; /* 覆盖旧规则 hover 加宽到 2px 的做法：线宽始终不动 */
+  opacity: 1;
+  background: linear-gradient(180deg,
+    transparent,
+    color-mix(in srgb, var(--accent) 50%, transparent) 10%,
+    color-mix(in srgb, var(--accent) 50%, transparent) 90%,
+    transparent);
+}
+.bzhm-p-split:hover i,
+.bzhm-p-split:focus-visible i,
+.bzhm-p-split--drag i {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* 键盘聚焦必须有可见反馈（旧规则把 outline 设成 none，这里在后到顺序里补回） */
+.bzhm-p-split:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* ---------- src/host.css ---------- */
 /* ============================================================================
    bz home · 宿主形态适配层（1:1 对齐 design/forms-prototype.html）

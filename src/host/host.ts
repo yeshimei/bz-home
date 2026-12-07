@@ -766,7 +766,7 @@ export class HostManager {
     cap.innerHTML = formIconHtml(side === 'left' ? 'chevRight' : 'chevLeft', 10);
     rail.append(dots, cap);
     const panel = document.createElement('div');
-    panel.className = 'bz-home-edge-panel';
+    panel.className = 'bz-home-edge-panel bzhm-noscroll';
     edge.append(rail, panel);
     document.body.appendChild(edge);
     this.edgeEl = edge;
@@ -1149,7 +1149,7 @@ export class HostManager {
     else if (kind === 'header' && this.headerActions.length === 0) this.mountHeaderEntry();
 
     const layer = document.createElement('div');
-    layer.className = `bz-home-pop-layer bz-home-pop-layer--${kind}`;
+    layer.className = `bz-home-pop-layer bz-home-pop-layer--${kind} bzhm-noscroll`;
     const root = this.panel.ensure();
     layer.appendChild(root);
     document.body.appendChild(layer);
