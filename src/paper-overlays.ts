@@ -469,12 +469,16 @@ export class PaperOverlay {
     if (!/^(https?|obsidian|mailto):/i.test(v)) return null;
     const scheme = v.split(':')[0].toLowerCase();
     let host = '';
-    try { host = new URL(v).hostname; } catch { /* mailto / 非标准链接 */ }
-    const mail = scheme === 'mailto';
+    let fileParam = '';
+    try {
+      const u = new URL(v);
+      host = u.hostname;
+      fileParam = u.searchParams.get('file') || '';
+    } catch { /* mailto / 非标准链接 */ }
     return {
       key: 'custom',
       kind: 'link',
-      name: host || (mail ? '邮件链接' : scheme === 'obsidian' ? 'Obsidian 链接' : '新链接'),
+      name: this.linkDisplayName(scheme, host, fileParam),
       color: TARGET_COLOR.link,
       icon: TARGET_ICON.link,
       sourceText: v,
@@ -482,6 +486,31 @@ export class PaperOverlay {
       desc: v,
       url: v,
     };
+  }
+
+  /**
+   * 链接展示名：优先 file 参数的文件名（解码、去扩展名）；
+   * 其次按 action 给中文短名；兜底 Obsidian 链接 / 邮件链接 / 新链接。
+   */
+  private linkDisplayName(scheme: string, action: string, fileParam: string): string {
+    if (fileParam) {
+      let base = fileParam.split('/').pop() || fileParam;
+      try { base = decodeURIComponent(base); } catch { /* 保留原值 */ }
+      const dot = base.lastIndexOf('.');
+      if (dot > 0) base = base.slice(0, dot);
+      if (base.trim()) return base.trim();
+    }
+    const ACTION_NAMES: Record<string, string> = {
+      open: '打开',
+      new: '新建',
+      search: '搜索',
+      'advanced-uri': '命令',
+      'adv-uri': '命令',
+    };
+    if (ACTION_NAMES[action]) return ACTION_NAMES[action];
+    if (scheme === 'mailto') return '邮件链接';
+    if (scheme === 'obsidian') return 'Obsidian 链接';
+    return action || '新链接';
   }
 
   private flatCandidates(): AddCandidate[] {
@@ -620,7 +649,7 @@ export class PaperOverlay {
       </div>`;
     }).join('');
     return `<div class="bzhm-set-pane-head"><h4>入口</h4></div>
-      <div class="bzhm-set-entries">${rows || '<p class="bzhm-set-note">还没有入口</p>'}</div>
+      <div class="bzhm-set-entries bzhm-noscroll">${rows || '<p class="bzhm-set-note">还没有入口</p>'}</div>
       <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}添加入口</button>`;
   }
 
