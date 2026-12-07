@@ -8,6 +8,7 @@ const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "D:/ob/bz home/.obsidian/plugin
 
 const SOURCES = [
   "src/styles.css",
+  "src/panel-add.css",
   "src/host.css",
 ];
 
