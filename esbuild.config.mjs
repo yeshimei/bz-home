@@ -2,11 +2,31 @@
 import esbuild from "esbuild";
 import fs from "fs";
 import path from "path";
+import { assertNoSecrets } from "./scripts/check-secrets.mjs";
 
 const mode = process.argv[2] === "production" ? "production" : process.argv[2] === "once" ? "once" : "watch";
 const prod = mode === "production";
 const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "D:/ob/bz home/.obsidian/plugins/bz-home";
+const OUT_FILE = path.join(OUT_DIR, "main.js");
 fs.mkdirSync(OUT_DIR, { recursive: true });
+
+// 源码先扫一遍；产物写入后再扫一遍。任何旧码/私钥命中都直接阻断构建。
+assertNoSecrets();
+
+const secretGuard = {
+  name: "secret-guard",
+  setup(build) {
+    build.onEnd((result) => {
+      if (result.errors.length) return;
+      try {
+        assertNoSecrets([OUT_FILE]);
+      } catch (e) {
+        console.error(e instanceof Error ? e.message : String(e));
+        process.exit(1);
+      }
+    });
+  },
+};
 
 const ctx = await esbuild.context({
   entryPoints: ["src/main.ts"],
@@ -24,18 +44,22 @@ const ctx = await esbuild.context({
     __BZ_USAGE_URL__: '""',
     __BZ_USAGE_PROJECT__: '""',
   },
-  outfile: path.join(OUT_DIR, "main.js"),
+  outfile: OUT_FILE,
+  plugins: [secretGuard],
 });
 
 if (mode === "once") {
   await ctx.rebuild();
   await ctx.dispose();
+  assertNoSecrets([OUT_FILE]);
   process.exit(0);
 } else if (prod) {
   await ctx.rebuild();
   await ctx.dispose();
+  assertNoSecrets([OUT_FILE]);
   process.exit(0);
 } else {
   await ctx.watch();
   console.log(`[bz-home] watching -> ${OUT_DIR}`);
 }
+
