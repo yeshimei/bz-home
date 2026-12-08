@@ -694,7 +694,7 @@ export class HostManager {
     if (this.kind === 'bottom') this.syncBottomItems();
     if (this.kind === 'island' && this.islandSubEl) {
       const hot = this.plugin.hotCount(this.copyId);
-      this.islandSubEl.textContent = hot > 0 ? `${hot} 个入口有动静` : '今天还没有动静';
+      this.islandSubEl.textContent = hot > 0 ? `${hot} 个域有动静` : '今天还没有动静';
     }
     if (this.kind === 'statusbar' && this.statusbarLabelEl) {
       this.statusbarLabelEl.textContent = `入口 ${this.plugin.entriesFor(this.copyId).length}`;
@@ -725,7 +725,7 @@ export class HostManager {
     const sub = document.createElement('span');
     sub.className = 'bz-home-island-sub';
     const hot = this.plugin.hotCount(this.copyId);
-    sub.textContent = hot > 0 ? `${hot} 个入口有动静` : '今天还没有动静';
+    sub.textContent = hot > 0 ? `${hot} 个域有动静` : '今天还没有动静';
     island.append(dots, time, sub);
     this.islandSubEl = sub;
     island.addEventListener('click', () => {

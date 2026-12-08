@@ -48,7 +48,7 @@ export interface PanelApi {
   badgeKind?(entry: BzHomeEntry): BadgeKind;
   /** hover 行时徽章换成的下一步文案 */
   badgeAction?(entry: BzHomeEntry): string | undefined;
-  /** 今天有动静：彩点落色、计入「N 个入口今天有动静」 */
+  /** 今天有动静：彩点落色、计入「N 个域今天有动静」 */
   hot?(entry: BzHomeEntry): boolean;
   /** 头部复制钮：复制当前面板副本 */
   duplicate?(): void;
@@ -66,7 +66,7 @@ export interface PanelApi {
   timeline?(): PanelTimelineItem[];
   /** 时间线脚注的数据级别：动态现算有数据写 L2，只有本机打开记录写 L1 */
   timelineLevel?(): string;
-  /** 时间线「N 个入口有动静」：动态现算时按动作所在的域算 */
+  /** 时间线「N 个域有动静」：动态现算时按动作所在的域算 */
   timelineHot?(): number;
   /** 采集失败：live dot 落琥珀 */
   timelineError?(): boolean;
@@ -485,13 +485,13 @@ export class Panel {
         ? '时间线读取失败'
         : pending
           ? busyText
-          : hot > 0 ? `${hot} 个入口今天有动静` : '今天还没有动静';
+          : hot > 0 ? `${hot} 个域今天有动静` : '今天还没有动静';
     }
     this.setLiveDot(root.querySelector<HTMLElement>('[data-meta-dot]'), state);
 
     const liveText = root.querySelector<HTMLElement>('[data-tl-live]');
     if (liveText) {
-      liveText.textContent = err ? '读取失败' : pending ? '汇入中' : hot > 0 ? `${hot} 个入口` : '没有动静';
+      liveText.textContent = err ? '读取失败' : pending ? '汇入中' : hot > 0 ? `${hot} 个域` : '没有动静';
     }
     this.setLiveDot(root.querySelector<HTMLElement>('[data-tl-dot]'), state);
   }
