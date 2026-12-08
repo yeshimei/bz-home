@@ -826,6 +826,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   pointer-events: none;
 }
 .bzhm-tl-list { position: relative; }
+.bzhm-tl-list--empty::before { display: none; }
 .bzhm-tl-list::before {
   content: "";
   position: absolute;
@@ -899,6 +900,37 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   color: var(--dim);
 }
 .bzhm-tl-empty span { font-size: 10px; opacity: .75; }
+/* 后台按域汇入：没有缓存时先给一个活的等待态，面板不空转 */
+.bzhm-tl-empty--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.bzhm-tl-wait {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: none;
+  animation: bzhmTlWait 1.15s ease-in-out infinite;
+}
+@keyframes bzhmTlWait {
+  0%, 100% { opacity: .3; transform: scale(.78); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+/* 新算到一个域，条目从下方轻轻补进来；减少动效时只留透明度 */
+.bzhm-tl-item--in { animation: bzhmTlIn .34s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes bzhmTlIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+body[data-bzhm-motion="lite"] .bzhm-tl-item--in { animation-name: bzhmTlFade; }
+body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
+@keyframes bzhmTlFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
 /* 面板密度：与原型 .p-body 的 779 / 559 / 460 / 350 一致 */
 @container (max-width: 779px) {

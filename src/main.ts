@@ -22,7 +22,7 @@ import { Panel, type BadgeKind, type PanelRecent, type PanelTimelineItem, type Q
 import { HostManager, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
-import { readBehaviorTimeline } from './behavior';
+import { TimelineStore } from './timeline/store';
 import {
   COMPANIONS,
   COMPANION_COLOR,
@@ -75,6 +75,11 @@ export interface StoredEntry {
   color?: string;
   desc?: string;
   target: EntryTarget;
+}
+
+interface DuplicateEntryGroup {
+  keep: StoredEntry;
+  dropped: StoredEntry[];
 }
 
 export interface PluginData {
@@ -149,13 +154,12 @@ export default class BzHomePlugin extends Plugin {
   private companionRefreshAt = 0;
   private saveTimer: number | null = null;
   private scriptConfirmed = false;
-  /** bz 行为流映射出的时间线；为空时回退本机打开记录 */
-  private behaviorTimeline: PanelTimelineItem[] = [];
-  private behaviorReading = false;
-  private behaviorReadAt = 0;
-  private behaviorRefreshTimer: number | null = null;
-  /** 行为流读取失败：面板 live dot 落琥珀，不清掉已有 L1 记录 */
-  private behaviorError = false;
+  /** 时间线：与 bz 内容首页同源的动态采集（各域数据现算，后台按域汇入） */
+  private timeline: TimelineStore | null = null;
+  /** 点过入口后稍等域数据落盘，再补一轮 */
+  private timelineRefreshTimer: number | null = null;
+  /** 库内 md 变动后的合并重算（只在面板可见时跑） */
+  private timelineInvalidateTimer: number | null = null;
   private motionQuery: MediaQueryList | null = null;
   /** 正常初始化只跑一次：内测激活后从拦截态补跑 */
   private started = false;
@@ -169,6 +173,11 @@ export default class BzHomePlugin extends Plugin {
     this.data = this.normalizeData(
       ((await this.loadData().catch(() => null)) as PluginData | null) ?? {},
     );
+    this.timeline = new TimelineStore(this.app, {
+      days: () => this.timelineDays,
+      clearedAt: () => this.data.behaviorClearedAt || 0,
+      onChange: () => this.onTimelineChange(),
+    });
     this.applyBodyAttrs();
     // 系统「减少动效」开关变化时刷新 body 档位（effectiveMotion 会按 reduce 落到 off）
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -220,9 +229,14 @@ export default class BzHomePlugin extends Plugin {
 
     this.vaultIndex = new VaultIndex(this.app);
     // 库内增 / 删 / 改名后置脏：下次搜索或取路径时重建，不在事件里同步扫盘
-    this.registerEvent(this.app.vault.on('create', () => this.vaultIndex.invalidate()));
-    this.registerEvent(this.app.vault.on('delete', () => this.vaultIndex.invalidate()));
-    this.registerEvent(this.app.vault.on('rename', () => this.vaultIndex.invalidate()));
+    const onVaultChanged = (): void => {
+      this.vaultIndex.invalidate();
+      this.invalidateTimeline();
+    };
+    this.registerEvent(this.app.vault.on('create', onVaultChanged));
+    this.registerEvent(this.app.vault.on('modify', onVaultChanged));
+    this.registerEvent(this.app.vault.on('delete', onVaultChanged));
+    this.registerEvent(this.app.vault.on('rename', onVaultChanged));
 
     for (const copy of this.data.copies || []) this.createRuntime(copy);
     this.activeId = this.data.active && this.copies.has(this.data.active)
@@ -233,7 +247,7 @@ export default class BzHomePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
       this.renderAll();
-      void this.refreshBehavior(true);
+      this.warmTimeline();
     });
 
     this.registerCommands();
@@ -285,6 +299,16 @@ export default class BzHomePlugin extends Plugin {
       this.motionQuery.removeEventListener('change', this.onMotionChange);
       this.motionQuery = null;
     }
+    if (this.timelineRefreshTimer !== null) {
+      window.clearTimeout(this.timelineRefreshTimer);
+      this.timelineRefreshTimer = null;
+    }
+    if (this.timelineInvalidateTimer !== null) {
+      window.clearTimeout(this.timelineInvalidateTimer);
+      this.timelineInvalidateTimer = null;
+    }
+    this.timeline?.dispose();
+    this.timeline = null;
     if ((window as unknown as Record<string, unknown>)[BRIDGE_KEY]) {
       delete (window as unknown as Record<string, unknown>)[BRIDGE_KEY];
     }
@@ -492,9 +516,12 @@ export default class BzHomePlugin extends Plugin {
       settings: () => paper.openSettings('general'),
       recent: () => this.recentFor(copy.id),
       timeline: () => this.timelineFor(copy.id),
-      timelineLevel: () => (this.recordTimeline && this.behaviorTimeline.length ? 'L2 · 动作级' : 'L1 · 打开记录'),
+      timelineLevel: () => this.timelineLevel(),
       timelineHot: () => this.hotCount(copy.id),
-      timelineError: () => this.behaviorError,
+      timelineError: () => this.timeline?.isError === true,
+      timelinePending: () => this.recordTimeline && this.timeline?.isPending === true,
+      timelineProgress: () => this.timeline?.progressText || '',
+      timelineKick: () => this.kickTimeline(),
       destroy: () => paper.dispose(),
       quick: (kind) => this.runQuick(kind),
       copyName: copy.name,
@@ -530,7 +557,7 @@ export default class BzHomePlugin extends Plugin {
     }
   }
 
-  /** 只刷新可见副本的时间线（行为流 / 打开记录 / 周历筛选变化） */
+  /** 只刷新可见副本的时间线（后台汇入 / 打开记录 / 周历筛选变化） */
   private refreshTimeline(): void {
     for (const rt of this.copies.values()) {
       if (!rt.host.isVisible()) { rt.panel.markDirty(); continue; }
@@ -538,11 +565,12 @@ export default class BzHomePlugin extends Plugin {
     }
   }
 
-  /** 只刷新可见副本的 meta 行与 live dot（动静计数 / 读取状态变化） */
+  /** 只刷新可见副本的 meta 行与 live dot（动静计数 / 汇入状态变化） */
   private refreshMeta(): void {
     for (const rt of this.copies.values()) {
       if (!rt.host.isVisible()) { rt.panel.markDirty(); continue; }
       rt.panel.renderMeta();
+      rt.host.refreshChrome();
     }
   }
 
@@ -814,6 +842,22 @@ export default class BzHomePlugin extends Plugin {
       desc: form.desc || (target.kind === 'link' ? descFromLink(target.url || '') : target.path) || '',
       target,
     };
+    /* 命令可能从旧的设置弹层或外部 API 再进来一次：并到已有入口，不再落第二条 */
+    if (stored.target.kind === 'command') {
+      const existing = (this.data.custom || []).find(
+        (entry) => entry.target?.kind === 'command' && entry.target.command === stored.target.command,
+      );
+      if (existing) {
+        this.mergeCommandEntry(existing, stored, stored.target.command || '');
+        const index = (this.data.custom || []).indexOf(existing);
+        this.registry.unregister(existing.id);
+        this.registerStoredEntry(existing, index);
+        this.scheduleSave();
+        this.refreshEntries();
+        new Notice(`入口已存在「${existing.name}」`);
+        return true;
+      }
+    }
     this.data.custom = [...(this.data.custom || []), stored];
     this.registerStoredEntry(stored, (this.data.custom.length - 1));
     this.scheduleSave();
@@ -878,13 +922,14 @@ export default class BzHomePlugin extends Plugin {
       }
     }
     if (this.mergeDuplicateLinkEntries()) migrated = true;
+    if (this.mergeDuplicateCommandEntries()) migrated = true;
     (this.data.custom || []).forEach((entry, index) => this.registerStoredEntry(entry, index));
     if (migrated) this.scheduleSave();
   }
 
   /** 同一条链接被反复粘贴时只留一条；副本显隐、全局排序、最近记录一起收口 */
   private mergeDuplicateLinkEntries(): boolean {
-    const seen = new Map<string, { keep: StoredEntry; dropped: StoredEntry[] }>();
+    const seen = new Map<string, DuplicateEntryGroup>();
     const next: StoredEntry[] = [];
     for (const entry of this.data.custom || []) {
       const url = entry.target?.kind === 'link' ? (entry.target.url || '').trim() : '';
@@ -904,6 +949,34 @@ export default class BzHomePlugin extends Plugin {
     }
 
     const groups = [...seen.values()].filter((g) => g.dropped.length > 0);
+    return this.applyMergedEntryGroups(next, groups);
+  }
+
+  /** 同一条命令被反复添加时只留一条；保留第一条，后来条目的自定义信息补进来 */
+  private mergeDuplicateCommandEntries(): boolean {
+    const seen = new Map<string, DuplicateEntryGroup>();
+    const next: StoredEntry[] = [];
+    for (const entry of this.data.custom || []) {
+      const command = entry.target?.kind === 'command' ? (entry.target.command || '').trim() : '';
+      if (!command) {
+        next.push(entry);
+        continue;
+      }
+      const group = seen.get(command);
+      if (!group) {
+        seen.set(command, { keep: entry, dropped: [] });
+        next.push(entry);
+        continue;
+      }
+      this.mergeCommandEntry(group.keep, entry, command);
+      group.dropped.push(entry);
+    }
+    const groups = [...seen.values()].filter((g) => g.dropped.length > 0);
+    return this.applyMergedEntryGroups(next, groups);
+  }
+
+  /** 合并后统一收口：自定义列表、副本显隐、全局排序、最近记录 */
+  private applyMergedEntryGroups(next: StoredEntry[], groups: DuplicateEntryGroup[]): boolean {
     if (!groups.length) return false;
 
     this.data.custom = next;
@@ -943,6 +1016,31 @@ export default class BzHomePlugin extends Plugin {
       this.data.recent = this.data.recent.sort((a, b) => b.at - a.at).slice(0, 16);
     }
     return true;
+  }
+
+  /** 命令名以 Obsidian 当前命令表为准；命令已卸载时返回空串 */
+  private commandName(command: string): string {
+    const api = (this.app as unknown as { commands?: { commands?: Record<string, { name?: unknown }> } }).commands;
+    const name = api?.commands?.[command]?.name;
+    return typeof name === 'string' ? name : '';
+  }
+
+  /** 保留第一条；后来那条如果是用户改过的名字 / 说明，就补到保留项上 */
+  private mergeCommandEntry(into: StoredEntry, from: StoredEntry, command: string): void {
+    const defaultName = this.commandName(command);
+    const intoName = (into.name || '').trim();
+    const fromName = (from.name || '').trim();
+    if (fromName && fromName !== defaultName && (!intoName || intoName === defaultName)) {
+      into.name = from.name;
+    }
+    const defaultDesc = command;
+    const intoDesc = (into.desc || '').trim();
+    const fromDesc = (from.desc || '').trim();
+    if (fromDesc && fromDesc !== defaultDesc && (!intoDesc || intoDesc === defaultDesc)) {
+      into.desc = from.desc;
+    }
+    if (!into.icon && from.icon) into.icon = from.icon;
+    if (!into.color && from.color) into.color = from.color;
   }
 
   /** 同一条链接的合并键：obsidian:// 按动作 + 库 + 解码后的笔记路径比较，避免编码差异 */
@@ -1072,12 +1170,8 @@ export default class BzHomePlugin extends Plugin {
     list.unshift({ id, at: Date.now() });
     this.data.recent = list.slice(0, 16);
     this.scheduleSave();
-    // bz 域动作落行为流有延迟：打开入口后等一拍再读，读到就换成动作级
-    if (this.behaviorRefreshTimer) window.clearTimeout(this.behaviorRefreshTimer);
-    this.behaviorRefreshTimer = window.setTimeout(() => {
-      this.behaviorRefreshTimer = null;
-      void this.refreshBehavior(true);
-    }, 1500);
+    // 域动作落盘有延迟：打开入口后等一拍再补一轮，读到就换成动作级
+    this.scheduleTimelineRefreshAfterAction();
   }
 
   /** 「最近」：按这份副本可见的入口过滤，最多 4 条 */
@@ -1108,10 +1202,17 @@ export default class BzHomePlugin extends Plugin {
     return `${Math.floor(days / 7)} 周前`;
   }
 
-  /** 时间线：优先 bz 行为流的动作级记录（L2），没有就回退本机打开记录（L1），正文不搬 */
+  /** 时间线：动态现算的 L2 优先；没有数据时回退本机打开记录（L1），正文不搬 */
   private timelineFor(copyId: string): PanelTimelineItem[] {
     if (!this.recordTimeline) return [];
-    if (this.behaviorTimeline.length) return this.behaviorTimeline;
+    const dynamic = this.timeline?.items() ?? [];
+    if (dynamic.length) return dynamic;
+    // 还在后台汇入：先让面板显示「正在汇入…」，不要先闪一段 L1 再被顶掉
+    if (this.timeline?.isPending || (this.timeline && !this.timeline.hasRun)) return [];
+    return this.recentTimeline(copyId);
+  }
+
+  private recentTimeline(copyId: string): PanelTimelineItem[] {
     const visible = new Map(this.entriesFor(copyId).map((e) => [e.id, e]));
     const cutoff = Date.now() - this.timelineDays * 86400000;
     const out: PanelTimelineItem[] = [];
@@ -1135,7 +1236,7 @@ export default class BzHomePlugin extends Plugin {
     return out;
   }
 
-  /** 设置页导出用：当前实际显示的时间线（有行为流就是 L2） */
+  /** 设置页导出用：当前实际显示的时间线（有现算结果就是 L2） */
   timelineRecords(): PanelTimelineItem[] {
     return this.timelineFor(this.activeId);
   }
@@ -1158,32 +1259,60 @@ export default class BzHomePlugin extends Plugin {
     return `${d.getMonth() + 1}月${d.getDate()}日`;
   }
 
-  /** 只读 bz 的小橘行为流（CONFIG/STORAGE/smartcat-behavior.json）；变了才重画面板 */
-  async refreshBehavior(force = false): Promise<void> {
-    if (this.behaviorReading) return;
-    if (!force && Date.now() - this.behaviorReadAt < 4000) return;
-    this.behaviorReading = true;
-    this.behaviorReadAt = Date.now();
-    try {
-      const next = await readBehaviorTimeline(this.app, this.timelineDays, 18, this.data.behaviorClearedAt || 0);
-      const sig = (list: PanelTimelineItem[]): string => list.map((x) => `${x.time}|${x.name}|${x.title}`).join('\n');
-      const changed = sig(next) !== sig(this.behaviorTimeline);
-      this.behaviorTimeline = next;
-      const hadError = this.behaviorError;
-      this.behaviorError = false;
-      if (changed) {
-        this.refreshTimeline();
-        this.refreshMeta();
-      } else if (hadError) {
-        this.refreshMeta();
-      }
-    } catch {
-      /* 行为流缺失/损坏：保留当前 L1，live dot 落琥珀，不打扰用户 */
-      this.behaviorError = true;
-      this.refreshMeta();
-    } finally {
-      this.behaviorReading = false;
+  private timelineLevel(): string {
+    if (!this.recordTimeline) return 'L1 · 打开记录';
+    return (this.timeline?.items().length ?? 0) > 0 ? 'L2 · 动作级' : 'L1 · 打开记录';
+  }
+
+  /** 面板 show 时催一次：会话缓存立即用，没有才在后台现算 */
+  private kickTimeline(): void {
+    if (!this.recordTimeline) return;
+    this.timeline?.kick();
+  }
+
+  /** 时间线有变化（某域算完 / 全部算完 / 清空）：可见面板只补时间线，不整份重画 */
+  private onTimelineChange(): void {
+    this.refreshTimeline();
+    this.refreshMeta();
+  }
+
+  /** 布局就绪后闲时预热：用户点开面板时大概率已经有会话缓存 */
+  private warmTimeline(): void {
+    if (!this.recordTimeline) return;
+    const run = (): void => {
+      if (this.recordTimeline) void this.timeline?.refresh(false);
+    };
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof idle === 'function') idle(run, { timeout: 1200 });
+    else window.setTimeout(run, 1200);
+  }
+
+  /** 库内 md 变了：标脏；面板正好开着就等输入停下来再补一轮 */
+  private invalidateTimeline(): void {
+    if (!this.timeline) return;
+    this.timeline.invalidate();
+    if (this.timelineInvalidateTimer !== null) window.clearTimeout(this.timelineInvalidateTimer);
+    this.timelineInvalidateTimer = window.setTimeout(() => {
+      this.timelineInvalidateTimer = null;
+      if (this.anyPanelVisible()) void this.timeline?.refresh(false);
+    }, 2500);
+  }
+
+  private anyPanelVisible(): boolean {
+    for (const rt of this.copies.values()) {
+      if (rt.host.isVisible()) return true;
     }
+    return false;
+  }
+
+  /** 点过入口后域数据可能稍后才落盘：等一拍再补一轮，别让时间线停在打开动作 */
+  private scheduleTimelineRefreshAfterAction(): void {
+    if (this.timelineRefreshTimer !== null) window.clearTimeout(this.timelineRefreshTimer);
+    this.timelineRefreshTimer = window.setTimeout(() => {
+      this.timelineRefreshTimer = null;
+      this.timeline?.invalidate();
+      void this.timeline?.refresh(true);
+    }, 1500);
   }
 
   resetSplit(copyId: string): void {
@@ -1192,10 +1321,9 @@ export default class BzHomePlugin extends Plugin {
 
   /** 灵动岛等缩略宿主用：今天有动静的入口数 */
   hotCount(copyId?: string): number {
-    if (!this.recordTimeline) return 0;
-    if (this.behaviorTimeline.length) {
-      return new Set(this.behaviorTimeline.filter((x) => x.day === '今天').map((x) => x.name)).size;
-    }
+    if (!this.recordTimeline || !this.timeline) return 0;
+    if (this.timeline.hasData) return this.timeline.hotCount();
+    if (this.timeline.isPending || !this.timeline.hasRun) return 0;
     return this.entriesFor(copyId || this.activeId).filter((e) => this.hotOf(e)).length;
   }
 
@@ -1480,7 +1608,7 @@ export default class BzHomePlugin extends Plugin {
     body.dataset.bzhmPlatform = Platform.isWin ? 'win' : Platform.isMacOS ? 'mac' : 'other';
   }
 
-  /** 是否记录 L2 动作；关掉后时间线不再增长，旧记录保留 */
+  /** 是否在面板里显示时间线；关掉后不再后台采集，旧数据保留在会话里 */
   get recordTimeline(): boolean {
     return this.data.recordTimeline !== false;
   }
@@ -1490,7 +1618,10 @@ export default class BzHomePlugin extends Plugin {
     this.scheduleSave();
     this.refreshTimeline();
     this.refreshMeta();
-    if (value) void this.refreshBehavior(true);
+    if (value) {
+      this.timeline?.invalidate();
+      void this.timeline?.refresh(true);
+    }
   }
 
   /** 时间线保留范围（天） */
@@ -1502,18 +1633,19 @@ export default class BzHomePlugin extends Plugin {
   setTimelineDays(value: 7 | 30 | 90): void {
     this.data.timelineDays = value;
     this.scheduleSave();
-    void this.refreshBehavior(true);
+    this.timeline?.invalidate();
+    this.timeline?.refreshView();
+    void this.timeline?.refresh(true);
   }
 
   clearTimeline(): void {
     this.data.recent = [];
-    // 行为流是 bz 的数据，不删；只把「此刻之前」的从本面板隐藏，之后新动作照常出现
+    // 各域数据是 bz 的，不删；只把「此刻之前」的从本面板隐藏，之后新动作照常出现
     this.data.behaviorClearedAt = Date.now();
-    this.behaviorTimeline = [];
     this.scheduleSave();
+    this.timeline?.refreshView();
     this.refreshTimeline();
     this.refreshMeta();
-    void this.refreshBehavior(true);
   }
 
   /** 设置页开关：执行脚本前要不要确认 */
