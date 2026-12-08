@@ -14,7 +14,8 @@ import { execFileSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE_RE = new RegExp(['BZHOME', '(?:BETA|PATRON)', '[A-Z0-9-]{4,}'].join('-'), 'g');
-const SIGNED_CODE_RE = new RegExp(['BZHOME1', '[A-Za-z0-9_-]{16,}', '[A-Za-z0-9_-]{16,}'].join('\\.'));
+const SIGNED_CODE_RE = new RegExp(['(?:BZHOME1|BZP1)', '[A-Za-z0-9_-]{16,}', '[A-Za-z0-9_-]{16,}'].join('\\.'));
+const BETA_LITERAL_RE = new RegExp(['BZB', '[0-9A-Z]{8}'].join('-'));
 const PRIVATE_KEY_RE = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/;
 const SECRET_JSON_RE = /"secretKey"\s*:\s*"[A-Za-z0-9+/=]{40,}"/;
 const KEY_FILE_RE = /patron-signing-key\.json/;
@@ -54,6 +55,7 @@ function scanContent(file, content, findings) {
     CODE_RE.lastIndex = 0;
     if (CODE_RE.test(line)) findings.push({ file, line: index + 1, rule: '旧式明文激活码' });
     if (SIGNED_CODE_RE.test(line)) findings.push({ file, line: index + 1, rule: '签名激活码明文' });
+    if (BETA_LITERAL_RE.test(line)) findings.push({ file, line: index + 1, rule: '内测短码明文' });
     if (PRIVATE_KEY_RE.test(line)) findings.push({ file, line: index + 1, rule: '私钥块' });
     if (SECRET_JSON_RE.test(line)) findings.push({ file, line: index + 1, rule: '私钥 JSON' });
     if (productFile && KEY_FILE_RE.test(line)) findings.push({ file, line: index + 1, rule: '私钥文件名' });
