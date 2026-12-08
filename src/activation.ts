@@ -146,6 +146,7 @@ function decodeBase64Url(text: string): Uint8Array {
 
 export class ActivationGate {
   private layer: HTMLElement | null = null;
+  private onKey: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(private readonly onActivated: (record: ActivationRecord) => void) {}
 
@@ -162,6 +163,7 @@ export class ActivationGate {
     layer.className = 'bzhm-mdl-layer bzhm-activate-layer';
     layer.innerHTML = `
       <div class="bzhm-mdl-card bzhm-mdl-card--activate" role="dialog" aria-modal="true" aria-label="bz home 内测激活">
+        <button type="button" class="bzhm-mdl-x bzhm-activate-x" data-act-close aria-label="关闭" title="关闭">${iconHtml('x', 16)}</button>
         <div class="bzhm-activate-hero">
           <span class="bzhm-activate-logo">${brandHtml(24)}</span>
           <div class="bzhm-activate-kicker">BZ HOME</div>
@@ -181,6 +183,7 @@ export class ActivationGate {
             </button>
           </div>
           <p class="bzhm-activate-note">目前是内测版，正式版将作为免费插件开放使用。</p>
+          <p class="bzhm-activate-later">关掉不影响 Obsidian 使用；想激活时在命令面板搜索「输入内测码」。</p>
         </div>
       </div>`;
     this.layer = layer;
@@ -214,14 +217,19 @@ export class ActivationGate {
         submit();
       }
     });
-    layer.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        // 全局拦截：Esc 不关窗，只把焦点留在输入框
-        e.preventDefault();
-        e.stopPropagation();
-        input?.focus();
-      }
+    layer.querySelector('[data-act-close]')?.addEventListener('click', () => this.destroy());
+    layer.addEventListener('click', (e) => {
+      if (e.target === layer) this.destroy();
     });
+    // Esc / 点遮罩都能关。弹层只在命令里主动打开，关掉后插件仍是未激活状态，
+    // 命令「输入内测码」还在，随时可以再打开。
+    this.onKey = (e: KeyboardEvent): void => {
+      if (!this.layer || e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.destroy();
+    };
+    window.addEventListener('keydown', this.onKey, true);
     const qq = layer.querySelector<HTMLButtonElement>('[data-act-qq]');
     const qqCopy = layer.querySelector<HTMLElement>('[data-act-qq-copy]');
     let qqTimer = 0;
@@ -247,6 +255,8 @@ export class ActivationGate {
   }
 
   destroy(): void {
+    if (this.onKey) window.removeEventListener('keydown', this.onKey, true);
+    this.onKey = null;
     this.layer?.remove();
     this.layer = null;
   }

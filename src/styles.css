@@ -1584,7 +1584,9 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
   max-height: none;
   padding: 26px 26px 24px;
   overflow: visible;
+  position: relative;
 }
+.bzhm-mdl-layer .bzhm-activate-x { position: absolute; top: 14px; right: 14px; }
 .bzhm-activate-hero { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .bzhm-activate-logo {
   width: 46px;
@@ -1741,6 +1743,13 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
   font-size: 10px;
   line-height: 1.7;
   color: var(--dim);
+}
+.bzhm-activate-later {
+  margin: 3px 0 0;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--dim);
+  opacity: .72;
 }
 .bzhm-activate-shake { animation: bzhm-activate-shake 220ms ease; }
 @keyframes bzhm-activate-shake {

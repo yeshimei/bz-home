@@ -189,8 +189,8 @@ export default class BzHomePlugin extends Plugin {
     // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
     this.scrubStaleDom();
 
-    // 内测版：没有激活记录时不注册任何入口 / 命令 / 视图，只留一张输入层。
-    // 这是全局拦截，不是「面板里弹一下」——插件在激活前处于未启动状态。
+    // 内测版：没有激活记录时不注册任何入口 / 命令 / 视图，只留一条「输入内测码」命令。
+    // 弹层只在该命令被显式执行时出现，不在布局就绪时自动弹，避免把 Obsidian 整个挡住。
     if (!this.activationInfo()) {
       this.activationGate = new ActivationGate((record) => {
         this.data.activation = record;
@@ -211,7 +211,6 @@ export default class BzHomePlugin extends Plugin {
         name: '输入内测码',
         callback: () => this.activationGate?.show(),
       });
-      this.app.workspace.onLayoutReady(() => this.activationGate?.show());
       return;
     }
 
