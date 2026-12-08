@@ -34,6 +34,8 @@ interface AddCandidate {
   desc?: string;
   path?: string;
   url?: string;
+  /** 命令入口：Obsidian 命令 id */
+  command?: string;
 }
 
 interface AddGroup {
@@ -349,7 +351,7 @@ export class PaperOverlay {
       ${this.modalHead('添加')}
       <div class="bzhm-add-shell">
         <section class="bzhm-add-pane">
-          <div class="bzhm-mdl-search">${iconHtml('search', 14)}<input data-add-search type="search" value="${escapeHtml(this.addQuery)}" placeholder="搜索笔记、文件、视频、图片、PDF、脚本，或粘贴 obsidian:// 链接 / 库内路径…" aria-label="搜索或粘贴链接、路径" autofocus></div>
+          <div class="bzhm-mdl-search">${iconHtml('search', 14)}<input data-add-search type="search" value="${escapeHtml(this.addQuery)}" placeholder="搜索笔记、文件、命令（Ctrl+P 全集），或粘贴 obsidian:// 链接 / 库内路径…" aria-label="搜索或粘贴链接、路径" autofocus></div>
           <div class="bzhm-add-results bzhm-noscroll" data-add-results>${this.addResultsHTML()}</div>
           <div class="bzhm-add-added">
             <div class="bzhm-add-added-head"><span class="bzhm-lbl">已添加</span><span class="bzhm-add-cnt"><span data-added-count>${this.plugin.entriesFor(this.copyId).length}</span> 个</span>
@@ -377,6 +379,9 @@ export class PaperOverlay {
     this.addCustom = this.linkCandidate(q);
     const groups: AddGroup[] = GROUP_ORDER.map((g) => ({ id: g.index, n: g.n, items: [] }));
     const byId = new Map(groups.map((g) => [g.id, g]));
+    // 命令是 Ctrl+P 的全集，只在有查询时出现：空查询下列 200 条会把笔记和文件挤没。
+    const commands: AddGroup = { id: 'command', n: '命令', items: q ? this.commandCandidates(q) : [] };
+    if (commands.items.length) groups.unshift(commands);
     const push = (entry: IndexEntry): void => {
       const meta = GROUP_ORDER.find((g) => g.index === entry.kind) || GROUP_ORDER[GROUP_ORDER.length - 1];
       const cand = this.candidateFromIndex(entry, meta);
@@ -402,6 +407,52 @@ export class PaperOverlay {
       }
     }
     this.addGroups = groups.filter((g) => g.items.length > 0);
+  }
+
+  /**
+   * 全部 Obsidian 命令：与 Ctrl+P 同源（app.commands），按「完全命中 → 前缀 →
+   * 名称包含 → id 包含」排序。插件自己的命令也在里面，加入口后就是普通命令入口。
+   */
+  private commandCandidates(q: string): AddCandidate[] {
+    const api = (this.app as unknown as { commands?: { commands?: Record<string, unknown>; listCommands?: () => unknown[] } }).commands;
+    if (!api) return [];
+    let list: unknown[] = [];
+    try {
+      list = typeof api.listCommands === 'function'
+        ? api.listCommands()
+        : Object.values(api.commands || {});
+    } catch {
+      list = Object.values(api.commands || {});
+    }
+    const needle = q.toLowerCase();
+    const scored: Array<{ score: number; id: string; name: string; icon?: string }> = [];
+    for (const raw of list) {
+      const item = raw as { id?: unknown; name?: unknown; icon?: unknown };
+      const id = typeof item?.id === 'string' ? item.id : '';
+      const name = typeof item?.name === 'string' ? item.name : '';
+      if (!id || !name) continue;
+      const n = name.toLowerCase();
+      const i = id.toLowerCase();
+      let score = -1;
+      if (n === needle || i === needle) score = 0;
+      else if (n.startsWith(needle)) score = 1;
+      else if (n.includes(needle)) score = 2;
+      else if (i.includes(needle)) score = 3;
+      if (score < 0) continue;
+      scored.push({ score, id, name, icon: typeof item.icon === 'string' ? item.icon : undefined });
+    }
+    scored.sort((a, b) => a.score - b.score || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    return scored.slice(0, 40).map((c) => ({
+      key: `command:${c.id}`,
+      kind: 'command' as EntryTargetKind,
+      name: c.name,
+      color: '#4C6FD6',
+      icon: 'terminal',
+      sourceText: c.id,
+      tag: '命令',
+      desc: `命令 · ${c.id}`,
+      command: c.id,
+    }));
   }
 
   private candidateFromIndex(
@@ -460,6 +511,7 @@ export class PaperOverlay {
 
   private alreadyAdded(c: AddCandidate): boolean {
     const entries = this.plugin.registry.all();
+    if (c.command) return entries.some((e) => targetOf(e)?.kind === 'command' && targetOf(e)?.command === c.command);
     if (c.path) return entries.some((e) => targetOf(e)?.path === c.path);
     if (c.url) return entries.some((e) => targetOf(e)?.url === c.url);
     return false;
@@ -495,6 +547,15 @@ export class PaperOverlay {
         return;
       }
       ok = this.plugin.addEntryFromForm({ name: c.name, kind: 'link', url: c.url, icon: c.icon, color: c.color, desc: c.desc });
+    } else if (c.kind === 'command' && c.command) {
+      ok = this.plugin.addEntryFromForm({
+        name: c.name,
+        kind: 'command',
+        path: c.command,
+        icon: c.icon,
+        color: c.color,
+        desc: c.desc,
+      });
     } else if (c.path) {
       ok = this.plugin.addEntryFromForm({
         name: c.name,
@@ -621,8 +682,8 @@ export class PaperOverlay {
       </div>`;
     }).join('');
     return `<div class="bzhm-set-pane-head"><h4>入口</h4></div>
-      <div class="bzhm-set-entries bzhm-noscroll">${rows || '<p class="bzhm-set-note">还没有入口</p>'}</div>
-      <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}添加入口</button>`;
+      <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}添加入口</button>
+      <div class="bzhm-set-entries bzhm-noscroll">${rows || '<p class="bzhm-set-note">还没有入口</p>'}</div>`;
   }
 
   private timelinePaneHTML(): string {

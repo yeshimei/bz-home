@@ -54,6 +54,8 @@ export interface PanelApi {
   close?(): void;
   /** 入口列标题右侧的加号 */
   add?(panelEl: HTMLElement): void;
+  /** 入口列顶部的「关于」：版本、支持作者、更新日志 */
+  about?(): void;
   /** 右上角齿轮：纸感设置层 */
   settings?(panelEl: HTMLElement): void;
   /** 最近打开过的入口（最多 4 条；时间线缺数据时回退用） */
@@ -566,6 +568,11 @@ export class Panel {
               </div>
             </div>
             <div class="bzhm-entries bzhm-noscroll" aria-label="入口"></div>
+            <button type="button" class="bzhm-about-row" data-about-open aria-haspopup="dialog" title="关于 bz home">
+              <span class="bzhm-about-ic" aria-hidden="true">${brand(17)}</span>
+              <span class="bzhm-about-t"><b>关于</b><span>版本 · 支持作者 · 更新日志</span></span>
+              <span class="bzhm-about-go" aria-hidden="true">${icon('chevRight', 12)}</span>
+            </button>
             <div class="bzhm-meta">
               <span class="bzhm-live bzhm-live--off" data-meta-dot aria-hidden="true"></span>
               <span class="bzhm-meta-t" data-meta-t>今天还没有动静</span>
@@ -669,6 +676,10 @@ export class Panel {
       if (target.closest('[data-add]')) {
         const panel = this.panelEl();
         if (panel) this.api.add?.(panel);
+        return;
+      }
+      if (target.closest('[data-about-open]')) {
+        this.api.about?.();
         return;
       }
       const trigger = target.closest<HTMLElement>('[data-form-menu]');

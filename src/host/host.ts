@@ -161,6 +161,8 @@ export class HostManager {
     rightPane: DOMRect | null;
     ribbon: DOMRect | null;
     tabbar: DOMRect | null;
+    /** 主区域当前视图的页眉（view header）；view.addAction 的图标就长在它右端 */
+    header: DOMRect | null;
   } | null = null;
   /** pointermove 用 rAF 合并：只处理最后一帧坐标 */
   private dragRaf = 0;
@@ -847,7 +849,7 @@ export class HostManager {
         this.togglePop('ribbon');
       });
       this.ribbonEl.classList.add('bz-home-ribbon', 'bz-home-pop-trigger');
-      this.ribbonEl.innerHTML = brandHtml(17);
+      this.ribbonEl.innerHTML = brandHtml(18);
       this.bindCompactDrag(this.ribbonEl);
     }
     this.kind = 'ribbon';
@@ -864,7 +866,7 @@ export class HostManager {
       const el = this.plugin.addStatusBarItem();
       el.addClass('bz-home-statusbar', 'bz-home-pop-trigger');
       const ic = el.createSpan({ cls: 'bz-home-statusbar-ic' });
-      ic.innerHTML = brandHtml(10);
+      ic.innerHTML = brandHtml(13);
       const label = el.createSpan({ text: `入口 ${this.plugin.entriesFor(this.copyId).length}`, cls: 'bz-home-statusbar-label' });
       this.statusbarLabelEl = label;
       el.title = '入口（拖动换形态）';
@@ -904,11 +906,12 @@ export class HostManager {
     });
     if (el) {
       el.classList.add('bz-home-header-action', 'bz-home-pop-trigger');
-      el.innerHTML = brandHtml(14);
+      el.innerHTML = brandHtml(18);
       // 原型 .tact-entry 在最右、… 之后
       if (el.parentElement) el.parentElement.appendChild(el);
       this.headerActions.push(el);
       this.bindCompactDrag(el);
+      el.setAttribute('title', '入口（拖动换形态）');
     }
   }
 
@@ -1113,10 +1116,19 @@ export class HostManager {
     if (!el || el.dataset.bzCompactDrag === '1') return;
     el.dataset.bzCompactDrag = '1';
     el.classList.add('bz-home-draggable');
+    el.setAttribute('draggable', 'false');
+    if (!el.getAttribute('title')) el.setAttribute('title', '入口（拖动换形态）');
+    // 捕获阶段先拿 pointerdown：页眉图标由 Obsidian 的 addAction 创建，
+    // 它自己的点击监听在冒泡阶段，不会影响这里的拖动起手。
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      try {
+        el.setPointerCapture?.(e.pointerId);
+      } catch {
+        /* 合成事件 / 指针已释放：window 监听仍能完成拖动 */
+      }
       this.beginDrag(e, false, true);
-    });
+    }, { capture: true });
   }
 
   /** 拖完缩略形态后，浏览器还会补一个 click；这个窗口内吞掉 */
@@ -1238,7 +1250,6 @@ export class HostManager {
       }
     }
     this.settleNote(kind);
-    this.syncSpots(kind);
     if (kind === 'bottom' || kind === 'island' || kind === 'edge-left' || kind === 'edge-right'
       || kind === 'ribbon' || kind === 'statusbar' || kind === 'header') {
       this.enterTrigger(kind);
@@ -1247,14 +1258,6 @@ export class HostManager {
     if (kind === 'float' || !root) return;
     void root.offsetWidth;
     root.classList.add(`bz-home-host--enter-${kind}`);
-  }
-
-  /** 小图标/状态栏/页眉入口：当前形态那一枚常驻借色描边（原型 .spot） */
-  private syncSpots(kind: HostKind): void {
-    this.ribbonEl?.classList.toggle('bz-home-spot', kind === 'ribbon');
-    this.statusbarEl?.classList.toggle('bz-home-spot', kind === 'statusbar');
-    const head = this.headerActions[this.headerActions.length - 1];
-    head?.classList.toggle('bz-home-spot', kind === 'header');
   }
 
   /** 原型里正文会跟着形态变一下：左/右栏页推 12px，其余形态轻微下沉一次 */
@@ -1659,6 +1662,10 @@ export class HostManager {
       ribbon: rectOf(q('.workspace-ribbon.mod-left')),
       tabbar: rectOf(q('.workspace-split.mod-root .workspace-tab-header-container'))
         ?? rectOf(q('.workspace-tab-header-container')),
+      // 页眉操作图标不在标签条里：ItemView.addAction 把图标加在 view-header 右端。
+      // 只量当前激活的主区域 leaf，侧栏搜索页/书签页的页眉不算这个落点。
+      header: rectOf(q('.workspace-split.mod-root .workspace-leaf.mod-active .view-header'))
+        ?? rectOf(q('.workspace-leaf.mod-active .view-header')),
     };
     return this.dragRects;
   }
@@ -1685,6 +1692,15 @@ export class HostManager {
     // 落点对齐侧栏可放面板的那块（标签条以下、状态栏以上），和原型 dz 的 36.8 / 26.8 同口径
     if (within(c.leftPane) && leftOpen) return { kind: 'left', rect: c.leftPane! };
     if (within(c.rightPane) && rightOpen) return { kind: 'right', rect: c.rightPane! };
+
+    // 页眉图标落点：主区域当前视图页眉的右端（view.addAction 那一排图标）。
+    // 这条要先于标签条：页眉在标签条下面，是独立的一条，旧逻辑只认标签条右端，
+    // 拖到图标上会落到浮窗，用户看到的就是「页眉拖不过去」。
+    if (within(c.header)) {
+      const head = c.header!;
+      if (x >= head.right - 200) return { kind: 'header', rect: head };
+      return { kind: 'tab', rect: head };
+    }
 
     if (within(c.tabbar)) {
       // 标签条右端那一段 = 右上角图标区；其余 = 标签页

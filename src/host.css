@@ -522,43 +522,23 @@ body[data-bzhm-platform="mac"] .bz-home-edge-rail { backdrop-filter: blur(8px); 
   border-left: 1px solid rgba(255, 255, 255, .16);
 }
 
-/* ---------- 状态栏 / 图标区 / 页眉图标 ---------- */
+/* ---------- 状态栏 / 图标区 / 页眉图标 ----------
+   三枚都长在 Obsidian 原生宿主里，外形完全交给原生：
+   ribbon 用 .side-dock-ribbon-action（18px 图标 + 8px 内边距），
+   页眉用 .clickable-icon（18px 图标 + 4/6px 内边距），
+   状态栏用 .status-bar-item（3px 4px 内边距 + 状态栏字号）。
+   插件只负责把品牌图形塞进去，不再自己画底色、圆角、描边或强调色。 */
 
 .bz-home-statusbar {
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
-  padding: 0 7px;
-  border-radius: 6px;
-  font-size: 10px;
-  color: var(--accent);
-  opacity: .9;
+  color: inherit;
+  font-size: inherit;
 }
-.bz-home-statusbar:hover { opacity: 1; background: var(--accent-soft); }
-.bz-home-statusbar-ic { display: flex; }
-.bz-home-statusbar-ic svg { width: 10px; height: 10px; }
-.bz-home-ribbon,
-.bz-home-header-action { color: var(--accent); }
-.bz-home-ribbon {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  transition: background var(--bzhm-dur-1, 120ms), color var(--bzhm-dur-1, 120ms);
-}
-.bz-home-ribbon:hover { background: var(--w-hover); color: var(--w-ink); }
+.bz-home-statusbar-ic { display: flex; align-items: center; }
+.bz-home-statusbar-ic svg { width: 13px; height: 13px; }
 .bz-home-ribbon svg,
-.bz-home-header-action svg { width: 17px; height: 17px; }
-.bz-home-header-action { display: inline-flex; align-items: center; justify-content: center; }
-
-/* 当前形态那一枚入口常驻描边（原型 .spot） */
-.bz-home-spot {
-  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: 5px;
-}
+.bz-home-header-action svg { width: 18px; height: 18px; }
 
 /* ---------- 缩略形态弹出面板（浮在触发物旁） ---------- */
 
@@ -698,17 +678,16 @@ body[data-bzhm-motion="off"] .bz-home-grip-tip { animation: none; }
 @keyframes bz-home-rail-in-l { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
 @keyframes bz-home-rail-in-r { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
 
+/* 图标区 / 状态栏 / 页眉这三枚长在原生宿主里，外形必须与原生完全一致：
+   入场只做一次很轻的淡入，不画 outline / 光晕 / 底色，停靠后也不留任何标记。 */
 .bz-home-trigger-enter--ribbon,
 .bz-home-trigger-enter--statusbar,
 .bz-home-trigger-enter--header {
-  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: 5px;
-  animation: bz-home-spot-pulse var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)) both;
+  animation: bz-home-spot-in var(--bzhm-dur-2, 200ms) var(--bzhm-ease-out, ease-out) both;
 }
-@keyframes bz-home-spot-pulse {
-  0% { outline-offset: 1px; outline-color: color-mix(in srgb, var(--accent) 18%, transparent); }
-  55% { outline-offset: 8px; outline-color: color-mix(in srgb, var(--accent) 62%, transparent); }
-  100% { outline-offset: 5px; outline-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+@keyframes bz-home-spot-in {
+  from { opacity: .35; }
+  to { opacity: 1; }
 }
 
 /* 关档 / 系统减少动效：触发物不做位移与脉冲，直接显现 */
