@@ -34,6 +34,8 @@ import {
   type CompanionSpec,
 } from './companions';
 import { CompanionInstallModal } from './install-modal';
+import { ActivationGate, isActivationRecord, type ActivationRecord } from './activation';
+import { openAboutDialog } from './about';
 import { COMPANION_ORDER } from './known';
 import {
   TARGET_COLOR,
@@ -102,6 +104,8 @@ export interface PluginData {
   density?: 'normal' | 'comfort';
   /** 用户点「清空记录」的时间：早于它的行为流不再显示，之后的新动作照常出现 */
   behaviorClearedAt?: number;
+  /** 内测激活记录：只存本机，不上传 */
+  activation?: ActivationRecord;
   /** 旧版单面板字段，仅用于迁移 */
   kind?: string;
   float?: { x: number; y: number } | null;
@@ -153,6 +157,9 @@ export default class BzHomePlugin extends Plugin {
   /** 行为流读取失败：面板 live dot 落琥珀，不清掉已有 L1 记录 */
   private behaviorError = false;
   private motionQuery: MediaQueryList | null = null;
+  /** 正常初始化只跑一次：内测激活后从拦截态补跑 */
+  private started = false;
+  private activationGate: ActivationGate | null = null;
   /** 库内文件索引：首次打开添加页时构建，库变更后置脏重建 */
   vaultIndex: VaultIndex;
 
@@ -172,6 +179,40 @@ export default class BzHomePlugin extends Plugin {
     // 上一次启用/热重载可能留下没收回的浮层（插件被禁用时视图还在、dispose 没轮到）：
     // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
     this.scrubStaleDom();
+
+    // 内测版：没有激活记录时不注册任何入口 / 命令 / 视图，只留一张输入层。
+    // 这是全局拦截，不是「面板里弹一下」——插件在激活前处于未启动状态。
+    if (!this.activationInfo()) {
+      this.activationGate = new ActivationGate((record) => {
+        this.data.activation = record;
+        this.flushData();
+        this.activationGate = null;
+        try {
+          this.removeCommand('activate');
+        } catch {
+          /* 命令已随重载消失时不用处理 */
+        }
+        void this.startup().then(() => {
+          // 激活完成先给用户看到面板；按上次落点恢复，浮窗形态则打开
+          this.activeRuntime()?.host.open();
+        });
+      });
+      this.addCommand({
+        id: 'activate',
+        name: '输入内测码',
+        callback: () => this.activationGate?.show(),
+      });
+      this.app.workspace.onLayoutReady(() => this.activationGate?.show());
+      return;
+    }
+
+    await this.startup();
+  }
+
+  /** 正常启动：只跑一次；内测激活后从这里补跑 */
+  private async startup(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
 
     this.registerCompanions();
     this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
@@ -213,13 +254,18 @@ export default class BzHomePlugin extends Plugin {
     void this.refreshCompanions();
   }
 
+  /** 当前激活记录；旧数据 / 被手改的 data.json 都按未激活处理 */
+  activationInfo(): ActivationRecord | null {
+    return isActivationRecord(this.data.activation) ? this.data.activation : null;
+  }
+
   /** 清掉上一轮插件实例留在 DOM 里的外壳（浮层、缩略触发物、落点层、临时类） */
   private scrubStaleDom(): void {
     const junk = [
       '.bz-home-float-layer', '.bz-home-pop-layer', '.bz-home-bottom', '.bz-home-island',
       '.bz-home-edge', '.bz-home-statusbar', '.bz-home-ribbon', '.bz-home-header-action',
       '.bz-home-drop-zone', '.bz-home-drop-hint', '.bz-home-drop-wash', '.bz-home-motion-ghost',
-      '.bz-home-host',
+      '.bz-home-host', '.bzhm-mdl-layer',
     ];
     for (const sel of junk) document.querySelectorAll(sel).forEach((el) => el.remove());
     const classes = ['bz-home-spot', 'bz-home-tab-glow', 'bz-home-view-content--tab',
@@ -233,6 +279,8 @@ export default class BzHomePlugin extends Plugin {
   }
 
   onunload(): void {
+    this.activationGate?.destroy();
+    this.activationGate = null;
     if (this.motionQuery) {
       this.motionQuery.removeEventListener('change', this.onMotionChange);
       this.motionQuery = null;
@@ -437,6 +485,10 @@ export default class BzHomePlugin extends Plugin {
       duplicate: () => this.duplicateCopy(copy.id),
       close: () => this.copies.get(copy.id)?.host.close(),
       add: () => paper.openAdd(),
+      about: () => openAboutDialog({
+        version: this.manifest.version,
+        activation: this.activationInfo(),
+      }),
       settings: () => paper.openSettings('general'),
       recent: () => this.recentFor(copy.id),
       timeline: () => this.timelineFor(copy.id),
@@ -1531,6 +1583,7 @@ export default class BzHomePlugin extends Plugin {
     data.motion = data.motion === 'lite' || data.motion === 'off' ? data.motion : 'full';
     data.density = data.density === 'comfort' ? 'comfort' : 'normal';
     data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
+    if (!isActivationRecord(data.activation)) delete data.activation;
     data.active = typeof data.active === 'string' && copies.some((c) => c.id === data.active)
       ? data.active
       : copies[0].id;
