@@ -16,7 +16,7 @@ Obsidian 插件：一个可停靠的「入口面板」。本身不渲染任何�
 7. 发现泄露时先假定已泄露：作废旧码、重新签发、重写历史；已发出去的码只能换，不能靠改代码救回。
 8. 处理激活/授权任务，先读 skill `bz-activation-security`；该 skill 与本文件冲突时，以更严格者为准。
 
-详细应急流程见 `qa/2026-12-08-activation-security/report.md`。
+详细应急流程见 skill `bz-activation-security`。
 
 ## 命名口径（唯一一套，代码 / 命令 / 文案 / 文档统一）
 
