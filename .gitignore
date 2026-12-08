@@ -5,3 +5,8 @@ debug.log
 
 # 未定稿探索稿（对照截图、临时脚本）
 .scratch/
+
+# 激活码签发私钥：绝不入库
+patron-signing-key.json
+*-secrets/
+
