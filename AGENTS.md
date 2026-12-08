@@ -12,7 +12,7 @@ Obsidian 插件：一个可停靠的「入口面板」。本身不渲染任何�
 3. 不得用 `BETA_CODES`、`PATRON_CODES` 这类明文数组做授权判断；授权只认「插件内置公钥 + 本地验签」。
 4. 签发私钥只放在仓库外，由 `BZ_SIGNING_KEY` 指给 `scripts/issue-code.mjs`；不得复制进仓库。
 5. 测试码必须运行时签发，不得提交；测试结束立即失效。
-6. 提交前必须跑 `npm run security` 和 `npm run build`；扫描命中时停止提交，先轮换再清历史。
+6. 提交前必须跑 `npm run security` 和 `npm run build`；推送也会走同一套扫描。扫描命中时停止提交，先轮换再清历史。
 7. 发现泄露时先假定已泄露：作废旧码、重新签发、重写历史；已发出去的码只能换，不能靠改代码救回。
 8. 处理激活/授权任务，先读 skill `bz-activation-security`；该 skill 与本文件冲突时，以更严格者为准。
 
