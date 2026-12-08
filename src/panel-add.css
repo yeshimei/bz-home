@@ -28,12 +28,21 @@
    - flex-basis 保持 14px 不动；命中区靠 ::after 左右各外扩 3px（合计 20px）
    - 静止几乎不可见；hover / :focus-visible / .bzhm-p-split--drag 淡入
    - 只动 opacity / transform / background-color；线宽始终 1px（grip 尺寸按契约收到 3×28）
-   说明：styles.css 714–754 的旧规则仍在（归导入批次删），本文件顺序在后，逐条覆盖之。
+   说明：基础定位缺失曾让 ::after 以浮窗宿主为参照铺满整个面板、抢掉头行按钮的点击，
+   这里补齐与 forms-prototype `.p-split` 同值的定位，命中区只覆盖两栏之间的竖条。
    ========================================================================== */
 
 .bzhm-p-split {
-  /* 基线命中宽度不改：两栏 flex-basis 不跳动 */
+  position: relative;
+  z-index: 2;
   flex: 0 0 14px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
 }
 
 /* 命中区外扩：左右各 3px，不参与布局、不改宽度 */
@@ -45,7 +54,9 @@
 
 /* 竖线：1px 细渐变（上下透明），静止 0.06 极淡底 */
 .bzhm-p-split::before {
+  content: "";
   width: 1px;
+  height: 100%;
   background: linear-gradient(180deg, transparent, var(--line-strong) 12%, var(--line-strong) 88%, transparent);
   opacity: .06;
   transition: opacity var(--bzhm-dur-1), background var(--bzhm-dur-1);
@@ -53,6 +64,9 @@
 
 /* 小圆角 grip：3×28，静止隐藏；active 时 accent 低透明 + 轻阴影 */
 .bzhm-p-split i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: 3px;
   height: 28px;
   margin: -14px 0 0 -1.5px;

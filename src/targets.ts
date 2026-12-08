@@ -15,13 +15,13 @@ export const TARGET_LABEL: Record<EntryTargetKind, string> = {
   script: '脚本',
 };
 
-/** lucide 图标；Obsidian 内置图标集里都找得到 */
+/** 图标名要在 panel.ts 的 20×20 图标表里存在，否则添加结果会渲染成空白方块 */
 export const TARGET_ICON: Record<EntryTargetKind, string> = {
   command: 'terminal',
   note: 'file-text',
   file: 'file',
   image: 'image',
-  video: 'video',
+  video: 'film',
   audio: 'music',
   link: 'link',
   script: 'square-terminal',
@@ -97,4 +97,99 @@ export function nameFromPath(path: string): string {
 /** 外部链接只放行 http(s) / obsidian / mailto，避免把 file:// 之类塞进面板 */
 export function isSafeExternalUrl(url: string): boolean {
   return /^(https?:|obsidian:|mailto:)/i.test(url.trim());
+}
+
+/** 文本本身是不是一条 URL（旧数据里自动写进去的副标题） */
+export function isUrlText(value: string): boolean {
+  return /^(https?:|obsidian:|mailto:)/i.test((value || '').trim());
+}
+
+/** obsidian:// 的 action 给中文短名；open / new / search 与原生协议一致 */
+const LINK_ACTION_NAMES: Record<string, string> = {
+  open: '打开笔记',
+  new: '新建笔记',
+  search: '搜索笔记',
+  'advanced-uri': '命令',
+  'adv-uri': '命令',
+};
+
+export interface LinkInfo {
+  scheme: string;
+  /** obsidian:// 的 action，或网页域名 */
+  action: string;
+  vault: string;
+  /** file 参数（URLSearchParams 已解码，可能是库内目录路径） */
+  file: string;
+}
+
+/** 把链接拆成可读信息；不认识的协议返回 null */
+export function linkInfoOf(url: string): LinkInfo | null {
+  const raw = (url || '').trim();
+  const sep = raw.indexOf(':');
+  if (sep <= 0) return null;
+  const scheme = raw.slice(0, sep).toLowerCase();
+  if (!/^(https?|obsidian|mailto)$/.test(scheme)) return null;
+  if (scheme === 'mailto') return { scheme, action: raw.slice(sep + 1), vault: '', file: '' };
+  try {
+    const u = new URL(raw);
+    return {
+      scheme,
+      action: u.hostname || '',
+      vault: u.searchParams.get('vault') || '',
+      file: u.searchParams.get('file') || '',
+    };
+  } catch {
+    return { scheme, action: '', vault: '', file: '' };
+  }
+}
+
+/** 链接入口默认名：obsidian:// 优先 file 的文件名；其余按动作 / 域名给短名 */
+export function nameFromLink(url: string): string {
+  const info = linkInfoOf(url);
+  if (!info) return '';
+  if (info.scheme === 'obsidian') {
+    if (info.file) {
+      const base = info.file.split('/').filter(Boolean).pop() || info.file;
+      return nameFromPath(base).trim() || '打开笔记';
+    }
+    return LINK_ACTION_NAMES[info.action.toLowerCase()] || 'Obsidian 链接';
+  }
+  if (info.scheme === 'mailto') return '邮件链接';
+  const host = info.action.replace(/^www\./i, '');
+  return host || '网页链接';
+}
+
+/** 链接入口副标题：一句话说明它指向哪，不再把整条 URL 塞进列表 */
+export function descFromLink(url: string): string {
+  const info = linkInfoOf(url);
+  if (!info) return url;
+  if (info.scheme === 'obsidian') {
+    if (info.file) return `库内笔记 · ${info.file}`;
+    if (info.vault) return `Obsidian · ${info.vault}`;
+    return LINK_ACTION_NAMES[info.action.toLowerCase()] || 'Obsidian 链接';
+  }
+  if (info.scheme === 'mailto') return '邮件链接';
+  const host = info.action.replace(/^www\./i, '');
+  return host ? `网页 · ${host}` : '网页链接';
+}
+
+/** 入口列表副标题：用户写的说明优先；自动生成的整条 URL 换成可读描述 */
+export function entrySubText(entry: BzHomeEntry): string {
+  const target = targetOf(entry);
+  const desc = (entry.desc || '').trim();
+  if (desc && !isUrlText(desc)) return desc;
+  if (target?.kind === 'link' && target.url) return descFromLink(target.url);
+  if (target?.path) return target.path;
+  if (target?.command) return target.command;
+  return entry.id;
+}
+
+/** 旧数据迁移：name 是不是旧版拿 host / action 当名字留下的机器名 */
+export function isMachineLinkName(name: string, url: string): boolean {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return true;
+  if (trimmed === (url || '').trim()) return true;
+  const info = linkInfoOf(url);
+  if (!info) return false;
+  return trimmed.toLowerCase() === info.action.toLowerCase();
 }

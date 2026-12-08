@@ -70,10 +70,8 @@ export interface PanelApi {
   destroy?(): void;
   /** 右栏快捷操作 */
   quick?(kind: QuickKind): void;
-  /** 副本名（头行 chip 与形态菜单头部展示） */
+  /** 副本名（形态菜单头部展示） */
   copyName?: string;
-  /** 副本身份色点（复制时按序号分配） */
-  copyAccent?: string;
   /** 形态下拉：直接切到另一种宿主 */
   place?(kind: string): void;
 }
@@ -129,6 +127,9 @@ const ICONS: Record<string, string> = {
   chevDown: '<path d="M6 8l4 4 4-4"/>',
   check: '<path d="M4.2 10.4l3.6 3.6 8-8.4"/>',
   file: '<path d="M5.2 3.4h5.9l3.9 3.9v9.4a1 1 0 0 1-1 1H5.2a1 1 0 0 1-1-1V4.4a1 1 0 0 1 1-1Z"/><path d="M11 3.4v4h4"/>',
+  'file-text': '<path d="M5.2 3.4h5.9l3.9 3.9v9.4a1 1 0 0 1-1 1H5.2a1 1 0 0 1-1-1V4.4a1 1 0 0 1 1-1Z"/><path d="M11 3.4v4h4"/><path d="M7 10.6h6M7 13.2h4.2"/>',
+  music: '<path d="M8.2 14.6V6.2l6.2-1.4v8.4"/><circle cx="6.4" cy="14.8" r="1.7"/><circle cx="12.6" cy="13.2" r="1.7"/>',
+  'square-terminal': '<rect x="3.4" y="4.2" width="13.2" height="11.6" rx="2.2"/><path d="M6.6 8.2l2 1.9-2 1.9M10.6 12.2h3.2"/>',
   folder: '<path d="M3.5 6.4a2 2 0 0 1 2-2h2.9l1.5 2h4.6a2 2 0 0 1 2 2v5.8a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2Z"/>',
   graph: '<circle cx="6" cy="13.2" r="1.5"/><circle cx="10.5" cy="6.4" r="1.5"/><circle cx="15" cy="12" r="1.5"/><path d="M7.2 11.9l2.2-3.7M11.9 7.5l2.2 3.1"/>',
   settings: '<circle cx="10" cy="10" r="2.5"/><path d="M10 3.2v1.5M10 15.3v1.5M16.8 10h-1.5M4.7 10H3.2M14.8 5.2l-1 1M6.2 13.8l-1 1M14.8 14.8l-1-1M6.2 6.2l-1-1"/>',
@@ -314,11 +315,6 @@ export class Panel {
 
   setCopyName(name: string): void {
     this.copyName = name;
-    const chip = this.root?.querySelector<HTMLElement>('.bzhm-chip');
-    if (chip) {
-      chip.title = name;
-      chip.querySelector<HTMLElement>('.bzhm-chip-n')?.replaceChildren(name);
-    }
     const menuCopy = this.formMenu?.querySelector<HTMLElement>('.bzhm-fmenu-copy');
     if (menuCopy) {
       menuCopy.title = name;
@@ -542,7 +538,6 @@ export class Panel {
 
   private frameHtml(): string {
     const pct = Math.round(this.split * 100);
-    const accent = this.api.copyAccent || 'var(--accent)';
     return `
       <div class="bzhm-panel">
         <div class="bzhm-grip" role="button" aria-label="拖动切换停靠形态" title="拖动：浮窗 / 左栏页 / 右栏页 / 标签页 / 底栏 / 灵动岛">
@@ -552,10 +547,6 @@ export class Panel {
           <div class="bzhm-week" role="group" aria-label="近七天">${this.weekHtml()}</div>
           <span class="bzhm-head-div"></span>
           <span class="bzhm-date">${this.dateText()}</span>
-          <span class="bzhm-chip" title="${escapeHtml(this.copyName)}">
-            <i class="bzhm-chip-dot" style="--c:${escapeAttr(accent)}"></i>
-            <span class="bzhm-chip-n">${escapeHtml(this.copyName)}</span>
-          </span>
           <div class="bzhm-head-acts">
             <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="切换形态" title="切换形态"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
             <button type="button" class="bzhm-icb bzhm-icb--copy" data-home-copy aria-label="复制面板" title="复制面板">${icon('copy', 14)}</button>
@@ -568,9 +559,11 @@ export class Panel {
             <div class="bzhm-col-head">
               <span class="bzhm-lbl">入口</span>
               <span class="bzhm-cnt" data-count="entries">00</span>
-              <button type="button" class="bzhm-icb bzhm-icb-sm" data-search-toggle aria-label="过滤入口" title="过滤入口">${icon('search', 13)}</button>
-              <input type="text" class="bzhm-search" data-search-input placeholder="过滤入口" aria-label="按名称过滤入口" hidden>
-              <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="添加入口" title="添加入口">${icon('plus', 13)}</button>
+              <div class="bzhm-col-acts">
+                <button type="button" class="bzhm-icb bzhm-icb-sm" data-search-toggle aria-label="过滤入口" title="过滤入口">${icon('search', 13)}</button>
+                <input type="text" class="bzhm-search" data-search-input placeholder="过滤入口" aria-label="按名称过滤入口" hidden>
+                <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="添加入口" title="添加入口">${icon('plus', 13)}</button>
+              </div>
             </div>
             <div class="bzhm-entries bzhm-noscroll" aria-label="入口"></div>
             <div class="bzhm-meta">

@@ -4,7 +4,7 @@
 import { App, Modal, Setting } from 'obsidian';
 import type BzHomePlugin from './main';
 import type { BzHomeEntry } from './registry';
-import { TARGET_LABEL, targetOf } from './targets';
+import { TARGET_LABEL, entrySubText, targetOf } from './targets';
 
 export class CopyEntriesModal extends Modal {
   private plugin: BzHomePlugin;
@@ -85,10 +85,10 @@ export class CopyEntriesModal extends Modal {
   private renderRow(entry: BzHomeEntry): void {
     const target = targetOf(entry);
     const kind = target ? TARGET_LABEL[target.kind] : '';
-    const parts = [target?.path, target?.url, entry.desc].filter(Boolean) as string[];
+    const owner = entry.owner === 'user' ? '手动' : '';
     const row = new Setting(this.listEl)
       .setName(entry.name)
-      .setDesc([kind, entry.owner || '', parts[0] || ''].filter(Boolean).join(' · '));
+      .setDesc([kind, owner, entrySubText(entry)].filter(Boolean).join(' · '));
     row.addToggle((toggle) => {
       toggle
         .setValue(!this.plugin.isCopyEntryHidden(this.copyId, entry.id))

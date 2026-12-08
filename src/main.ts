@@ -39,7 +39,12 @@ import {
   TARGET_COLOR,
   TARGET_ICON,
   badgeOfTarget,
+  descFromLink,
+  isMachineLinkName,
   isSafeExternalUrl,
+  isUrlText,
+  linkInfoOf,
+  nameFromLink,
   targetOf,
 } from './targets';
 import { VaultIndex } from './vault-index';
@@ -419,14 +424,6 @@ export default class BzHomePlugin extends Plugin {
     return `${base} ${n}`;
   }
 
-  /** 副本身份色点：按副本 id 哈希取调色板，顺序变化也不掉回同一色 */
-  private copyAccent(copyId: string): string {
-    const palette = ['#6E56CF', '#2F9E5F', '#E6951D', '#3D7BD6', '#C2559D', '#E67341'];
-    let h = 0;
-    for (const ch of copyId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    return palette[h % palette.length];
-  }
-
   private createRuntime(copy: CopyData): CopyRuntime {
     const paper = new PaperOverlay(this.app, this, copy.id);
     const panel = new Panel({
@@ -449,7 +446,6 @@ export default class BzHomePlugin extends Plugin {
       destroy: () => paper.dispose(),
       quick: (kind) => this.runQuick(kind),
       copyName: copy.name,
-      copyAccent: this.copyAccent(copy.id),
       place: (kind) => this.placeCopy(copy.id, kind as HostKind),
     });
     const host = new HostManager(this, panel, copy.id);
@@ -763,7 +759,7 @@ export default class BzHomePlugin extends Plugin {
       name,
       icon: form.icon || TARGET_ICON[form.kind],
       color: form.color || TARGET_COLOR[form.kind],
-      desc: form.desc || (target.kind === 'link' ? target.url : target.path) || '',
+      desc: form.desc || (target.kind === 'link' ? descFromLink(target.url || '') : target.path) || '',
       target,
     };
     this.data.custom = [...(this.data.custom || []), stored];
@@ -796,7 +792,7 @@ export default class BzHomePlugin extends Plugin {
 
   private loadCustomEntries(): void {
     let migrated = false;
-    (this.data.custom || []).forEach((entry, index) => {
+    for (const entry of this.data.custom || []) {
       /* 早期添加层还不知道 EPUB 该用绿书图标：已经落盘的入口在加载时补一次，
          用户不用删掉重加。只改「还是文件默认色/默认图标」的记录，不覆盖自定义。 */
       const path = entry.target?.path || '';
@@ -809,9 +805,123 @@ export default class BzHomePlugin extends Plugin {
         if (!entry.icon || entry.icon === TARGET_ICON.file) entry.icon = 'book';
         migrated = true;
       }
-      this.registerStoredEntry(entry, index);
-    });
+      /* 旧版链接入口拿 obsidian:// 的 action 当名字（open），副标题也存整条 URL。
+         加载时换成「复习笔记」「库内笔记 · 复习笔记」；用户自己起的名字 / 写的说明不动。 */
+      if (entry.target?.kind === 'link' && entry.target.url) {
+        const url = entry.target.url;
+        if (isMachineLinkName(entry.name, url)) {
+          const friendly = nameFromLink(url);
+          if (friendly && friendly !== entry.name) {
+            entry.name = friendly;
+            migrated = true;
+          }
+        }
+        if (!entry.desc || isUrlText(entry.desc)) {
+          const friendly = descFromLink(url);
+          if (friendly && friendly !== entry.desc) {
+            entry.desc = friendly;
+            migrated = true;
+          }
+        }
+      }
+    }
+    if (this.mergeDuplicateLinkEntries()) migrated = true;
+    (this.data.custom || []).forEach((entry, index) => this.registerStoredEntry(entry, index));
     if (migrated) this.scheduleSave();
+  }
+
+  /** 同一条链接被反复粘贴时只留一条；副本显隐、全局排序、最近记录一起收口 */
+  private mergeDuplicateLinkEntries(): boolean {
+    const seen = new Map<string, { keep: StoredEntry; dropped: StoredEntry[] }>();
+    const next: StoredEntry[] = [];
+    for (const entry of this.data.custom || []) {
+      const url = entry.target?.kind === 'link' ? (entry.target.url || '').trim() : '';
+      if (!url) {
+        next.push(entry);
+        continue;
+      }
+      const key = this.linkMergeKey(url);
+      const group = seen.get(key);
+      if (!group) {
+        seen.set(key, { keep: entry, dropped: [] });
+        next.push(entry);
+        continue;
+      }
+      this.mergeLinkEntry(group.keep, entry, url);
+      group.dropped.push(entry);
+    }
+
+    const groups = [...seen.values()].filter((g) => g.dropped.length > 0);
+    if (!groups.length) return false;
+
+    this.data.custom = next;
+    const removed = new Set<string>();
+    for (const g of groups) for (const e of g.dropped) removed.add(e.id);
+
+    for (const copy of this.data.copies || []) {
+      const hidden = new Set(copy.hidden || []);
+      for (const g of groups) {
+        const ids = [g.keep.id, ...g.dropped.map((e) => e.id)];
+        const anyVisible = ids.some((id) => !hidden.has(id));
+        ids.forEach((id) => hidden.delete(id));
+        /* 这一份副本里全被藏起来了才继续藏；只要有一条显示着，合并后就保持显示 */
+        if (!anyVisible) hidden.add(g.keep.id);
+      }
+      copy.hidden = [...hidden];
+    }
+
+    if (this.data.entryOrder?.length) {
+      this.data.entryOrder = this.data.entryOrder.filter((id) => !removed.has(id));
+    }
+
+    if (this.data.recent?.length) {
+      const latest = new Map<string, number>();
+      for (const g of groups) {
+        for (const e of g.dropped) {
+          const hit = this.data.recent.find((r) => r.id === e.id);
+          if (hit) latest.set(g.keep.id, Math.max(latest.get(g.keep.id) || 0, hit.at));
+        }
+      }
+      this.data.recent = this.data.recent.filter((r) => !removed.has(r.id));
+      for (const [id, at] of latest) {
+        const existing = this.data.recent.find((r) => r.id === id);
+        if (existing) existing.at = Math.max(existing.at, at);
+        else this.data.recent.push({ id, at });
+      }
+      this.data.recent = this.data.recent.sort((a, b) => b.at - a.at).slice(0, 16);
+    }
+    return true;
+  }
+
+  /** 同一条链接的合并键：obsidian:// 按动作 + 库 + 解码后的笔记路径比较，避免编码差异 */
+  private linkMergeKey(url: string): string {
+    const info = linkInfoOf(url);
+    if (info?.scheme === 'obsidian') {
+      return `obsidian://${info.action.toLowerCase()}?vault=${info.vault}&file=${info.file}`;
+    }
+    return url;
+  }
+
+  /** 保留第一条；后来那条如果带用户自己起的名字 / 说明 / 图标，就补到保留项上 */
+  private mergeLinkEntry(into: StoredEntry, from: StoredEntry, url: string): void {
+    const defaultName = nameFromLink(url);
+    const defaultDesc = descFromLink(url);
+    const intoName = (into.name || '').trim();
+    const fromName = (from.name || '').trim();
+    if (fromName && fromName !== defaultName && (!intoName || intoName === defaultName)) {
+      into.name = from.name;
+    }
+    const intoDesc = (into.desc || '').trim();
+    const fromDesc = (from.desc || '').trim();
+    if (
+      fromDesc
+      && fromDesc !== defaultDesc
+      && (!intoDesc || intoDesc === defaultDesc || isUrlText(intoDesc))
+    ) {
+      into.desc = from.desc;
+    }
+    if (!into.icon && from.icon) into.icon = from.icon;
+    if (!into.color && from.color) into.color = from.color;
   }
 
   private registerStoredEntry(entry: StoredEntry, index: number): void {

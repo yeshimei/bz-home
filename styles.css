@@ -247,20 +247,6 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
 .bzhm-head-div { width: 1px; height: 16px; background: var(--line); flex: none; margin: 0 2px; }
 .bzhm-date { font-family: var(--mono); font-size: 10px; letter-spacing: .05em; color: var(--dim); white-space: nowrap; }
 .bzhm-date .bzhm-dim { opacity: .65; }
-/* 副本身份 chip：色点 + 短名，超长省略；300px 宽不挤坏头行 */
-.bzhm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 92px;
-  font-size: 10px;
-  color: var(--ink2);
-  white-space: nowrap;
-  flex: none;
-}
-.bzhm-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--accent)); flex: none; }
-.bzhm-chip-n { overflow: hidden; text-overflow: ellipsis; }
 .bzhm-head-acts { margin-left: auto; display: flex; align-items: center; gap: 3px; }
 .bzhm-icb {
   width: 26px;
@@ -277,6 +263,7 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
 .bzhm-search {
   width: 160px;
   max-width: 40vw;
+  min-width: 0;
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--line);
@@ -286,7 +273,7 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
   font-family: var(--sans);
   font-size: 11px;
   outline: none;
-  flex: none;
+  flex: 0 1 160px;
 }
 .bzhm-search:focus { border-color: var(--accent); }
 .bzhm-search::placeholder { color: var(--dim); }
@@ -295,7 +282,8 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
 
 .bzhm-entries-col { display: flex; flex-direction: column; min-height: 0; }
 .bzhm-col-head { display: flex; align-items: center; gap: 7px; height: 22px; margin-bottom: 6px; flex: none; }
-.bzhm-col-head .bzhm-icb { margin-left: auto; }
+/* 搜索 / 添加入口是一组右侧动作：整组靠右，组内 3px 间距，不再各自吃掉一半留白 */
+.bzhm-col-acts { margin-left: auto; display: flex; align-items: center; gap: 3px; min-width: 0; }
 .bzhm-entries {
   position: relative;
   flex: 1;
@@ -1047,7 +1035,6 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 
 .bzhm-mdl-layer .bzhm-mdl-btn,
 .bzhm-mdl-layer .bzhm-mdl-x,
-.bzhm-mdl-layer .bzhm-add-kind,
 .bzhm-mdl-layer .bzhm-add-btn,
 .bzhm-mdl-layer .bzhm-set-tab,
 .bzhm-mdl-layer .bzhm-set-addbtn,
@@ -1057,7 +1044,6 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 
 .bzhm-mdl-layer .bzhm-mdl-btn,
 .bzhm-mdl-layer .bzhm-mdl-x,
-.bzhm-mdl-layer .bzhm-add-kind,
 .bzhm-mdl-layer .bzhm-add-btn,
 .bzhm-mdl-layer .bzhm-set-tab,
 .bzhm-mdl-layer .bzhm-set-addbtn,
@@ -1077,6 +1063,11 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   background: var(--card);
   color: var(--dim);
   flex: none;
+  transition: border-color var(--bzhm-dur-1), box-shadow var(--bzhm-dur-1);
+}
+.bzhm-mdl-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .bzhm-mdl-search input {
   flex: 1;
@@ -1092,47 +1083,19 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   color: var(--ink);
 }
 .bzhm-mdl-search input::placeholder { color: var(--dim); opacity: .75; }
+/* 搜索框只有外层一颗胶囊：压掉 Obsidian 原生 input 的聚焦描边，避免双框 */
+.bzhm-mdl-search input:focus,
+.bzhm-mdl-search input:focus-visible {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
 .bzhm-add-shell {
   display: grid;
-  grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
-.bzhm-add-side {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 8px;
-  background: color-mix(in srgb, var(--mini) 48%, var(--surface));
-}
-.bzhm-add-side-head {
-  padding: 2px 8px 6px;
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: .12em;
-  color: var(--dim);
-}
-.bzhm-mdl-layer .bzhm-add-kind {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 7px;
-  height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  font-size: 11px;
-  color: var(--ink2);
-  text-align: left;
-  white-space: nowrap;
-  transition: background var(--bzhm-dur-1), color var(--bzhm-dur-1);
-}
-.bzhm-mdl-layer .bzhm-add-kind .ic { color: var(--dim); flex: none; }
-.bzhm-mdl-layer .bzhm-add-kind:hover { background: var(--line2); color: var(--ink); }
-.bzhm-mdl-layer .bzhm-add-kind:hover .ic { color: var(--ink2); }
-.bzhm-mdl-layer .bzhm-add-kind.bzhm-is-on { background: var(--accent-soft); color: var(--accent-2); }
-.bzhm-mdl-layer .bzhm-add-kind.bzhm-is-on .ic { color: var(--accent); }
 .bzhm-add-pane {
   display: flex;
   flex-direction: column;
@@ -1223,7 +1186,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bzhm-add-added-head .bzhm-lbl { font-size: 9.5px; }
 .bzhm-add-added-head .bzhm-add-cnt { font-family: var(--mono); font-size: 10px; color: var(--dim); }
 .bzhm-add-added-head .bzhm-mdl-link { margin-left: auto; }
-.bzhm-add-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 48px; overflow: auto; padding: 0 4px 2px; }
+.bzhm-add-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 58px; overflow: auto; padding: 0 4px 2px; }
 .bzhm-add-chip {
   display: inline-flex;
   align-items: center;
@@ -1369,12 +1332,6 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   .bzhm-set-tab .bzhm-set-count { margin-left: 0; }
   .bzhm-set-nav-foot { display: none; }
   .bzhm-set-pane { padding: 14px 16px 16px; }
-  .bzhm-add-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .bzhm-add-side { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 14px 2px; background: transparent; }
-  .bzhm-add-side-head { display: none; }
-  .bzhm-add-kind { height: 27px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; flex: none; font-size: 10.5px; }
-  .bzhm-add-kind .ic { display: none; }
-  .bzhm-add-kind.bzhm-is-on { border-color: color-mix(in srgb, var(--accent) 20%, var(--line)); }
   .bzhm-add-pane { padding: 8px 14px 0; }
   .bzhm-add-added { padding-left: 0; padding-right: 0; }
 }
@@ -1401,7 +1358,6 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bzhm-mdl-layer .bzhm-mdl-link:focus-visible,
 .bzhm-mdl-layer .bzhm-set-tab:focus-visible,
 .bzhm-mdl-layer .bzhm-set-seg button:focus-visible,
-.bzhm-mdl-layer .bzhm-add-kind:focus-visible,
 .bzhm-mdl-layer .bzhm-add-btn:focus-visible,
 .bzhm-mdl-layer .bzhm-set-addbtn:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 42%, transparent);
@@ -1451,12 +1407,21 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
    - flex-basis 保持 14px 不动；命中区靠 ::after 左右各外扩 3px（合计 20px）
    - 静止几乎不可见；hover / :focus-visible / .bzhm-p-split--drag 淡入
    - 只动 opacity / transform / background-color；线宽始终 1px（grip 尺寸按契约收到 3×28）
-   说明：styles.css 714–754 的旧规则仍在（归导入批次删），本文件顺序在后，逐条覆盖之。
+   说明：基础定位缺失曾让 ::after 以浮窗宿主为参照铺满整个面板、抢掉头行按钮的点击，
+   这里补齐与 forms-prototype `.p-split` 同值的定位，命中区只覆盖两栏之间的竖条。
    ========================================================================== */
 
 .bzhm-p-split {
-  /* 基线命中宽度不改：两栏 flex-basis 不跳动 */
+  position: relative;
+  z-index: 2;
   flex: 0 0 14px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
 }
 
 /* 命中区外扩：左右各 3px，不参与布局、不改宽度 */
@@ -1468,7 +1433,9 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
 
 /* 竖线：1px 细渐变（上下透明），静止 0.06 极淡底 */
 .bzhm-p-split::before {
+  content: "";
   width: 1px;
+  height: 100%;
   background: linear-gradient(180deg, transparent, var(--line-strong) 12%, var(--line-strong) 88%, transparent);
   opacity: .06;
   transition: opacity var(--bzhm-dur-1), background var(--bzhm-dur-1);
@@ -1476,6 +1443,9 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
 
 /* 小圆角 grip：3×28，静止隐藏；active 时 accent 低透明 + 轻阴影 */
 .bzhm-p-split i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: 3px;
   height: 28px;
   margin: -14px 0 0 -1.5px;

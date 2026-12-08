@@ -12,7 +12,10 @@ import type { EntryTargetKind } from './registry';
 import {
   TARGET_COLOR,
   TARGET_ICON,
+  descFromLink,
+  entrySubText,
   isSafeExternalUrl,
+  nameFromLink,
   nameFromPath,
   targetOf,
 } from './targets';
@@ -467,50 +470,17 @@ export class PaperOverlay {
     const v = value.trim();
     if (!v) return null;
     if (!/^(https?|obsidian|mailto):/i.test(v)) return null;
-    const scheme = v.split(':')[0].toLowerCase();
-    let host = '';
-    let fileParam = '';
-    try {
-      const u = new URL(v);
-      host = u.hostname;
-      fileParam = u.searchParams.get('file') || '';
-    } catch { /* mailto / 非标准链接 */ }
     return {
       key: 'custom',
       kind: 'link',
-      name: this.linkDisplayName(scheme, host, fileParam),
+      name: nameFromLink(v) || '链接',
       color: TARGET_COLOR.link,
       icon: TARGET_ICON.link,
-      sourceText: v,
+      sourceText: descFromLink(v),
       tag: '链接',
-      desc: v,
+      desc: descFromLink(v),
       url: v,
     };
-  }
-
-  /**
-   * 链接展示名：优先 file 参数的文件名（解码、去扩展名）；
-   * 其次按 action 给中文短名；兜底 Obsidian 链接 / 邮件链接 / 新链接。
-   */
-  private linkDisplayName(scheme: string, action: string, fileParam: string): string {
-    if (fileParam) {
-      let base = fileParam.split('/').pop() || fileParam;
-      try { base = decodeURIComponent(base); } catch { /* 保留原值 */ }
-      const dot = base.lastIndexOf('.');
-      if (dot > 0) base = base.slice(0, dot);
-      if (base.trim()) return base.trim();
-    }
-    const ACTION_NAMES: Record<string, string> = {
-      open: '打开',
-      new: '新建',
-      search: '搜索',
-      'advanced-uri': '命令',
-      'adv-uri': '命令',
-    };
-    if (ACTION_NAMES[action]) return ACTION_NAMES[action];
-    if (scheme === 'mailto') return '邮件链接';
-    if (scheme === 'obsidian') return 'Obsidian 链接';
-    return action || '新链接';
   }
 
   private flatCandidates(): AddCandidate[] {
@@ -551,6 +521,7 @@ export class PaperOverlay {
     if (box) {
       this.addResultsScroll = box.scrollTop;
       box.innerHTML = this.addResultsHTML();
+      this.hydrateIcons(box);
       box.scrollTop = this.addResultsScroll;
     }
     const count = this.layer.querySelector<HTMLElement>('[data-added-count]');
@@ -561,7 +532,7 @@ export class PaperOverlay {
 
   /** 结果滚到底：还有未渲染的就追加一批，保留当前滚动位置 */
   private handleScroll(e: Event): void {
-    const box = (e.target as HTMLElement | null)?.closest?.('[data-add-results]');
+    const box = (e.target as HTMLElement | null)?.closest?.('[data-add-results]') as HTMLElement | null;
     if (!box || !this.layer?.contains(box)) return;
     const total = this.addGroups.reduce((n, g) => n + g.items.length, 0) + (this.addCustom ? 1 : 0);
     if (this.addRendered >= total) return;
@@ -569,6 +540,7 @@ export class PaperOverlay {
       this.addRendered += 20;
       const top = box.scrollTop;
       box.innerHTML = this.addResultsHTML();
+      this.hydrateIcons(box);
       box.scrollTop = top;
     }
   }
@@ -640,7 +612,7 @@ export class PaperOverlay {
     const all = this.plugin.registry.all();
     const rows = all.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
-      const sub = e.desc || targetOf(e)?.path || targetOf(e)?.command || e.id;
+      const sub = entrySubText(e);
       return `<div class="bzhm-set-entry" data-entry-id="${escapeHtml(e.id)}">
         <span class="bzhm-set-grip" title="拖动排序">${iconHtml('grip', 12)}</span>
         <span class="bzhm-set-ic" style="color:${escapeHtml(e.color || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(e.color || '#6E56CF')} 11%, transparent)">${entryGlyphHtml(e, 13)}</span>
