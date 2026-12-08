@@ -380,7 +380,11 @@ export class PaperOverlay {
     const groups: AddGroup[] = GROUP_ORDER.map((g) => ({ id: g.index, n: g.n, items: [] }));
     const byId = new Map(groups.map((g) => [g.id, g]));
     // 命令是 Ctrl+P 的全集，只在有查询时出现：空查询下列 200 条会把笔记和文件挤没。
-    const commands: AddGroup = { id: 'command', n: '命令', items: q ? this.commandCandidates(q) : [] };
+    const commands: AddGroup = {
+      id: 'command',
+      n: '命令',
+      items: q ? this.commandCandidates(q).filter((c) => !this.alreadyAdded(c)) : [],
+    };
     if (commands.items.length) groups.unshift(commands);
     const push = (entry: IndexEntry): void => {
       const meta = GROUP_ORDER.find((g) => g.index === entry.kind) || GROUP_ORDER[GROUP_ORDER.length - 1];
@@ -690,15 +694,15 @@ export class PaperOverlay {
     const days = this.plugin.timelineDays;
     return `<div class="bzhm-set-pane-head"><h4>时间线</h4></div>
       <div class="bzhm-set-group"><h5>记录</h5>
-        ${this.setRowHTML('记录我的操作', '读书、复习、记账这些动作会出现在今天的时间线', this.switchHTML('record-timeline', this.plugin.recordTimeline, '记录我的操作'))}
-        ${this.setRowHTML('保留范围', '超过这个时间的记录自动收起', this.segmentHTML('days', [
+        ${this.setRowHTML('显示时间线', '打开面板时把各入口的动作汇进右栏（只读、不动数据）', this.switchHTML('record-timeline', this.plugin.recordTimeline, '显示时间线'))}
+        ${this.setRowHTML('保留范围', '超过这个时间的动作自动收起', this.segmentHTML('days', [
           { v: '7', n: '7 天' },
           { v: '30', n: '30 天' },
           { v: '90', n: '90 天' },
         ], String(days), '保留范围'))}
-        ${this.setRowHTML('数据源', '本机行为流 · smartcat-behavior.json', '<span class="bzhm-set-pill">只读</span>')}
+        ${this.setRowHTML('数据源', '本机数据现算 · 由各入口的数据汇入', '<span class="bzhm-set-pill">只读</span>')}
       </div>
-      <p class="bzhm-set-note">优先读 bz 的小橘行为流（smartcat-behavior.json），缺失或损坏时回退本机「打开记录」；不抓正文、不抓卡片内容，也不补假数据。</p>
+      <p class="bzhm-set-note">面板先出壳，时间线在后台按域现算，算完一个域就补一段；不抓正文、不写数据，也不补假数据。</p>
       <div class="bzhm-set-actions"><button type="button" class="bzhm-mdl-btn" data-timeline-export>${iconHtml('download', 12)}导出 JSON</button>
         <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--danger" data-timeline-clear>${iconHtml('trash', 12)}清空记录</button></div>`;
   }

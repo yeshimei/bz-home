@@ -28,6 +28,8 @@ export interface PanelTimelineItem {
   color?: string;
   /** 原始时间戳（导出用；周历筛选按它的本地日 key 分组） */
   at?: number;
+  /** 稳定身份：后台按域补数据时只给新条目做入场，不整列重放动画 */
+  key?: string;
 }
 
 export type QuickKind = 'new' | 'search' | 'settings';
@@ -62,12 +64,18 @@ export interface PanelApi {
   recent?(): PanelRecent[];
   /** 时间线（L2 动作级）；没有数据时显示空态 */
   timeline?(): PanelTimelineItem[];
-  /** 时间线脚注的数据级别：有行为流写 L2，只有本机打开记录写 L1 */
+  /** 时间线脚注的数据级别：动态现算有数据写 L2，只有本机打开记录写 L1 */
   timelineLevel?(): string;
-  /** 时间线「N 个入口有动静」：有行为流时按行为流里的域算 */
+  /** 时间线「N 个入口有动静」：动态现算时按动作所在的域算 */
   timelineHot?(): number;
-  /** 行为流读取失败：live dot 落琥珀 */
+  /** 采集失败：live dot 落琥珀 */
   timelineError?(): boolean;
+  /** 时间线正在后台按域现算（没有条目时显示「正在汇入…」） */
+  timelinePending?(): boolean;
+  /** 汇入进度：已完成域 / 总域 */
+  timelineProgress?(): string;
+  /** 面板显示时催一次后台采集：有会话缓存就直接用，没有才现算 */
+  timelineKick?(): void;
   /** 面板销毁前，宿主用来收掉挂在外面的纸感层 */
   destroy?(): void;
   /** 右栏快捷操作 */
@@ -227,6 +235,8 @@ export class Panel {
   private listScroll = 0;
   /** 时间线滚动位置，同理 */
   private tlScroll = 0;
+  /** 上一帧时间线条目的 key：后台按域补数据时只给新条目做入场 */
+  private tlKeys = new Set<string>();
   /** 两栏比例：0.2–0.8，默认 46% */
   private split = initialSplit();
   /** 周历选中的日期 key（YYYY-MM-DD）；null = 今天（不过滤） */
@@ -330,6 +340,8 @@ export class Panel {
   render(): void {
     const root = this.root;
     if (!root) return;
+    // 先把后台采集踢起来，再画时间线：这一帧就能显示「正在汇入…」而不是先闪一下空态
+    this.api.timelineKick?.();
     this.dirty = false;
     this.renderEntries();
     this.renderTimeline();
@@ -386,11 +398,12 @@ export class Panel {
     this.refreshScrollHint(list);
   }
 
-  /** 只重画时间线（行为流 / 打开记录 / 周历筛选变化） */
+  /** 只重画时间线（后台按域汇入 / 打开记录 / 周历筛选变化） */
   renderTimeline(): void {
     const root = this.root;
     const list = root?.querySelector<HTMLElement>('.bzhm-tl-list');
     if (!root || !list) return;
+    const pending = this.api.timelinePending?.() === true;
     const raw: PanelTimelineItem[] = this.api.timeline?.() ?? (this.api.recent?.() ?? []).map((r) => ({
       time: r.time,
       name: r.entry.name,
@@ -407,6 +420,8 @@ export class Panel {
       if (this.selectedDay) {
         const d = new Date(`${this.selectedDay}T00:00:00`);
         cnt.textContent = `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} · ${items.length} 件`;
+      } else if (pending && !raw.length) {
+        cnt.textContent = '汇入中';
       } else {
         const todayCount = raw.filter((x) => !x.day || x.day === '今天').length;
         cnt.textContent = `今天 ${todayCount} 件`;
@@ -416,13 +431,21 @@ export class Panel {
     if (level) level.textContent = this.api.timelineLevel?.() || 'L1 · 打开记录';
 
     if (!items.length) {
+      this.tlKeys.clear();
       list.replaceChildren();
-      list.innerHTML = this.selectedDay
-        ? '<div class="bzhm-tl-empty">这一天没有记录</div>'
-        : '<div class="bzhm-tl-empty">还没有动作</div>';
+      if (pending) {
+        list.innerHTML = '<div class="bzhm-tl-empty bzhm-tl-empty--loading">'
+          + '<span class="bzhm-tl-wait" aria-hidden="true"></span>正在汇入…</div>';
+      } else {
+        list.innerHTML = this.selectedDay
+          ? '<div class="bzhm-tl-empty">这一天没有记录</div>'
+          : '<div class="bzhm-tl-empty">还没有动作</div>';
+      }
       list.scrollTop = 0;
     } else {
       const html: string[] = [];
+      const nextKeys = new Set<string>();
+      const streaming = pending && !this.selectedDay;
       let lastDay = '';
       for (const it of items) {
         if (it.day && it.day !== lastDay) {
@@ -433,8 +456,11 @@ export class Panel {
             html.push(`<div class="bzhm-tl-day"><span>${escapeHtml(it.day)}</span><span class="bzhm-mono">${n} 件</span></div>`);
           }
         }
-        html.push(this.timelineItemHtml(it));
+        const fresh = streaming && !!it.key && this.tlKeys.size > 0 && !this.tlKeys.has(it.key);
+        html.push(this.timelineItemHtml(it, fresh));
+        if (it.key) nextKeys.add(it.key);
       }
+      this.tlKeys = nextKeys;
       list.replaceChildren();
       list.innerHTML = html.join('');
       list.scrollTop = this.tlScroll;
@@ -442,20 +468,31 @@ export class Panel {
     this.refreshScrollHint(root.querySelector<HTMLElement>('.bzhm-tl-scroll'));
   }
 
-  /** 只重画 meta 行与两处 live dot（动静计数 / 读取状态变化） */
+  /** 只重画 meta 行与两处 live dot（动静计数 / 汇入状态变化） */
   renderMeta(): void {
     const root = this.root;
     if (!root) return;
     const hot = this.api.timelineHot?.() ?? this.api.entries().filter((e) => this.api.hot?.(e) === true).length;
     const err = this.api.timelineError?.() === true;
-    const state = err ? 'err' : hot > 0 ? 'on' : 'off';
+    const pending = this.api.timelinePending?.() === true;
+    const progress = pending ? (this.api.timelineProgress?.() || '') : '';
+    const busyText = progress ? `正在汇入 ${progress}` : '正在汇入';
+    const state = err ? 'err' : (pending || hot > 0) ? 'on' : 'off';
 
     const metaText = root.querySelector<HTMLElement>('[data-meta-t]');
-    if (metaText) metaText.textContent = err ? '动作记录读取失败' : hot > 0 ? `${hot} 个入口今天有动静` : '今天还没有动静';
+    if (metaText) {
+      metaText.textContent = err
+        ? '时间线读取失败'
+        : pending
+          ? busyText
+          : hot > 0 ? `${hot} 个入口今天有动静` : '今天还没有动静';
+    }
     this.setLiveDot(root.querySelector<HTMLElement>('[data-meta-dot]'), state);
 
     const liveText = root.querySelector<HTMLElement>('[data-tl-live]');
-    if (liveText) liveText.textContent = err ? '读取失败' : hot > 0 ? `${hot} 个入口` : '没有动静';
+    if (liveText) {
+      liveText.textContent = err ? '读取失败' : pending ? '汇入中' : hot > 0 ? `${hot} 个入口` : '没有动静';
+    }
     this.setLiveDot(root.querySelector<HTMLElement>('[data-tl-dot]'), state);
   }
 
@@ -464,9 +501,11 @@ export class Panel {
     el.className = `bzhm-live bzhm-live--${state}`;
   }
 
-  private timelineItemHtml(it: PanelTimelineItem): string {
+  private timelineItemHtml(it: PanelTimelineItem, fresh = false): string {
     const color = it.color || 'var(--accent)';
-    return `<div class="bzhm-tl-item" style="--c:${escapeAttr(color)}">`
+    const keyAttr = it.key ? ` data-tl-key="${escapeAttr(it.key)}"` : '';
+    const freshClass = fresh ? ' bzhm-tl-item--in' : '';
+    return `<div class="bzhm-tl-item${freshClass}"${keyAttr} style="--c:${escapeAttr(color)}">`
       + `<span class="bzhm-tl-time">${escapeHtml(it.time)}</span>`
       + '<span class="bzhm-tl-node"><i></i></span>'
       + '<div class="bzhm-tl-main">'
