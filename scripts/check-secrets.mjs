@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE_RE = new RegExp(['BZHOME', '(?:BETA|PATRON)', '[A-Z0-9-]{4,}'].join('-'), 'g');
@@ -73,10 +74,35 @@ export function scanFiles(files) {
   return findings;
 }
 
+function isScannable(absPath) {
+  return TEXT_EXT.has(path.extname(absPath).toLowerCase()) || /(^|[\\/])(main|styles)\.(js|css)$/.test(absPath);
+}
+
+function trackedFiles() {
+  const winGit = 'C:/Program Files/Git/cmd/git.exe';
+  const git = process.env.GIT_BIN || (process.platform === 'win32' && fs.existsSync(winGit) ? winGit : 'git');
+  try {
+    const out = execFileSync(git, ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.split('\0').filter(Boolean).map((rel) => path.resolve(ROOT, rel));
+  } catch {
+    return [];
+  }
+}
+
 export function collectDefaultFiles() {
-  const files = [];
-  for (const entry of DEFAULT_PATHS) walk(path.join(ROOT, entry), files);
-  return files;
+  const files = new Set();
+  for (const entry of DEFAULT_PATHS) {
+    const collected = [];
+    walk(path.join(ROOT, entry), collected);
+    for (const file of collected) files.add(file);
+  }
+  // 已跟踪文件也全部扫，防止新加的 docs / 配置 / 工作流绕过默认目录。
+  for (const file of trackedFiles()) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    if (rel.split('/').some((part) => SKIP_DIRS.has(part))) continue;
+    if (isScannable(file)) files.add(file);
+  }
+  return [...files];
 }
 
 export function assertNoSecrets(extraFiles = []) {

@@ -14,6 +14,7 @@ Obsidian 插件：一个可停靠的「入口面板」。本身不渲染任何�
 5. 测试码必须运行时签发，不得提交；测试结束立即失效。
 6. 提交前必须跑 `npm run security` 和 `npm run build`；扫描命中时停止提交，先轮换再清历史。
 7. 发现泄露时先假定已泄露：作废旧码、重新签发、重写历史；已发出去的码只能换，不能靠改代码救回。
+8. 处理激活/授权任务，先读 skill `bz-activation-security`；该 skill 与本文件冲突时，以更严格者为准。
 
 详细应急流程见 `qa/2026-12-08-activation-security/report.md`。
 
