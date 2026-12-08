@@ -29,6 +29,7 @@ if (!revisions.length) {
 
 const patterns = [
   { label: '旧式明文激活码', re: ['BZHOME', '(BETA|PATRON)', '[A-Z0-9-]{4,}'].join('-') },
+  { label: '签名激活码明文', re: ['BZHOME1', '[A-Za-z0-9_-]{16,}', '[A-Za-z0-9_-]{16,}'].join('\\.') },
   { label: '私钥块', re: '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' },
 ];
 
