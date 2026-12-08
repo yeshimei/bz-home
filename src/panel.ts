@@ -432,6 +432,7 @@ export class Panel {
 
     if (!items.length) {
       this.tlKeys.clear();
+      list.classList.add('bzhm-tl-list--empty');
       list.replaceChildren();
       if (pending) {
         list.innerHTML = '<div class="bzhm-tl-empty bzhm-tl-empty--loading">'
@@ -443,6 +444,7 @@ export class Panel {
       }
       list.scrollTop = 0;
     } else {
+      list.classList.remove('bzhm-tl-list--empty');
       const html: string[] = [];
       const nextKeys = new Set<string>();
       const streaming = pending && !this.selectedDay;
@@ -476,7 +478,7 @@ export class Panel {
     const err = this.api.timelineError?.() === true;
     const pending = this.api.timelinePending?.() === true;
     const progress = pending ? (this.api.timelineProgress?.() || '') : '';
-    const busyText = progress ? `正在汇入 ${progress}` : '正在汇入';
+    const busyText = progress && !progress.startsWith('0/') ? `正在汇入 ${progress}` : '正在汇入中';
     const state = err ? 'err' : (pending || hot > 0) ? 'on' : 'off';
 
     const metaText = root.querySelector<HTMLElement>('[data-meta-t]');

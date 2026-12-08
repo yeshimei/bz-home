@@ -818,6 +818,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
   pointer-events: none;
 }
 .bzhm-tl-list { position: relative; }
+.bzhm-tl-list--empty::before { display: none; }
 .bzhm-tl-list::before {
   content: "";
   position: absolute;

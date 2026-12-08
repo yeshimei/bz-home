@@ -693,7 +693,7 @@ export class PaperOverlay {
   private timelinePaneHTML(): string {
     const days = this.plugin.timelineDays;
     return `<div class="bzhm-set-pane-head"><h4>时间线</h4></div>
-      <div class="bzhm-set-group"><h5>记录</h5>
+      <div class="bzhm-set-group"><h5>范围</h5>
         ${this.setRowHTML('显示时间线', '打开面板时把各入口的动作汇进右栏（只读、不动数据）', this.switchHTML('record-timeline', this.plugin.recordTimeline, '显示时间线'))}
         ${this.setRowHTML('保留范围', '超过这个时间的动作自动收起', this.segmentHTML('days', [
           { v: '7', n: '7 天' },
@@ -771,7 +771,7 @@ export class PaperOverlay {
   private confirmClearTimeline(): void {
     new ConfirmModal(this.app, {
       title: '清空时间线',
-      body: '会清掉本机打开记录，并把此刻之前的 bz 行为流从本面板隐藏；入口、行为流原文件都不受影响。',
+      body: '会清掉本机打开记录，并把此刻之前的时间线从本面板隐藏；各入口的数据文件都不受影响。',
       cta: '清空记录',
       danger: true,
       onConfirm: () => {
