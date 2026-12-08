@@ -2,45 +2,36 @@
  * bz home · 内测激活
  *
  * 内测版没有激活记录时，插件不注册任何入口/命令/视图，只挂这一张
- * 不可关闭的输入层。激活码只校验、只存本机 data.json，不上传。
- * 码表集中在这里，发码/换码只改这一处。
+ * 不可关闭的输入层。激活码只验签、只存本机 data.json，不上传。
+ * 插件里只有公钥；签发私钥在仓库外，绝不进入构建产物。
  * ============================================================ */
+import nacl from 'tweetnacl';
 import { brandHtml, iconHtml } from './panel';
 
 export type ActivationKind = 'beta' | 'patron';
 
 export interface ActivationRecord {
+  v: 2;
   code: string;
   kind: ActivationKind;
   at: number;
+  id: string;
+  exp?: number;
 }
 
-interface CodeSpec {
-  code: string;
-  kind: ActivationKind;
+interface ActivationPayload {
+  v: 1;
+  k: ActivationKind;
+  i: string;
+  a: number;
+  e?: number;
 }
 
-/** 指定内测码 */
-const BETA_CODES = [
-  '***REMOVED***',
-  '***REMOVED***',
-  '***REMOVED***',
-];
-
-/** 赞助人激活码 */
-const PATRON_CODES = [
-  '***REMOVED***',
-  '***REMOVED***',
-  '***REMOVED***',
-  '***REMOVED***',
-  '***REMOVED***',
-  '***REMOVED***',
-];
-
-const CODE_SPECS: CodeSpec[] = [
-  ...BETA_CODES.map((code) => ({ code, kind: 'beta' as const })),
-  ...PATRON_CODES.map((code) => ({ code, kind: 'patron' as const })),
-];
+/** Ed25519 公钥；私钥只在本机仓库外，换密钥时只改这一处。 */
+const PUBLIC_KEY_B64 = '8eQ81CBy5JcD/bkA6Xos066FIkuq8rXf6BrtDqn25SU=';
+const TOKEN_PREFIX = 'BZHOME1.';
+const PUBLIC_KEY = decodeBase64(PUBLIC_KEY_B64);
+const UTF8 = new TextDecoder();
 
 /** 内测码领取群；换群只改这一处 */
 const QQ_GROUP = '1130883117';
@@ -49,19 +40,60 @@ const QQ_GROUP = '1130883117';
 const SPONSOR_URL = 'https://wzyp.cn/shop/IFCEI5I3';
 
 export function resolveActivationCode(raw: string): ActivationRecord | null {
-  const code = raw.trim().toUpperCase();
-  if (!code) return null;
-  const spec = CODE_SPECS.find((c) => c.code === code);
-  if (!spec) return null;
-  return { code: spec.code, kind: spec.kind, at: Date.now() };
+  const code = raw.trim();
+  if (!code.startsWith(TOKEN_PREFIX)) return null;
+  const parts = code.split('.');
+  if (parts.length !== 3) return null;
+  let payloadBytes: Uint8Array;
+  let signature: Uint8Array;
+  try {
+    payloadBytes = decodeBase64Url(parts[1]);
+    signature = decodeBase64Url(parts[2]);
+  } catch {
+    return null;
+  }
+  if (signature.length !== 64) return null;
+  try {
+    if (!nacl.sign.detached.verify(payloadBytes, signature, PUBLIC_KEY)) return null;
+  } catch {
+    return null;
+  }
+  let payload: ActivationPayload;
+  try {
+    payload = JSON.parse(UTF8.decode(payloadBytes)) as ActivationPayload;
+  } catch {
+    return null;
+  }
+  if (!payload || payload.v !== 1) return null;
+  if (payload.k !== 'beta' && payload.k !== 'patron') return null;
+  if (typeof payload.i !== 'string' || !payload.i) return null;
+  if (typeof payload.a !== 'number' || !Number.isFinite(payload.a)) return null;
+  if (payload.e !== undefined && (typeof payload.e !== 'number' || payload.e < Date.now())) return null;
+  return { v: 2, code, kind: payload.k, at: payload.a, id: payload.i, exp: payload.e };
 }
 
 export function isActivationRecord(value: unknown): value is ActivationRecord {
   if (!value || typeof value !== 'object') return false;
   const v = value as Partial<ActivationRecord>;
-  return typeof v.code === 'string'
-    && (v.kind === 'beta' || v.kind === 'patron')
-    && typeof v.at === 'number';
+  if (v.v !== 2 || typeof v.code !== 'string') return false;
+  const resolved = resolveActivationCode(v.code);
+  return !!resolved
+    && resolved.kind === v.kind
+    && resolved.id === v.id
+    && resolved.at === v.at;
+}
+
+function decodeBase64(text: string): Uint8Array {
+  const bin = atob(text);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function decodeBase64Url(text: string): Uint8Array {
+  const base64 = text.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+  return decodeBase64(padded);
 }
 
 export class ActivationGate {
@@ -89,7 +121,7 @@ export class ActivationGate {
         <div class="bzhm-activate-body">
           <h3>输入内测码或<button type="button" class="bzhm-activate-patron-link" data-act-sponsor title="去链动小铺获取赞助人激活码">赞助人激活码${iconHtml('link', 11)}</button></h3>
           <label class="bzhm-activate-field">
-            <input type="text" data-act-input placeholder="BZHOME-…" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="内测码或赞助人激活码">
+            <input type="text" data-act-input placeholder="粘贴激活码" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="内测码或赞助人激活码">
           </label>
           <p class="bzhm-activate-err" data-act-err role="alert"></p>
           <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary bzhm-activate-submit" data-act-submit>进入内测</button>
