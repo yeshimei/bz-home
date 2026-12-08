@@ -17,7 +17,7 @@ const CODE_RE = new RegExp(['BZHOME', '(?:BETA|PATRON)', '[A-Z0-9-]{4,}'].join('
 const PRIVATE_KEY_RE = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/;
 const SECRET_JSON_RE = /"secretKey"\s*:\s*"[A-Za-z0-9+/=]{40,}"/;
 const KEY_FILE_RE = /patron-signing-key\.json/;
-const TEXT_EXT = new Set(['.ts', '.js', '.mjs', '.json', '.css', '.md', '.txt', '.html', '.sh']);
+const TEXT_EXT = new Set(['.ts', '.js', '.mjs', '.cjs', '.mts', '.cts', '.json', '.css', '.md', '.txt', '.html', '.sh', '.yml', '.yaml', '.toml', '.env']);
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'qa', '.obsidian', '.sessions', 'dist']);
 const DEFAULT_PATHS = ['src', 'scripts', 'main.js', 'styles.css', 'manifest.json', 'package.json', 'README.md', 'AGENTS.md', '.githooks'];
 
@@ -43,9 +43,7 @@ function walk(absPath, out) {
     return;
   }
   if (!stat.isFile()) return;
-  if (TEXT_EXT.has(path.extname(absPath).toLowerCase()) || /(^|[\\/])(main|styles)\.(js|css)$/.test(absPath)) {
-    out.push(absPath);
-  }
+  if (isScannable(absPath)) out.push(absPath);
 }
 
 function scanContent(file, content, findings) {
@@ -75,7 +73,9 @@ export function scanFiles(files) {
 }
 
 function isScannable(absPath) {
-  return TEXT_EXT.has(path.extname(absPath).toLowerCase()) || /(^|[\\/])(main|styles)\.(js|css)$/.test(absPath);
+  return /(^|[\\/])\.githooks[\\/]/.test(absPath)
+    || TEXT_EXT.has(path.extname(absPath).toLowerCase())
+    || /(^|[\\/])(main|styles)\.(js|css)$/.test(absPath);
 }
 
 function trackedFiles() {
