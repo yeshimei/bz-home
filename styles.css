@@ -1590,7 +1590,7 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
   width: 468px;
   height: auto;
   max-height: none;
-  padding: 26px 26px 22px;
+  padding: 26px 26px 24px;
   overflow: visible;
 }
 .bzhm-activate-hero { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
@@ -1612,48 +1612,62 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
   color: var(--dim);
 }
 .bzhm-activate-body h3 {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-family: var(--serif);
-  font-size: 25px;
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: -.01em;
+  margin: 0 0 10px;
+  display: block;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0;
+  color: var(--ink);
 }
-.bzhm-activate-beta {
+.bzhm-mdl-layer .bzhm-activate-patron-link {
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  flex: none;
-  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line2));
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent-2);
-  font-family: var(--sans);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: .06em;
+  gap: 2px;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: color var(--bzhm-dur-1), border-color var(--bzhm-dur-1);
 }
-.bzhm-activate-lead {
-  margin: 7px 0 18px;
-  font-size: 11.5px;
-  line-height: 1.8;
-  color: var(--dim);
+.bzhm-activate-patron-link svg {
+  width: 11px;
+  height: 11px;
+  opacity: 0;
+  transform: translate(-2px, 1px);
+  transition: opacity var(--bzhm-dur-1), transform var(--bzhm-dur-1);
+}
+.bzhm-mdl-layer .bzhm-activate-patron-link:hover,
+.bzhm-mdl-layer .bzhm-activate-patron-link:focus-visible {
+  border-bottom-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: transparent;
+  color: var(--accent-2);
+  outline: none;
+}
+.bzhm-activate-patron-link:hover svg,
+.bzhm-activate-patron-link:focus-visible svg {
+  opacity: .7;
+  transform: translate(0, 1px);
+}
+@media (hover: none) {
+  .bzhm-activate-patron-link svg { opacity: .55; transform: translate(0, 1px); }
 }
 .bzhm-activate-field { display: block; }
-.bzhm-activate-field > span {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 10px;
-  letter-spacing: .12em;
-  color: var(--dim);
-}
 .bzhm-activate-field input {
   width: 100%;
-  height: 42px;
+  height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -1675,15 +1689,15 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
 }
 .bzhm-activate-field input::placeholder { color: var(--dim); opacity: .55; }
 .bzhm-activate-err {
-  min-height: 18px;
-  margin: 6px 0 4px;
+  min-height: 16px;
+  margin: 6px 0;
   font-size: 10.5px;
   line-height: 1.6;
   color: var(--red);
 }
 .bzhm-mdl-layer .bzhm-activate-submit {
   width: 100%;
-  height: 40px;
+  height: 42px;
   font-size: 12px;
   border-radius: 9px;
 }
@@ -1692,7 +1706,7 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 12px;
+  margin-top: 14px;
   font-size: 10px;
   line-height: 1.7;
   color: var(--dim);
@@ -1730,25 +1744,12 @@ body[data-bzhm-density="comfort"] .bzhm-mdl-layer .bzhm-set-note { font-size: 10
   font-family: var(--sans);
   font-size: 9px;
 }
-.bzhm-activate-way { margin-left: 2px; }
-.bzhm-activate-foot {
-  margin: 13px 0 0;
+.bzhm-activate-note {
+  margin: 9px 0 0;
   font-size: 10px;
   line-height: 1.7;
   color: var(--dim);
 }
-.bzhm-activate-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-top: 14px;
-  padding-top: 13px;
-  border-top: 1px solid var(--line2);
-  font-size: 9.5px;
-  color: var(--dim);
-}
-.bzhm-activate-meta span { display: inline-flex; align-items: center; gap: 4px; }
-.bzhm-activate-meta svg { color: var(--green); }
 .bzhm-activate-shake { animation: bzhm-activate-shake 220ms ease; }
 @keyframes bzhm-activate-shake {
   0%, 100% { transform: translateX(0); }

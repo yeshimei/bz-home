@@ -18,7 +18,6 @@ import {
 
 const DAY_MS = 86400000;
 const TTL_MS = 5 * 60 * 1000;
-const MAX_ITEMS = 18;
 
 export interface TimelineStoreOptions {
   days: () => number;
@@ -144,7 +143,7 @@ export class TimelineStore {
     }
   }
 
-  /** 当前窗口内的面板条目（时间倒序，最多 MAX_ITEMS 条） */
+  /** 当前窗口内的面板条目（时间倒序；窗口内全给，保证算到就补得进来） */
   items(): PanelTimelineItem[] {
     return this.currentView().items;
   }
@@ -188,7 +187,7 @@ export class TimelineStore {
     flat.sort((a, b) => b.ts - a.ts);
 
     const hot = new Set(flat.filter((e) => e.ts >= todayStart).map((e) => e.domain)).size;
-    const items: PanelTimelineItem[] = flat.slice(0, MAX_ITEMS).map((event) => {
+    const items: PanelTimelineItem[] = flat.map((event) => {
       const date = new Date(event.ts);
       const dayStart = dayStartOf(event.ts);
       const day = dayStart === todayStart ? '今天' : this.dayLabel(event.ts, todayStart);

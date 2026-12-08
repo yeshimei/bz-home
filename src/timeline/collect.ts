@@ -197,6 +197,13 @@ function readPluginSettings(app: App, id: string, configDir: string): Promise<Re
     .then((v) => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null));
 }
 
+/** 插件装了就算（启用与否不影响它的数据文件；与 bz 内容首页 isPluginHealthy 的判据对齐） */
+async function pluginInstalled(app: App, id: string, configDir: string): Promise<boolean> {
+  if ((app as any)?.plugins?.plugins?.[id]) return true;
+  if ((app as any)?.plugins?.manifests?.[id]) return true;
+  return (await readJsonFile(app, `${pluginDirOf(app, id, configDir)}/manifest.json`)) !== undefined;
+}
+
 /** bz 设置 + 数据目录候选：storagePath 优先，其次插件目录 / 老 CONFIG/STORAGE */
 async function loadEnv(app: App): Promise<TimelineEnv> {
   const configDir = String((app as any)?.vault?.configDir || '.obsidian')
@@ -639,7 +646,7 @@ async function collectCinema(ctx: Ctx): Promise<TimelineDomainEvent[]> {
     if (rewatchLines) {
       const stamps = [...rewatchLines[1].matchAll(/(\d{4}-\d{2}-\d{2}[ T][\d:]{5,8})/g)]
         .map((m) => parseWhen(m[1]))
-        .filter((x): x is number => x !== null);
+        .filter((x): x is number => x !== null && x >= ctx.since);
       stamps.forEach((ts, i) => push(ctx, out, 'cinema', ts, COPY.cinemaRewatch(title, i + 1)));
     }
   }
@@ -669,8 +676,24 @@ async function collectBookshelf(ctx: Ctx): Promise<TimelineDomainEvent[]> {
   const books = Array.isArray((data as Record<string, unknown> | undefined)?.books)
     ? (data as Record<string, unknown>).books as Record<string, unknown>[]
     : [];
+  // 同一 vaultPath 只留最近活动的一条（bz 内容首页的 readEpubAggregates 同口径）
+  const byPath = new Map<string, Record<string, unknown>>();
+  const activity = (book: Record<string, unknown>): number => {
+    const stats = ((book.reading as Record<string, unknown> | undefined)?.stats ?? {}) as Record<string, unknown>;
+    return Math.max(
+      num(stats.lastReadTime),
+      num(book.updatedAt),
+      num(book.addedAt),
+    );
+  };
   for (const book of books) {
     if (!book || typeof book !== 'object') continue;
+    const path = str((book.fileRef as Record<string, unknown> | undefined)?.vaultPath);
+    if (!path) continue;
+    const prev = byPath.get(path);
+    if (!prev || activity(book) >= activity(prev)) byPath.set(path, book);
+  }
+  for (const book of byPath.values()) {
     const meta = (book.meta ?? {}) as Record<string, unknown>;
     const file = (book.fileRef ?? {}) as Record<string, unknown>;
     const reading = (book.reading ?? {}) as Record<string, unknown>;
@@ -766,9 +789,9 @@ function reviewItemsOf(data: unknown): Record<string, unknown>[] {
 
 async function collectReview(ctx: Ctx): Promise<TimelineDomainEvent[]> {
   const out: TimelineDomainEvent[] = [];
-  const reviewPlugin = (ctx.app as any)?.plugins?.plugins?.['bz-review'];
+  const hasReviewPlugin = await pluginInstalled(ctx.app, 'bz-review', ctx.env.configDir);
   let items: Record<string, unknown>[] = [];
-  if (reviewPlugin) {
+  if (hasReviewPlugin) {
     const dir = pluginDirOf(ctx.app, 'bz-review', ctx.env.configDir);
     const cfg = await readJsonFile(ctx.app, `${dir}/data.json`);
     const data = await readJsonFile(ctx.app, `${bzReviewStorageDir(cfg)}/review.json`);
@@ -827,7 +850,8 @@ export async function collectTimeline(
   onDomain: (domain: TimelineDomain, events: TimelineDomainEvent[]) => void,
 ): Promise<void> {
   const now = opts.now ?? Date.now();
-  const days = Math.max(1, Math.min(31, Math.floor(opts.days) || 1));
+  // 面板的保留范围给到 90 天，这里跟着设置走；再长也不扫，避免一次拖垮库里的大目录
+  const days = Math.max(1, Math.min(90, Math.floor(opts.days) || 1));
   const env = await loadEnv(app);
   let mdFiles: TFile[] = [];
   try {

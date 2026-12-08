@@ -1294,7 +1294,7 @@ export default class BzHomePlugin extends Plugin {
     if (this.timelineInvalidateTimer !== null) window.clearTimeout(this.timelineInvalidateTimer);
     this.timelineInvalidateTimer = window.setTimeout(() => {
       this.timelineInvalidateTimer = null;
-      if (this.anyPanelVisible()) void this.timeline?.refresh(false);
+      if (this.recordTimeline && this.anyPanelVisible()) void this.timeline?.refresh(false);
     }, 2500);
   }
 

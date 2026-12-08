@@ -45,6 +45,9 @@ const CODE_SPECS: CodeSpec[] = [
 /** 内测码领取群；换群只改这一处 */
 const QQ_GROUP = '1130883117';
 
+/** 链动小铺：赞助人激活码领取页 */
+const SPONSOR_URL = 'https://wzyp.cn/shop/IFCEI5I3';
+
 export function resolveActivationCode(raw: string): ActivationRecord | null {
   const code = raw.trim().toUpperCase();
   if (!code) return null;
@@ -81,31 +84,23 @@ export class ActivationGate {
       <div class="bzhm-mdl-card bzhm-mdl-card--activate" role="dialog" aria-modal="true" aria-label="bz home 内测激活">
         <div class="bzhm-activate-hero">
           <span class="bzhm-activate-logo">${brandHtml(24)}</span>
-          <div class="bzhm-activate-kicker">BZ HOME · PRIVATE BETA</div>
+          <div class="bzhm-activate-kicker">BZ HOME</div>
         </div>
         <div class="bzhm-activate-body">
-          <h3>输入内测码 <span class="bzhm-activate-beta">内测版</span></h3>
-          <p class="bzhm-activate-lead">QQ 群可领内测码；<b>赞助人可直接参与内测</b>。</p>
+          <h3>输入内测码或<button type="button" class="bzhm-activate-patron-link" data-act-sponsor title="去链动小铺获取赞助人激活码">赞助人激活码${iconHtml('link', 11)}</button></h3>
           <label class="bzhm-activate-field">
-            <span>内测码</span>
-            <input type="text" data-act-input placeholder="BZHOME-…" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="内测码">
+            <input type="text" data-act-input placeholder="BZHOME-…" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="内测码或赞助人激活码">
           </label>
           <p class="bzhm-activate-err" data-act-err role="alert"></p>
           <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary bzhm-activate-submit" data-act-submit>进入内测</button>
           <div class="bzhm-activate-ways">
-            <span>没有码？</span>
+            <span>没有码？进 QQ 群领码</span>
             <button type="button" class="bzhm-activate-qq" data-act-qq aria-label="复制 QQ 群号 ${QQ_GROUP}" title="点击复制群号">
-              <i class="bzhm-activate-qq-dot"></i>QQ 群 ${QQ_GROUP}
+              <i class="bzhm-activate-qq-dot"></i>${QQ_GROUP}
               <span class="bzhm-activate-qq-copy" data-act-qq-copy aria-live="polite">复制</span>
             </button>
-            <span class="bzhm-activate-way">赞助人用发放的激活码</span>
           </div>
-          <p class="bzhm-activate-foot">正式发布后将作为免费插件上架 Obsidian 社区插件市场。</p>
-          <div class="bzhm-activate-meta">
-            <span>${iconHtml('check', 12)} 本机校验</span>
-            <span>${iconHtml('check', 12)} 不上传</span>
-            <span>${iconHtml('check', 12)} 可随时换码</span>
-          </div>
+          <p class="bzhm-activate-note">目前是内测版，正式版将作为免费插件开放使用。</p>
         </div>
       </div>`;
     this.layer = layer;
@@ -161,6 +156,11 @@ export class ActivationGate {
       qqTimer = window.setTimeout(() => {
         if (qqCopy) qqCopy.textContent = '复制';
       }, 1400);
+    });
+    layer.querySelector('[data-act-sponsor]')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.open(SPONSOR_URL, '_blank', 'noopener');
     });
     mountLayer(layer);
     window.setTimeout(() => input?.focus(), 40);
