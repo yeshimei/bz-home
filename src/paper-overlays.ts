@@ -673,7 +673,6 @@ export class PaperOverlay {
     const update = this.plugin.updateInfo();
     return {
       version: this.plugin.manifest.version,
-      activation: this.plugin.activationInfo(),
       view: this.aboutView,
       logView: this.logView,
       logIndex: this.logIndex,
@@ -1037,6 +1036,10 @@ export class PaperOverlay {
 
   private handleKey(e: KeyboardEvent): void {
     if (!this.layer) return;
+    /* 确认窗 / 命令面板等 Obsidian 原生 Modal 在纸感层之上时，键盘先归它：
+       否则 Esc 会关掉背后的设置层，Tab 也被困在设置层里。
+       不同 Obsidian 版本给可见 Modal 的类不一样（is-visible / mod-dim），两种都认。 */
+    if (document.querySelector('.modal-container.is-visible, .modal-container.mod-dim')) return;
     if (e.key === 'Escape') {
       // 关于的二级页先退一层，再按一次才关设置层
       if (this.mode === 'settings' && this.setTab === 'about' && this.aboutView !== 'home') {
@@ -1112,6 +1115,7 @@ export class PaperOverlay {
     if (!layer) return;
     const title = layer.querySelector<HTMLElement>('.bzhm-mdl-title h3');
     if (title) title.textContent = t('设置');
+    layer.querySelector<HTMLElement>('.bzhm-mdl-card--set')?.setAttribute('aria-label', t('设置'));
     const names: Record<string, string> = {
       general: t('常规'),
       entries: t('入口'),

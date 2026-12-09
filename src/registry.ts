@@ -33,6 +33,15 @@ export interface EntryTarget {
   url?: string;
 }
 
+const TARGET_KINDS = new Set<string>([
+  'command', 'note', 'file', 'image', 'video', 'audio', 'link', 'script',
+]);
+
+/** 外部插件 / 手改 data.json 传来的 kind 不可信，入口渲染前先收口 */
+export function isEntryTargetKind(value: unknown): value is EntryTargetKind {
+  return typeof value === 'string' && TARGET_KINDS.has(value);
+}
+
 export interface BzHomeEntry {
   /** 唯一 id（自动发现用命令 id；外部注册用对方给的 id） */
   id: string;
@@ -78,9 +87,11 @@ export class EntryRegistry {
   /** 主动注册（重复 id 覆盖；owner 可用于分组/清理） */
   register(entry: BzHomeEntry): void {
     if (!entry?.id || !entry.name) return;
+    const target = entry.target && isEntryTargetKind(entry.target.kind) ? entry.target : undefined;
     this.entries.set(entry.id, {
       icon: 'box',
       ...entry,
+      target,
       owner: entry.owner || 'external',
     });
   }

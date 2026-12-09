@@ -173,7 +173,7 @@ export const EN: Record<string, string> = {
   '11 种形态': '11 forms',
   '多副本独立停靠': 'Independent copies',
   '全局命令入口': 'Command entries',
-  'MIT · yeshimei · 免费插件': 'MIT · yeshimei · free plugin',
+  'MIT · 叫我包仔 · 免费插件': 'MIT · yeshimei · free plugin',
   '更新日志': 'Release notes',
   '新增': 'New',
   '改进': 'Improved',
@@ -364,18 +364,6 @@ export const EN: Record<string, string> = {
   '打开「{name}」失败：未找到可用的默认播放器': 'Failed to open "{name}": no default player found',
   '「{name}」没有配置执行目标': '"{name}" has no target configured',
   '「{name}」缺少命令': '"{name}" is missing its command',
-
-  /* ---------- 激活 / 内测 ---------- */
-  'bz home 内测激活': 'bz home beta activation',
-  '输入内测码或': 'Enter a beta code or ',
-  '去链动小铺获取赞助人激活码': 'Get a patron code from the shop',
-  '粘贴激活码': 'Paste your code',
-  '内测码或赞助人激活码': 'Beta or patron code',
-  '进入内测': 'Enter the beta',
-  '没有码？进 QQ 群领码': 'No code? Join the QQ group to get one',
-  '正式版将作为免费插件开放使用。': 'The release version will be available as a free plugin.',
-  '内测码无效，请检查后重试。': 'Invalid code. Check it and try again.',
-  '内测版': 'Beta',
 
   /* ---------- 配套弹窗 ---------- */
   '配置入口 · {name}': 'Entries for {name}',

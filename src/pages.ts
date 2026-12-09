@@ -6,7 +6,6 @@
  * 只把「弹窗壳」换成「页」。
  * ============================================================ */
 import { brandHtml, iconHtml } from './panel';
-import type { ActivationRecord } from './activation';
 import { RELEASES, type Release } from './releases';
 import {
   HOME_ROADMAP_FALLBACK,
@@ -29,7 +28,6 @@ export type LogView = 'log' | 'roadmap' | 'feature' | 'bug';
 
 export interface AboutState {
   version: string;
-  activation: ActivationRecord | null;
   view: AboutView;
   logView: LogView;
   logIndex: number;
@@ -89,12 +87,6 @@ function noteText(note: { zh: string; en: string }): string {
 /* ---------------- 关于 ---------------- */
 
 export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
-  const act = s.activation;
-  const badge = act
-    ? `<span class="bzhm-about-badge${act.kind === 'patron' ? ' bzhm-about-badge--patron' : ''}">${
-      act.kind === 'patron' ? t('赞助人') : t('内测版')
-    }</span>`
-    : '';
   const patronCount = currentPatrons().length;
   const roadmapCount = roadmapThemes().reduce((n, th) => n + th.items.length, 0);
   const logCount = RELEASES.length;
@@ -116,7 +108,6 @@ export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
         <b>bz home</b>
         <span>${t('v{version} · 可停靠的入口面板', { version: s.version })}</span>
       </div>
-      ${badge}
       <div class="bzhm-pg-exits">
         <button type="button" class="bzhm-pg-exit" data-ext="github" title="${t('GitHub 仓库')}" aria-label="${t('GitHub 仓库')}">${svg(IC.github, 15)}</button>
         <button type="button" class="bzhm-pg-exit" data-ext="video" title="${t('视频教程')}" aria-label="${t('视频教程')}">${svg(IC.video, 15)}</button>
@@ -164,7 +155,7 @@ export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
       <span><i></i>${t('多副本独立停靠')}</span>
       <span><i></i>${t('全局命令入口')}</span>
     </div>
-    <p class="bzhm-pg-foot-note">${t('MIT · yeshimei · 免费插件')}</p>
+    <p class="bzhm-pg-foot-note">${t('MIT · 叫我包仔 · 免费插件')}</p>
   </div>`;
 }
 

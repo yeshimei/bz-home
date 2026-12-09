@@ -1,157 +1,114 @@
 # bz home
 
-首页的**通用入口 + 可停靠外壳**。插件本身不渲染任何域的内容，只收别人给的入口；
-入口面板可以复制多份：一份拖成浮窗，另一份停在侧栏，各自管自己的入口。
+A dockable home panel for your vault. It renders no domain content of its own: it collects
+entries from notes, files, commands and companion plugins, and lets one panel dock wherever
+you want it.
 
-## 浮窗：入口 + 今天的时间线
+bz home is free and open source (MIT). Interface languages: **English / 中文**.
 
-浮窗是 840×600 的纸面板，版式逐项对齐 `design/forms-prototype.html` 的 v3：
+## What it does
 
-- **头行**：近七天周历（7 个 28×36 格，格内周几 + 日期号，今天墨色选中）+ 右侧日期（等宽字体）；
-  最右是换形态 / 复制 / 设置 / 关闭四枚图标，右栏不再单独占一列。
-- **两栏**：左入口列 + 14px 可拖分割线 + 右时间线。默认入口 46%，双击分割线复位；
-  比例记在本机，切换形态不丢。
-- **入口行**：44px 高，彩点 + 28px 域色图标瓦片 + 名称 + 行尾灰字，行间靠留白分隔、hover 暖色叠加；
-  没装好的内置入口整行灰化但仍可点。设置页「入口」里可拖动排序，顺序全局生效。
-- **时间线**：优先读 bz 的小橘行为流（读书 / 复习 / 记账等动作级记录），按「今天 / 昨天」分组，
-  只记入口、动作与时间，不搬正文；没有行为流时回退本机「打开记录」，脚注标明 L1 / L2。
-- **动效**：圆点悬停轻弹、周历选中弹跳、面板入场，时长与弹性曲线取 bz 首页同一套
-  （160 / 200 / 280ms + `cubic-bezier(.34,1.56,.64,1)`）。
+- **One page for everything you open often.** Notes, files, images, videos, audio, links,
+  scripts and every Obsidian command can become an entry.
+- **11 dockable forms.** Float window, left pane, right pane, tab, bottom bar, Dynamic
+  Island, left/right edge strip, ribbon, status bar, header icon. Drag the panel by its grip;
+  the drop target decides the form. The same DOM moves, so scroll position and state survive.
+- **Multiple copies.** Each copy keeps its own form, float position/size and hidden entries.
+  Put one in the sidebar and keep another as a floating window.
+- **Timeline.** A read-only timeline of what you opened or ran recently, with 7/30/90-day
+  ranges and JSON export. It never copies note bodies.
+- **Companion entries.** Built-in entries for
+  [bz reader](https://github.com/yeshimei/bz-reader),
+  [bz review](https://github.com/yeshimei/bz-review) and
+  [bz bill](https://github.com/yeshimei/bz-bill). If a companion is missing, the entry can
+  install it after an explicit click (GitHub first, Gitee mirror as fallback).
+- **Own settings layer.** General, Entries, Timeline and About pages, styled to match the
+  other bz plugins. The native Obsidian settings tab is a single “Open bz home settings”
+  button.
+- **About / changelog / roadmap / feedback / supporters.** Version checks, release notes,
+  roadmap, feature requests, bug reports and the supporter list all live in the settings
+  layer. Update checks run at most once every 24 hours; a new version shows a dismissible
+  bar above the entry list.
 
-容器 ≤779px 收成两栏并收起时刻；≤559px 单栏，入口换成瓦片，形态收成 2×2；
-分割线在单列时自动隐藏。
+## Install
 
-## 十一种形态
+### Community plugins
 
-| 形态 | 怎么到 | 表现 |
-|---|---|---|
-| 浮窗 | 拖到中间空白处 | 840×600 纸面板，可拖动、可拉伸、记位置与尺寸 |
-| 左栏页 | 拖到左侧边栏 | Obsidian 原生页（ItemView leaf），窄容器单列 |
-| 右栏页 | 拖到右侧边栏 | 同上 |
-| 标签页 | 拖到上方标签条 | 原生标签页，像一篇笔记 |
-| 底栏 | 拖到窗口底部 | macOS Dock 式图标条；入口全显，按数量 40/34/28/24 降档，装不下末尾补「⋯」 |
-| 灵动岛 | 拖到窗口最顶边 | 顶部胶囊，点击展开面板 |
-| 左贴边 | 侧栏关着时拖到最左 6px | 23px 条向外探 1px，点击展开 / 收起 |
-| 右贴边 | 侧栏关着时拖到最右 6px | 同上 |
-| 图标区 | 拖到 ribbon | 变成 ribbon 图标，点击展开；图标尺寸、内边距、颜色与原生 ribbon 完全一致 |
-| 状态栏 | 拖到底部状态栏 | 状态栏「入口」，点击展开；沿用原生状态栏字号与内边距 |
-| 页眉图标 | 拖到当前视图页眉右端 | 插进原生操作图标区；页眉图标本身也能拖回其它落点 |
+Once accepted into the Obsidian community plugin directory: **Settings → Community plugins
+→ Browse → search “bz home” → Install → Enable**.
 
-拖动入口有三种：面板顶部那条横杠、**原生标签页的标签头**、以及底栏 / 灵动岛 / 贴边条 / ribbon /
-状态栏 / 页眉图标这些缩略形态本身。拖动时逐区高亮，松手就搬家；搬家只移动同一个 DOM 节点，
-不重建内容。窄落点（ribbon / 状态栏 / 页眉 / 标签头）只画 27px 圆点 + 形态图标，不出文字，
-避免胶囊被裁。侧栏 / 标签页是**真的** Obsidian 视图，拖标签头即可把它拖回浮窗或换到别的形态。
+### Manual
 
-换形态还有两条路：头行的形态图标打开 11 形态下拉；命令面板里 `bz home: 停靠：…`
-（`bz-home:place-*`）系列也能直接换。
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest GitHub release.
+2. Put them in `<vault>/.obsidian/plugins/bz-home/`.
+3. Reload Obsidian and enable **bz home** in **Settings → Community plugins**.
 
-设置、添加入口都在面板自己身上，不跳 Obsidian 原生设置页：右上角齿轮打开纸感设置层
-（常规 / 入口 / 时间线），入口栏「+」打开万能添加入口。设置 → 入口里的「添加入口」
-固定在列表上方，打开就能看到，不用滚到底部。
+## Use
 
-## 添加层：笔记、文件、链接、全部命令
+- Run **bz home: Open entry panel** from the command palette, or use any of the
+  `bz home: Dock …` commands.
+- Drag the horizontal grip at the top of the panel to another form. The native tab header,
+  the bottom bar grip, the island, edge strips, ribbon icon, status bar item and header icon
+  can also be dragged.
+- Click **+** above the entry list to add a note, file, link, command or local script.
+- Click the gear to open the settings layer.
 
-添加入口的搜索框与 Obsidian 命令面板（Ctrl+P）同源：输入关键词会多出「命令」分组，
-按「完全命中 → 前缀 → 名称包含 → id 包含」排序，`app.commands.commands` 里的所有命令
-都能搜到并一键加入入口页。命令入口执行时走 `app.commands.executeCommandById`，
-和直接在命令面板里执行没有区别。
+## Privacy and network access
 
-## 关于 / 支持作者 / 更新日志
+bz home has **no telemetry, no analytics and no ads**. Nothing about your vault is uploaded.
 
-入口列底部固定一条「关于」（不随列表滚动），点开是纸感关于卡：
+It makes read-only HTTPS requests to:
 
-- 版本、激活状态（内测版 / 赞助人）、GitHub 仓库。
-- **支持作者**：微信赞赏码、赞助商店 / GitHub Star 出口、支持者名单（读 bz 主仓
-  `docs/patrons.json`，本机缓存，离线时回退到内置最近名单）。
-- **更新日志**：左侧版本栏 + 右侧分组正文（新增 / 改进 / 修复），底部固定 GitHub、
-  视频教程与「支持作者」；结构与 bz / bz Reader 的同款弹窗一致。
+- `raw.githubusercontent.com` / `gitee.com` — bz data (`bzr-data.json`): roadmap, feature
+  requests and bug reports.
+- GitHub / Gitee APIs and release assets — update checks, and companion plugin installation
+  when you explicitly click install.
+- The supporter list endpoints in `src/data/patrons.ts`.
 
-## 内测激活
+All responses are cached locally. Offline use falls back to built-in data.
 
-内测版没有激活记录时，插件**不注册任何入口 / 命令 / 视图**，只在布局就绪后显示一张
-不可关闭的激活卡。卡内只留两条入口：复制 QQ 群号领内测码，或赞助人用发放的激活码直接
-参与内测。输入有效内测码或赞助人激活码后才补跑完整启动。两种码都只在本机校验、只写入
-`data.json`，不上传。内测短码是 `BZB-` 加 8 位字母数字，插件只内置它的 SHA-512 哈希；
-赞助人码以 `BZP1.` 开头，插件只内置 Ed25519 公钥验签。源码里没有明文码表，签发私钥
-只在仓库外。QQ 群号在同文件的 `QQ_GROUP`。赞助人激活码在关于卡里显示「赞助人」徽章。
-正式发布后，插件会作为免费插件上架 Obsidian 社区插件市场。
+Local script entries execute a `.js` file **inside your vault**, only after a confirmation
+dialog. The script runs with desktop Node access, so only add scripts you trust. You can
+require confirmation every time in **Settings → General**.
 
-## 多份副本
+## Compatibility
 
-面板不是单例。标题栏 hover 出现的复制钮、命令 `bz-home:duplicate-copy`（复制当前面板）
-或设置页「新建空白面板」都能再开一份；每份副本独立保存：
+- Obsidian 1.4.0 or newer.
+- Desktop and mobile. The compact desktop forms (bottom bar, island, edge strips, ribbon,
+  status bar, header) are hidden on mobile because those native hosts do not exist there.
+- Local script entries are desktop-only and show a notice on mobile.
 
-- 自己的停靠形态（可以一份浮窗、一份左栏页、一份底栏同时存在）。
-- 自己的入口显隐（设置 → bz home → 对应副本的「入口」；没勾的只在这份副本里隐藏）。
-- 自己的浮窗位置与尺寸（复制时按 28px 错开，叠放时点哪份哪份到最上层）。
-
-命令 `bz-home:open` / `place-*` 作用于最近碰过的那份面板；
-`bz-home:next-copy` 轮换到下一份。设置页的「删除」只删这份副本，不动手动入口和其他副本。
-
-## 入口从哪来
-
-**一、内置三个配套插件。** 读书（bz reader）、复习（bz review）、记账本（bz bill）三条入口固定内置：
-
-- 没装：整行灰化，行尾「未安装 · 点击安装」；点一下弹安装窗。
-- 装了没启用：行尾「已安装 · 点击启用」，点击自动启用再打开。
-- 装了且启用：行尾显示副题，点击直接打开对方主面板。
-
-安装链路与 bz 引导页同一条：GitHub 主通道（免 tag 别名）→ 码云备用，写
-`main.js / styles.css / manifest.json`（manifest 最后写），再软加载启用。
-
-**二、自动发现。** 启动时（以及布局就绪、面板每次打开）扫一遍命令表，把已装插件注册的
-「打开」类命令收成入口（装了 bz 就会自动出现它的各个域入口）。
-命令 id 两种写法都认：`插件id:命令id`，以及 bz 系插件那种扁平写法 `插件id-命令id`（`bz-diary-open`）。
-bz 的域名、域色、行序按内容首页同一份口径对齐，表外的入口照收、落在末尾。
-
-**三、主动注册。** 任何插件在自己的 `onload` 里调：
-
-```js
-const home = window.bzHome; // 由 bz home 提供
-home.register({
-  id: 'my-plugin:my-entry',
-  name: '我的入口',
-  icon: 'sparkles',                 // lucide 图标名
-  desc: '一句话说明',
-  command: 'my-plugin:open',        // 点击执行命令，或：
-  // run: () => { ... }             // 直接给回调（同进程插件）
-});
-```
-
-卸载时 `home.unregister('my-plugin:my-entry')` 或 `home.unregisterOwner('my-plugin')`。
-
-**四、手动内容入口。** 笔记 / 文件 / 图片 / 视频 / 音频 / 外部链接 / 可执行脚本都能成为入口：
-
-- 设置页「添加内容入口」；命令 `bz-home:add-entry`、`bz-home:add-file-entry`、
-  `bz-home:add-current-note`；或在文件列表里右键「添加到 bz home」。
-- 按后缀自动识别类型：`.md` → 笔记，图片 / 视频 / 音频各自成类，`.js` → 脚本，其余 → 文件。
-- 点笔记 / 图片等库内文件会在新标签页用 Obsidian 对应视图打开（装了 bz reader 的 `.epub`
-  会走 bz reader）；链接只放行 `http(s) / obsidian / mailto`；脚本只执行库内 `.js`，
-  执行前默认弹确认（可在设置页关闭）。
-- 手动入口存在仓库的 `data.json` 里；设置页可以逐条隐藏、拖动排序，数据不动。
-
-**五、设置面板。** 面板右上角齿轮打开纸感设置层，分常规 / 入口 / 时间线：管默认形态、缩略形态、
-浮窗尺寸与两栏比例、入口显隐与拖动排序、时间线保留范围与导出。不跳 Obsidian 原生设置页。
-
-## 开发
+## Development
 
 ```bash
-node esbuild.config.mjs once     # 构建 main.js（默认输出到 D:/ob/bz home/.obsidian/plugins/bz-home）
-node esbuild.config.mjs           # watch
-node scripts/build-css.mjs        # 聚合 src/styles.css + src/host.css → styles.css
+node esbuild.config.mjs once     # build main.js
+node esbuild.config.mjs          # watch
+node scripts/build-css.mjs       # bundle src/styles.css + src/host.css → styles.css
 node node_modules/typescript/bin/tsc --noEmit
+node scripts/check-i18n.mjs
+npm run security
 ```
 
-产物目录可用 `BZ_HOME_VAULT_DIR` 覆盖。
+The build output defaults to `D:/ob/bz home/.obsidian/plugins/bz-home`; override with
+`BZ_HOME_VAULT_DIR`. For a release build that writes `main.js` and `styles.css` into the
+repository root:
 
-## 已知限制
+```bash
+BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
+```
 
-- 移动端浮窗按屏宽收窄（390 宽下约 374×600），不再横向溢出；多份浮窗仍会叠放，
-  建议移动端只用一份。底栏 / 灵动岛 / 贴边 / ribbon / 状态栏 / 页眉这些桌面缩略形态
-  移动端没有稳定的原生宿主，形态按钮只保留浮窗 / 左栏页 / 右栏页 / 标签页。
-- 脚本入口只在桌面端执行（需要 Node 的 `require`），移动端会提示不支持。
-- 「右栏页」需要右侧栏处于展开状态才会命中；侧栏关着时拖到最右 6px 走贴边形态。
-- 自动发现只认「打开」类命令（`open` / `*-open`），不会把设置、帮助、更新命令收进来。
-- 时间线优先读 bz 的小橘行为流 `smartcat-behavior.json`（L2 动作级，只读、不写）；文件缺失 /
-  损坏或行为流为空时，回退本机「打开 / 运行」记录（L1），脚注会写清当前级别，不造假数据。
-  行为流要 bz 的「小橘」域开着并产生过动作；纯 Obsidian 库没有这个文件，看到的就是 L1。
+## 中文简介
+
+bz home 是一个可停靠的入口面板：它自己不渲染任何域内容，只把笔记、文件、命令和配套插件
+收进一页。面板可以停在浮窗、左右栏、标签页、底栏、灵动岛、贴边、图标区、状态栏、页眉等
+11 种形态；支持多份副本，每份独立保存形态、位置与入口显隐。
+
+设置、关于、更新日志、路线图、功能建议、问题反馈与支持作者都在面板自己的纸感设置层里，
+不跳原生设置页。界面支持中文与英文，默认跟随 Obsidian 语言。
+
+插件免费、开源、无遥测；只读取公开的 bz 数据与 Release 信息。脚本入口只执行库内 `.js`，
+执行前会确认。移动端支持浮窗 / 侧栏 / 标签页，桌面缩略形态在移动端自动隐藏。
+
+## License
+
+MIT. See [LICENSE](LICENSE).

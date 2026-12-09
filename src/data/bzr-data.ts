@@ -634,12 +634,9 @@ const BUILTIN: BzrData = {
   version: 1,
   updatedAt: '',
   changelog: [],
-  roadmap: [
-    { theme: '路线图', color: '#7856d6', order: 1, items: [
-      { title: '路线图数据已更新，请联网查看', state: 'plan', src: 'builtin', plugin: 'home',
-        fb: { kind: 'issue', n: 1, label: '#1', href: '' } },
-    ] },
-  ],
+  /* 路线图不在这里放占位条目：首页的 roadmapThemes() 在远程没有 home 条目时
+     用 HOME_ROADMAP_FALLBACK（8 条真实计划），这里再放一条会让兜底永远走不到。 */
+  roadmap: [],
   feedback: [
     { key: 'bug', items: [] },
     { key: 'feature', items: [] },

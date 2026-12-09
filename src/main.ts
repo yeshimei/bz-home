@@ -17,6 +17,7 @@ import {
   type BzHomeEntry,
   type EntryTarget,
   type EntryTargetKind,
+  isEntryTargetKind,
 } from './registry';
 import { Panel, type BadgeKind, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
 import { HostManager, type HostKind } from './host/host';
@@ -34,7 +35,6 @@ import {
   type CompanionSpec,
 } from './companions';
 import { CompanionInstallModal } from './install-modal';
-import { ActivationGate, isActivationRecord, type ActivationRecord } from './activation';
 import { initLocale, isLangPref, locale, onLocaleChange, t, type LangPref } from './i18n';
 import { hasRelease } from './releases';
 import { showAnnouncement } from './announcement';
@@ -133,8 +133,6 @@ export interface PluginData {
   density?: 'normal' | 'comfort';
   /** 用户点「清空记录」的时间：早于它的行为流不再显示，之后的新动作照常出现 */
   behaviorClearedAt?: number;
-  /** 内测激活记录：只存本机，不上传 */
-  activation?: ActivationRecord;
   /** 界面语言：auto 跟随 Obsidian / zh / en */
   lang?: LangPref;
   /** 已经看过更新日志的版本；用来决定升级后首开要不要展示 */
@@ -191,9 +189,8 @@ export default class BzHomePlugin extends Plugin {
   /** 库内 md 变动后的合并重算（只在面板可见时跑） */
   private timelineInvalidateTimer: number | null = null;
   private motionQuery: MediaQueryList | null = null;
-  /** 正常初始化只跑一次：内测激活后从拦截态补跑 */
+  /** 启动只跑一次 */
   private started = false;
-  private activationGate: ActivationGate | null = null;
   /** 更新检查的会话状态：结果来自 localStorage，检查中只在本会话里 */
   private updateChecking = false;
   private updateCheckedAt = 0;
@@ -233,36 +230,12 @@ export default class BzHomePlugin extends Plugin {
     // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
     this.scrubStaleDom();
 
-    // 内测版：没有激活记录时不注册入口 / 视图，只留一条和正式版同名的「打开入口面板」。
-    // 用户照常用插件入口打开，看到的才是激活卡；不在布局就绪时自动弹，避免把 Obsidian 整个挡住。
-    if (!this.activationInfo()) {
-      this.activationGate = new ActivationGate((record) => {
-        this.data.activation = record;
-        this.flushData();
-        this.activationGate = null;
-        try {
-          // 让位给 startup() 注册的正式 open 命令，名字相同、行为换成真面板
-          this.removeCommand('open');
-        } catch {
-          /* 命令已随重载消失时不用处理 */
-        }
-        void this.startup().then(() => {
-          // 激活完成先给用户看到面板；按上次落点恢复，浮窗形态则打开
-          this.activeRuntime()?.host.open();
-        });
-      });
-      this.addCommand({
-        id: 'open',
-        name: t('打开入口面板'),
-        callback: () => this.activationGate?.show(),
-      });
-      return;
-    }
-
+    // 公开版：不再拦激活。旧内测库里的 activation 字段由 normalizeData() 清掉，
+    // 新装用户直接进 startup()，装完就能用。
     await this.startup();
   }
 
-  /** 正常启动：只跑一次；内测激活后从这里补跑 */
+  /** 正常启动：只跑一次 */
   private async startup(): Promise<void> {
     if (this.started) return;
     this.started = true;
@@ -320,9 +293,7 @@ export default class BzHomePlugin extends Plugin {
     void probeSources();
     void refreshBzrData();
     void refreshPatrons();
-    const refreshAboutPages = (): void => {
-      for (const rt of this.copies.values()) rt.paper.refreshAbout();
-    };
+    const refreshAboutPages = (): void => this.refreshAboutPages();
     this.register(onBzrDataChange(() => {
       refreshAboutPages();
       // 在线数据可能晚于首屏到达：公告随数据一起补一次（id 已记账就不会重弹）
@@ -344,27 +315,46 @@ export default class BzHomePlugin extends Plugin {
     }
     this.updateChecking = true;
     this.renderAll();
+    this.refreshAboutPages();
     try {
-      const latest = force
-        ? await fetchLatestVersion()
-        : await ensureLatestVersion();
-      if (latest) {
-        this.updateFailed = false;
-        const state = readUpdateState();
-        writeUpdateState({ ...state, latest, checkedAt: Date.now() });
-        this.updateLatest = latest;
-        this.updateCheckedAt = Date.now();
-        if (hasUpdate(current, latest) && shouldNotify(readUpdateState(), latest)) {
-          markNotified(latest);
+      if (force) {
+        /* 手点：绕过节流直接打三源；失败要说出来 */
+        const latest = await fetchLatestVersion();
+        if (latest) {
+          const state = readUpdateState();
+          const checkedAt = Date.now();
+          writeUpdateState({ ...state, latest, checkedAt });
+          this.updateLatest = latest;
+          this.updateCheckedAt = checkedAt;
+          this.updateFailed = false;
+          if (hasUpdate(current, latest) && shouldNotify(readUpdateState(), latest)) markNotified(latest);
+        } else {
+          this.updateFailed = true;
         }
-      } else if (force) {
-        /* 手点「立即检查」失败时要说话；后台那次失败保持安静 */
-        this.updateFailed = true;
+      } else {
+        /* 后台：ensureLatestVersion 只在这 24 小时内成功拉过时返回缓存。
+           它拿不到新内容时会回退旧 latest，不能把那次当成「刚查成功」，
+           否则一次离线就会被记成 checkedAt=now，白白推迟 24 小时。 */
+        const before = readUpdateState();
+        const latest = await ensureLatestVersion();
+        const after = readUpdateState();
+        if (latest && after.checkedAt !== before.checkedAt) {
+          this.updateLatest = latest;
+          this.updateCheckedAt = after.checkedAt;
+          this.updateFailed = false;
+          if (hasUpdate(current, latest) && shouldNotify(after, latest)) markNotified(latest);
+        }
       }
     } finally {
       this.updateChecking = false;
       this.renderAll();
+      this.refreshAboutPages();
     }
+  }
+
+  /** 更新检查有结果时，正在看的「关于」页也要从「检查中」变成结果 */
+  private refreshAboutPages(): void {
+    for (const rt of this.copies.values()) rt.paper.refreshAbout();
   }
 
   private refreshUpdateCheck(): Promise<void> {
@@ -399,6 +389,12 @@ export default class BzHomePlugin extends Plugin {
       return;
     }
     if (kind === 'notes') {
+      /* 本地更新日志只到当前版本；提示条说的是尚未安装的新版本，
+         本机没有那一版日志时直接开对应 Release，别让用户点进旧版日志。 */
+      if (latest && !hasRelease(latest)) {
+        window.open(`${REPO_URL}/releases/tag/${encodeURIComponent(latest)}`, '_blank', 'noopener');
+        return;
+      }
       this.activeRuntime()?.paper.openAbout('log', 'log');
     }
   }
@@ -463,11 +459,10 @@ export default class BzHomePlugin extends Plugin {
     return currentBzrData().links.qqGroup || '1130883117';
   }
 
-  /** 是否已经激活：设置页跳转在没有面板时改用激活窗 */
+  /** 原生设置页的跳转入口：优先打开当前副本的设置层 */
   openHomeSettings(): void {
     const rt = this.activeRuntime();
     if (rt) rt.paper.openSettings('general');
-    else if (this.activationGate) this.activationGate.show();
     else new Notice(t('先在入口面板里打开设置'));
   }
 
@@ -478,11 +473,6 @@ export default class BzHomePlugin extends Plugin {
 
   repoUrl(): string {
     return REPO_URL;
-  }
-
-  /** 当前激活记录；旧数据 / 被手改的 data.json 都按未激活处理 */
-  activationInfo(): ActivationRecord | null {
-    return isActivationRecord(this.data.activation) ? this.data.activation : null;
   }
 
   /** 清掉上一轮插件实例留在 DOM 里的外壳（浮层、缩略触发物、落点层、临时类） */
@@ -505,8 +495,6 @@ export default class BzHomePlugin extends Plugin {
   }
 
   onunload(): void {
-    this.activationGate?.destroy();
-    this.activationGate = null;
     if (this.motionQuery) {
       this.motionQuery.removeEventListener('change', this.onMotionChange);
       this.motionQuery = null;
@@ -1859,12 +1847,18 @@ export default class BzHomePlugin extends Plugin {
   private normalizeData(raw: PluginData): PluginData {
     const data: PluginData = (raw && typeof raw === 'object') ? raw : {};
     const copies: CopyData[] = [];
+    const seenIds = new Set<string>();
     if (Array.isArray(data.copies)) {
       for (const item of data.copies) {
         if (!item || typeof item.id !== 'string' || !item.id) continue;
+        /* 手改 data.json 可能留下重复 id：第二份会覆盖 Map 里的 runtime，
+           还会重复 registerView，直接跳过重复项。 */
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        const name = String(item.name || '').trim();
         copies.push({
           id: item.id,
-          name: String(item.name || t('面板')),
+          name: name || t('面板'),
           kind: typeof item.kind === 'string' ? item.kind : 'float',
           float: item.float && Number.isFinite(item.float.x) && Number.isFinite(item.float.y)
             ? { x: item.float.x, y: item.float.y }
@@ -1893,7 +1887,9 @@ export default class BzHomePlugin extends Plugin {
       });
     }
     data.copies = copies;
-    data.custom = Array.isArray(data.custom) ? data.custom.filter((e) => e && e.id && e.name && e.target) : [];
+    data.custom = Array.isArray(data.custom)
+      ? data.custom.filter((e) => e && e.id && e.name && e.target && isEntryTargetKind(e.target.kind))
+      : [];
     data.recent = Array.isArray(data.recent)
       ? data.recent
         .filter((r) => r && typeof r.id === 'string' && Number.isFinite(r.at))
@@ -1917,7 +1913,8 @@ export default class BzHomePlugin extends Plugin {
     data.motion = data.motion === 'lite' || data.motion === 'off' ? data.motion : 'full';
     data.density = data.density === 'comfort' ? 'comfort' : 'normal';
     data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
-    if (!isActivationRecord(data.activation)) delete data.activation;
+    /* 公开版不再使用激活记录；旧内测库里的字段只做一次清理，不参与启动 */
+    delete (data as { activation?: unknown }).activation;
     data.lang = isLangPref(data.lang) ? data.lang : 'auto';
     data.changelogSeen = typeof data.changelogSeen === 'string' ? data.changelogSeen : '';
     data.announcementSeen = typeof data.announcementSeen === 'string' ? data.announcementSeen : '';

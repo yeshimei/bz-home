@@ -26,6 +26,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.0.0',
+    date: '2026-12-09',
+    add: [
+      {
+        k: { zh: '公开版', en: 'Public release' },
+        t: {
+          zh: 'bz home 正式免费上架：不再需要内测码，装完即用。',
+          en: 'bz home is now free and public: no activation code, just install and use it.',
+        },
+      },
+      {
+        k: { zh: '形态', en: 'Forms' },
+        t: {
+          zh: '一份入口面板可以停在浮窗、左右栏、标签页、底栏、灵动岛、贴边、图标区、状态栏与页眉，共 11 种形态。',
+          en: 'One entry panel can dock as a float window, left/right pane, tab, bottom bar, island, edge strip, ribbon, status bar or header — 11 forms in all.',
+        },
+      },
+      {
+        k: { zh: '入口', en: 'Entries' },
+        t: {
+          zh: '笔记、文件、图片、视频、链接、脚本与全部 Obsidian 命令都能收进一页；内置读书、复习、记账三条配套入口，未装时可一键安装。',
+          en: 'Notes, files, images, videos, links, scripts and every Obsidian command can live on one page, with built-in entries for Reader, Review and Bill that can be installed in one click.',
+        },
+      },
+      {
+        k: { zh: '语言', en: 'Language' },
+        t: {
+          zh: '界面支持中文与英文，默认跟随 Obsidian 语言，也可以在设置里手动切换。',
+          en: 'The interface supports Chinese and English, follows Obsidian by default, and can be switched manually in Settings.',
+        },
+      },
+    ],
+    imp: [
+      {
+        k: { zh: '关于', en: 'About' },
+        t: {
+          zh: '关于、更新日志、路线图、功能建议、问题反馈与支持作者都收进设置层，原生设置页只留一个跳转。',
+          en: 'About, changelog, roadmap, feature requests, bug reports and supporters all live inside the settings layer; the native settings tab is a single jump button.',
+        },
+      },
+    ],
+  },
+  {
     version: '0.1.1',
     date: '2026-12-09',
     add: [

@@ -1006,9 +1006,14 @@ export class Panel {
     menu.style.top = `${Math.max(10, top)}px`;
 
     const curBtn = menu.querySelector<HTMLElement>('.bzhm-fmi.on') || menu.querySelector<HTMLElement>('.bzhm-fmi');
-    curBtn?.focus();
-    window.addEventListener('scroll', this.closeFormMenuHandler, { passive: true });
-    window.addEventListener('resize', this.closeFormMenuHandler, { passive: true });
+    // 别让聚焦把页面滚一下：window scroll 监听会立刻把刚开的菜单关掉（移动端底栏尤其明显）
+    curBtn?.focus({ preventScroll: true });
+    // 菜单刚插进 DOM 时可能有一次布局滚动；监听放到下一帧，避免自己把自己关掉
+    requestAnimationFrame(() => {
+      if (this.formMenu !== menu) return;
+      window.addEventListener('scroll', this.closeFormMenuHandler, { passive: true });
+      window.addEventListener('resize', this.closeFormMenuHandler, { passive: true });
+    });
   }
 
   private closeFormMenuHandler = (): void => this.closeFormMenu();

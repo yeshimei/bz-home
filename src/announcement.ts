@@ -58,6 +58,7 @@ function blocksHTML(blocks: BzrAnnouncement['blocks']): string {
 }
 
 export function showAnnouncement(opts: AnnouncementOptions): void {
+  const previous = document.activeElement as HTMLElement | null;
   const layer = document.createElement('div');
   layer.className = 'bzhm-mdl-layer bzhm-ann-layer';
   const title = textOf(opts.data.title) || t('公告');
@@ -78,19 +79,39 @@ export function showAnnouncement(opts: AnnouncementOptions): void {
     </div>
   </div>`;
   document.body.appendChild(layer);
+  for (const img of Array.from(layer.querySelectorAll<HTMLImageElement>('img'))) {
+    img.addEventListener('error', () => img.classList.add('bzhm-ann-img--broken'), { once: true });
+  }
   let closed = false;
   const close = (): void => {
     if (closed) return;
     closed = true;
     window.removeEventListener('keydown', onKey, true);
     layer.remove();
+    if (previous?.isConnected) previous.focus();
     opts.onClose();
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key !== 'Escape') return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    // 公告是模态框：Tab 在公告内部循环，不能跑到背后的面板或设置层
+    const items = Array.from(layer.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((el) => el.offsetParent !== null);
+    if (!items.length) {
+      e.preventDefault();
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    const idx = active ? items.indexOf(active) : -1;
     e.preventDefault();
-    e.stopPropagation();
-    close();
+    if (e.shiftKey) items[idx <= 0 ? items.length - 1 : idx - 1].focus();
+    else items[idx === items.length - 1 ? 0 : idx + 1].focus();
   };
   layer.addEventListener('click', (e) => {
     const el = e.target as HTMLElement;

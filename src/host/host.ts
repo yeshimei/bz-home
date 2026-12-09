@@ -387,7 +387,8 @@ export class HostManager {
     root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge', 'bz-home-host--pop');
     // 首开也按视口收敛：小视口下标题、关闭/设置钮与右下 resize 把手都必须留在视口内
     this.applyFloatSize(root, this.displayFloatSize());
-    if (this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
+    // 移动端整屏，桌面留下的坐标不能再用（否则会把面板推出屏幕）
+    if (!Platform.isMobile && this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
     else {
       root.classList.remove('bz-home-host--positioned');
       root.style.left = '';
@@ -437,6 +438,8 @@ export class HostManager {
   /** 浮窗尺寸按视口收一下：桌面存的是 840×600（与原型一致），手机 390 宽不能照搬；
       首开预设取插件 sizePreset（840 / 720 / 跟随上次），再用视口夹住。 */
   private displayFloatSize(): { w: number; h: number } {
+    // 移动端浮窗就是整屏：别把桌面存的 840×600 或内联尺寸带进来
+    if (Platform.isMobile) return { w: window.innerWidth, h: window.innerHeight };
     const preset = this.plugin.sizePreset;
     const base = preset === '720'
       ? (this.floatSize ?? { w: 720, h: 520 })
@@ -1346,6 +1349,8 @@ export class HostManager {
   /** 前 3 次打开：grip 常显 60%，下方浮一条 2 秒提示；成功拖过一次后永久收起 */
   private armGripHint(): void {
     if (Platform.isMobile || this.disposed) return;
+    /* 侧栏 / 标签页里的面板很窄，浮条会压住头行；这些形态靠 grip 的 title 提示即可 */
+    if (this.kind !== 'float') return;
     if (this.hintData.gripHintDone) return;
     const root = this.panel.get();
     if (!root) return;
