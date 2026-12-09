@@ -169,6 +169,7 @@ export class ActivationGate {
           <div class="bzhm-activate-kicker">BZ HOME</div>
         </div>
         <div class="bzhm-activate-body">
+          <p class="bzhm-activate-lead">bz home 还在内测，激活后即可使用入口面板。</p>
           <h3>输入内测码或<button type="button" class="bzhm-activate-patron-link" data-act-sponsor title="去链动小铺获取赞助人激活码">赞助人激活码${iconHtml('link', 11)}</button></h3>
           <label class="bzhm-activate-field">
             <input type="text" data-act-input placeholder="粘贴激活码" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="内测码或赞助人激活码">
@@ -183,7 +184,7 @@ export class ActivationGate {
             </button>
           </div>
           <p class="bzhm-activate-note">目前是内测版，正式版将作为免费插件开放使用。</p>
-          <p class="bzhm-activate-later">关掉不影响 Obsidian 使用；想激活时在命令面板搜索「输入内测码」。</p>
+          <p class="bzhm-activate-later">关掉不影响 Obsidian 使用；下次打开入口面板时会再出现。</p>
         </div>
       </div>`;
     this.layer = layer;

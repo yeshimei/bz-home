@@ -189,15 +189,16 @@ export default class BzHomePlugin extends Plugin {
     // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
     this.scrubStaleDom();
 
-    // 内测版：没有激活记录时不注册任何入口 / 命令 / 视图，只留一条「输入内测码」命令。
-    // 弹层只在该命令被显式执行时出现，不在布局就绪时自动弹，避免把 Obsidian 整个挡住。
+    // 内测版：没有激活记录时不注册入口 / 视图，只留一条和正式版同名的「打开入口面板」。
+    // 用户照常用插件入口打开，看到的才是激活卡；不在布局就绪时自动弹，避免把 Obsidian 整个挡住。
     if (!this.activationInfo()) {
       this.activationGate = new ActivationGate((record) => {
         this.data.activation = record;
         this.flushData();
         this.activationGate = null;
         try {
-          this.removeCommand('activate');
+          // 让位给 startup() 注册的正式 open 命令，名字相同、行为换成真面板
+          this.removeCommand('open');
         } catch {
           /* 命令已随重载消失时不用处理 */
         }
@@ -207,8 +208,8 @@ export default class BzHomePlugin extends Plugin {
         });
       });
       this.addCommand({
-        id: 'activate',
-        name: '输入内测码',
+        id: 'open',
+        name: '打开入口面板',
         callback: () => this.activationGate?.show(),
       });
       return;
