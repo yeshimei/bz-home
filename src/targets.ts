@@ -3,6 +3,7 @@
  * 这里只做纯函数，不碰 Obsidian API，方便面板和设置页共用。
  */
 import type { BzHomeEntry, EntryTarget, EntryTargetKind } from './registry';
+import { t } from './i18n';
 
 export const TARGET_LABEL: Record<EntryTargetKind, string> = {
   command: '命令',
@@ -70,7 +71,7 @@ export function targetOf(entry: BzHomeEntry): EntryTarget | null {
 export function badgeOfTarget(entry: BzHomeEntry): string {
   const target = entry.target;
   if (!target) return '';
-  return TARGET_LABEL[target.kind];
+  return t(TARGET_LABEL[target.kind]);
 }
 
 /** 入口默认图标；用户没指定时按目标类型给 */
@@ -150,13 +151,13 @@ export function nameFromLink(url: string): string {
   if (info.scheme === 'obsidian') {
     if (info.file) {
       const base = info.file.split('/').filter(Boolean).pop() || info.file;
-      return nameFromPath(base).trim() || '打开笔记';
+      return nameFromPath(base).trim() || t('打开笔记');
     }
-    return LINK_ACTION_NAMES[info.action.toLowerCase()] || 'Obsidian 链接';
+    return t(LINK_ACTION_NAMES[info.action.toLowerCase()] || 'Obsidian 链接');
   }
-  if (info.scheme === 'mailto') return '邮件链接';
+  if (info.scheme === 'mailto') return t('邮件链接');
   const host = info.action.replace(/^www\./i, '');
-  return host || '网页链接';
+  return host || t('网页链接');
 }
 
 /** 链接入口副标题：一句话说明它指向哪，不再把整条 URL 塞进列表 */
@@ -164,13 +165,13 @@ export function descFromLink(url: string): string {
   const info = linkInfoOf(url);
   if (!info) return url;
   if (info.scheme === 'obsidian') {
-    if (info.file) return `库内笔记 · ${info.file}`;
+    if (info.file) return t('库内笔记 · {path}', { path: info.file });
     if (info.vault) return `Obsidian · ${info.vault}`;
-    return LINK_ACTION_NAMES[info.action.toLowerCase()] || 'Obsidian 链接';
+    return t(LINK_ACTION_NAMES[info.action.toLowerCase()] || 'Obsidian 链接');
   }
-  if (info.scheme === 'mailto') return '邮件链接';
+  if (info.scheme === 'mailto') return t('邮件链接');
   const host = info.action.replace(/^www\./i, '');
-  return host ? `网页 · ${host}` : '网页链接';
+  return host ? t('网页 · {host}', { host }) : t('网页链接');
 }
 
 /** 入口列表副标题：用户写的说明优先；自动生成的整条 URL 换成可读描述 */

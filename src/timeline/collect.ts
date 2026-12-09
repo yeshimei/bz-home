@@ -13,6 +13,7 @@
  * 数据窗口：今天起往回 days 天（含今天），时间戳落在窗口内才进时间线。
  */
 import { moment, type App, type TFile } from 'obsidian';
+import { locale } from '../i18n';
 
 export interface TimelineDomainEvent {
   domain: string;
@@ -95,8 +96,17 @@ export function clip(text: string, n: number): string {
 
 /* ---------- 文案：与 bz 内容首页 timeline-copy 同一口径 ---------- */
 
-const work = (title: string): string => `《${String(title ?? '').trim().replace(/^《+/, '').replace(/》+$/, '')}》`;
-const itemName = (name: string): string => `『${String(name ?? '').trim().replace(/^『+/, '').replace(/』+$/, '')}』`;
+const work = (title: string): string => {
+  const clean = String(title ?? '').trim().replace(/^《+/, '').replace(/》+$/, '');
+  return locale() === 'en' ? `“${clean}”` : `《${clean}》`;
+};
+const itemName = (name: string): string => {
+  const clean = String(name ?? '').trim().replace(/^『+/, '').replace(/』+$/, '');
+  return locale() === 'en' ? `“${clean}”` : `『${clean}』`;
+};
+
+/** 同一条动作的中英两版：中文保留原口径，英文按英语语序重写 */
+const pick = (zh: string, en: string): string => (locale() === 'en' ? en : zh);
 
 function money(value: unknown): string {
   const n = Number(value);
@@ -105,51 +115,92 @@ function money(value: unknown): string {
 }
 
 const daysPhrase = (days: number | null): string =>
-  days !== null && Number.isFinite(days) && days >= 1 ? `，用了 ${Math.round(days)} 天` : '';
+  days !== null && Number.isFinite(days) && days >= 1
+    ? pick(`，用了 ${Math.round(days)} 天`, `, over ${Math.round(days)} days`)
+    : '';
 
 const COPY = {
-  diary: (kind: string, chars: number): string => `写了一段${kind || '日记'}${chars > 0 ? `，${chars} 字` : ''}`,
-  letter: (title: string): string => `写了信${itemName(title)}`,
-  memoAdd: (title: string, due: string): string => `记下${itemName(title)}${due ? `，${due} 前要办` : ''}`,
-  memoDone: (title: string, days: number | null): string =>
+  diary: (kind: string, chars: number): string => pick(
+    `写了一段${kind || '日记'}${chars > 0 ? `，${chars} 字` : ''}`,
+    `Wrote a ${kind || 'diary entry'}${chars > 0 ? `, ${chars} chars` : ''}`,
+  ),
+  letter: (title: string): string => pick(`写了信${itemName(title)}`, `Wrote a letter to ${itemName(title)}`),
+  memoAdd: (title: string, due: string): string => pick(
+    `记下${itemName(title)}${due ? `，${due} 前要办` : ''}`,
+    `Noted ${itemName(title)}${due ? `, due ${due}` : ''}`,
+  ),
+  memoDone: (title: string, days: number | null): string => pick(
     `办完${itemName(title)}${days !== null ? `，挂了 ${Math.max(1, Math.round(days))} 天` : ''}`,
+    `Finished ${itemName(title)}${days !== null ? `, after ${Math.max(1, Math.round(days))} days` : ''}`,
+  ),
   belongingsAdded: (name: string, price: unknown): string => {
     const m = money(price);
-    return `登记了${itemName(name)}${m ? ` · ${m}` : ''}`;
+    return pick(`登记了${itemName(name)}${m ? ` · ${m}` : ''}`, `Logged ${itemName(name)}${m ? ` · ${m}` : ''}`);
   },
-  belongingsIdle: (name: string): string => `把${itemName(name)}挂成闲置`,
+  belongingsIdle: (name: string): string => pick(
+    `把${itemName(name)}挂成闲置`,
+    `Marked ${itemName(name)} as idle`,
+  ),
   belongingsSold: (name: string, price: unknown): string => {
     const m = money(price);
-    return `转卖了${itemName(name)}${m ? `，回了 ${m}` : ''}`;
+    return pick(`转卖了${itemName(name)}${m ? `，回了 ${m}` : ''}`, `Sold ${itemName(name)}${m ? ` for ${m}` : ''}`);
   },
-  belongingsDiscard: (name: string): string => `把${itemName(name)}丢掉了`,
-  cinemaWant: (title: string): string => `把${work(title)}加入片单`,
-  cinemaWatching: (title: string): string => `开始看${work(title)}`,
-  cinemaWatched: (title: string, rating: number | null): string =>
+  belongingsDiscard: (name: string): string => pick(`把${itemName(name)}丢掉了`, `Discarded ${itemName(name)}`),
+  cinemaWant: (title: string): string => pick(`把${work(title)}加入片单`, `Added ${work(title)} to watchlist`),
+  cinemaWatching: (title: string): string => pick(`开始看${work(title)}`, `Started watching ${work(title)}`),
+  cinemaWatched: (title: string, rating: number | null): string => pick(
     `看完${work(title)}${rating !== null ? `，给了 ★${rating}` : ''}`,
-  cinemaReview: (title: string, excerpt: string): string =>
+    `Finished ${work(title)}${rating !== null ? `, rated ★${rating}` : ''}`,
+  ),
+  cinemaReview: (title: string, excerpt: string): string => pick(
     `写了${work(title)}的影评${excerpt ? `：${excerpt}` : ''}`,
-  cinemaRewatch: (title: string, times: number): string => `重温${work(title)}${times > 1 ? `，第 ${times} 次` : ''}`,
-  bookStart: (title: string): string => `翻开${work(title)}`,
-  bookDone: (title: string, days: number | null): string => `读完${work(title)}${daysPhrase(days)}`,
-  gameAchievement: (achievement: string, game: string, percent: number | null): string =>
+    `Reviewed ${work(title)}${excerpt ? `: ${excerpt}` : ''}`,
+  ),
+  cinemaRewatch: (title: string, times: number): string => pick(
+    `重温${work(title)}${times > 1 ? `，第 ${times} 次` : ''}`,
+    `Rewatched ${work(title)}${times > 1 ? `, time ${times}` : ''}`,
+  ),
+  bookStart: (title: string): string => pick(`翻开${work(title)}`, `Started reading ${work(title)}`),
+  bookDone: (title: string, days: number | null): string => pick(
+    `读完${work(title)}${daysPhrase(days)}`,
+    `Finished reading ${work(title)}${daysPhrase(days)}`,
+  ),
+  gameAchievement: (achievement: string, game: string, percent: number | null): string => pick(
     `解锁${itemName(achievement)}（${work(game)}${percent !== null ? ` · 全球 ${percent}% 拥有` : ''}）`,
-  gamePlayed: (game: string, hours: number | null): string =>
+    `Unlocked ${itemName(achievement)} (${work(game)}${percent !== null ? ` · ${percent}% worldwide` : ''})`,
+  ),
+  gamePlayed: (game: string, hours: number | null): string => pick(
     `玩了${work(game)}${hours !== null && hours > 0 ? `，累计 ${hours} 小时` : ''}`,
-  clipSaved: (title: string): string => `收藏文章${itemName(title)}`,
-  favSaved: (name: string, desc: string): string => `收藏了${itemName(name)}${desc ? ` —— ${desc}` : ''}`,
-  favArchived: (name: string): string => `把${itemName(name)}收进归档`,
-  knowledgeTerm: (name: string): string => `生成术语${itemName(name)}`,
-  knowledgePassage: (name: string): string => `整理段落${itemName(name)}`,
-  knowledgeImage: (name: string): string => `读图${itemName(name)}`,
-  knowledgeVideo: (name: string): string => `转化视频${itemName(name)}`,
-  knowledgeDone: (name: string): string => `处理完${itemName(name)}`,
-  reviewAdded: (note: string): string => `${work(note)}加入复习`,
-  reviewRound: (count: number): string => `复习了 ${count} 条`,
-  pomodoro: (minutes: number, task: string): string =>
+    `Played ${work(game)}${hours !== null && hours > 0 ? `, ${hours} h total` : ''}`,
+  ),
+  clipSaved: (title: string): string => pick(`收藏文章${itemName(title)}`, `Saved article ${itemName(title)}`),
+  favSaved: (name: string, desc: string): string => pick(
+    `收藏了${itemName(name)}${desc ? ` —— ${desc}` : ''}`,
+    `Saved ${itemName(name)}${desc ? ` — ${desc}` : ''}`,
+  ),
+  favArchived: (name: string): string => pick(`把${itemName(name)}收进归档`, `Archived ${itemName(name)}`),
+  knowledgeTerm: (name: string): string => pick(`生成术语${itemName(name)}`, `Generated term ${itemName(name)}`),
+  knowledgePassage: (name: string): string => pick(
+    `整理段落${itemName(name)}`,
+    `Processed passage ${itemName(name)}`,
+  ),
+  knowledgeImage: (name: string): string => pick(`读图${itemName(name)}`, `Read image ${itemName(name)}`),
+  knowledgeVideo: (name: string): string => pick(`转化视频${itemName(name)}`, `Processed video ${itemName(name)}`),
+  knowledgeDone: (name: string): string => pick(`处理完${itemName(name)}`, `Finished ${itemName(name)}`),
+  reviewAdded: (note: string): string => pick(`${work(note)}加入复习`, `Added ${work(note)} to review`),
+  reviewRound: (count: number): string => pick(
+    `复习了 ${count} 条`,
+    `Reviewed ${count} ${count === 1 ? 'item' : 'items'}`,
+  ),
+  pomodoro: (minutes: number, task: string): string => pick(
     task ? `专注 ${minutes} 分钟 · ${task}` : `专注了 ${minutes} 分钟`,
-  peopleAdded: (name: string): string => `添加了联系人${itemName(name)}`,
-  peopleNote: (name: string, excerpt: string): string => `给${itemName(name)}记了一笔${excerpt ? `：${excerpt}` : ''}`,
+    task ? `Focused ${minutes} min · ${task}` : `Focused for ${minutes} min`,
+  ),
+  peopleAdded: (name: string): string => pick(`添加了联系人${itemName(name)}`, `Added contact ${itemName(name)}`),
+  peopleNote: (name: string, excerpt: string): string => pick(
+    `给${itemName(name)}记了一笔${excerpt ? `：${excerpt}` : ''}`,
+    `Noted ${itemName(name)}${excerpt ? `: ${excerpt}` : ''}`,
+  ),
 };
 
 /* ---------- 读盘与路径 ---------- */

@@ -18,6 +18,7 @@ import {
   isSafeExternalUrl,
   nameFromPath,
 } from './targets';
+import { t } from './i18n';
 
 const FILE_KINDS: EntryTargetKind[] = ['note', 'file', 'image', 'video', 'audio', 'script'];
 
@@ -27,7 +28,7 @@ export class FileSuggestModal extends FuzzySuggestModal<TFile> {
   constructor(app: App, onChoose: (file: TFile) => void) {
     super(app);
     this.onChoose = onChoose;
-    this.setPlaceholder('选一个库内文件…');
+    this.setPlaceholder(t('选一个库内文件…'));
   }
 
   getItems(): TFile[] {
@@ -84,25 +85,25 @@ export class AddEntryModal extends Modal {
 
   onOpen(): void {
     const { contentEl } = this;
-    this.titleEl.setText('添加到 bz home');
+    this.titleEl.setText(t('添加到 bz home'));
     contentEl.addClass('bz-home-add-entry');
 
     new Setting(contentEl)
-      .setName('名称')
-      .setDesc('面板里显示的名字')
+      .setName(t('名称'))
+      .setDesc(t('面板里显示的名字'))
       .addText((text) => {
-        text.setPlaceholder('比如：项目笔记').setValue(this.nameValue).onChange((v) => {
+        text.setPlaceholder(t('比如：项目笔记')).setValue(this.nameValue).onChange((v) => {
           this.nameValue = v;
         });
         text.inputEl.focus();
       });
 
     new Setting(contentEl)
-      .setName('类型')
-      .setDesc('文件类入口会按类型给图标和颜色')
+      .setName(t('类型'))
+      .setDesc(t('文件类入口会按类型给图标和颜色'))
       .addDropdown((dd) => {
         for (const kind of ['note', 'file', 'image', 'video', 'audio', 'link', 'script', 'command'] as EntryTargetKind[]) {
-          dd.addOption(kind, TARGET_LABEL[kind]);
+          dd.addOption(kind, t(TARGET_LABEL[kind]));
         }
         dd.setValue(this.kind).onChange((v) => {
           // 换类型前把当前输入存回对应槽位，别把路径写进 URL
@@ -115,8 +116,8 @@ export class AddEntryModal extends Modal {
       });
 
     this.targetSetting = new Setting(contentEl)
-      .setName('目标')
-      .setDesc('库内文件路径 / 外部链接 / 命令 id')
+      .setName(t('目标'))
+      .setDesc(t('库内文件路径 / 外部链接 / 命令 id'))
       .addText((text) => {
         this.targetInput = text;
         text.setValue(this.currentTargetValue()).onChange((v) => {
@@ -126,7 +127,7 @@ export class AddEntryModal extends Modal {
       })
       .addButton((btn) => {
         this.browseButton = btn.buttonEl;
-        btn.setButtonText('选择文件').onClick(() => {
+        btn.setButtonText(t('选择文件')).onClick(() => {
           new FileSuggestModal(this.app, (file) => {
             this.pathValue = file.path;
             this.lastKind = this.kind;
@@ -140,28 +141,28 @@ export class AddEntryModal extends Modal {
       });
 
     new Setting(contentEl)
-      .setName('图标')
-      .setDesc('lucide 图标名；留空按类型自动')
+      .setName(t('图标'))
+      .setDesc(t('lucide 图标名；留空按类型自动'))
       .addText((text) => text.setPlaceholder('file-text').onChange((v) => {
         this.iconValue = v.trim();
       }));
 
     new Setting(contentEl)
-      .setName('副标题')
-      .setDesc('可选；留空显示文件路径 / 链接')
-      .addText((text) => text.setPlaceholder('一句话说明').onChange((v) => {
+      .setName(t('副标题'))
+      .setDesc(t('可选；留空显示文件路径 / 链接'))
+      .addText((text) => text.setPlaceholder(t('一句话说明')).onChange((v) => {
         this.descValue = v.trim();
       }));
 
     this.scriptHint = contentEl.createEl('p', {
       cls: 'bz-home-form-hint',
-      text: '脚本入口会在点击时执行 .js 文件，能访问 Obsidian API 与本机文件；只添加你信任的脚本。',
+      text: t('脚本入口会在点击时执行 .js 文件，能访问 Obsidian API 与本机文件；只添加你信任的脚本。'),
     });
 
     const actions = contentEl.createDiv({ cls: 'bz-home-form-actions' });
-    const cancel = actions.createEl('button', { text: '取消' });
+    const cancel = actions.createEl('button', { text: t('取消') });
     cancel.addEventListener('click', () => this.close());
-    const submit = actions.createEl('button', { text: '添加', cls: 'mod-cta' });
+    const submit = actions.createEl('button', { text: t('添加'), cls: 'mod-cta' });
     submit.addEventListener('click', () => {
       const ok = this.plugin.addEntryFromForm({
         name: this.nameValue,
@@ -193,9 +194,9 @@ export class AddEntryModal extends Modal {
 
   private refreshTarget(): void {
     const isLink = this.kind === 'link';
-    this.targetSetting.setName(isLink ? '链接' : this.kind === 'command' ? '命令 id' : '文件路径');
+    this.targetSetting.setName(isLink ? t('链接') : this.kind === 'command' ? t('命令 id') : t('文件路径'));
     this.targetInput.setPlaceholder(
-      isLink ? 'https://…' : this.kind === 'command' ? 'plugin-id:command-id' : '笔记/项目/文件.md',
+      isLink ? 'https://…' : this.kind === 'command' ? 'plugin-id:command-id' : t('笔记/项目/文件.md'),
     );
     this.targetInput.setValue(this.currentTargetValue());
     if (this.browseButton) {
@@ -207,14 +208,14 @@ export class AddEntryModal extends Modal {
     if (isLink) {
       const value = this.targetInput.getValue().trim();
       if (value && !isSafeExternalUrl(value)) {
-        this.targetSetting.setDesc('只支持 http(s) / obsidian / mailto');
+        this.targetSetting.setDesc(t('只支持 http(s) / obsidian / mailto'));
       } else {
-        this.targetSetting.setDesc('外部链接');
+        this.targetSetting.setDesc(t('外部链接'));
       }
     } else if (this.kind === 'command') {
-      this.targetSetting.setDesc('Obsidian 命令 id，比如 workspace:split-right');
+      this.targetSetting.setDesc(t('Obsidian 命令 id，比如 workspace:split-right'));
     } else {
-      this.targetSetting.setDesc('库内文件路径；也可以点右侧选择');
+      this.targetSetting.setDesc(t('库内文件路径；也可以点右侧选择'));
     }
   }
 }

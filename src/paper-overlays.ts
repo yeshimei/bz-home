@@ -8,6 +8,9 @@ import { App, Notice, setIcon } from 'obsidian';
 import type BzHomePlugin from './main';
 import { entryGlyphHtml, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
+import { aboutPageHTML, type AboutState, type AboutView, type LogView, type PageLinks } from './pages';
+import { t } from './i18n';
+import { REPO_URL, RELEASES_URL } from './data/plugin-update';
 import type { EntryTargetKind } from './registry';
 import {
   TARGET_COLOR,
@@ -83,6 +86,10 @@ export class PaperOverlay {
   private returnTo: 'add' | 'settings' | null = null;
   private addQuery = '';
   private setTab = 'general';
+  /** 设置页「关于」的内部二级页 / 更新日志的视图与版本下标 */
+  private aboutView: AboutView = 'home';
+  private logView: LogView = 'log';
+  private logIndex = 0;
   private settingsScroll = 0;
   private addResultsScroll = 0;
   /** 结果分批渲染：首屏 20 条，滚到底追加 20 条 */
@@ -139,8 +146,28 @@ export class PaperOverlay {
     this.returnTo = back;
     this.mode = 'settings';
     this.setTab = tab;
+    if (tab !== 'about') this.aboutView = 'home';
     this.settingsScroll = 0;
     this.mount(this.settingsHTML(), opts);
+  }
+
+  /** 直接落到「关于」的某个二级页：更新提示 / 首开日志都走这里 */
+  openAbout(view: AboutView = 'home', logView: LogView = 'log'): void {
+    this.aboutView = view;
+    this.logView = logView;
+    this.logIndex = 0;
+    this.openSettings('about', null, { quiet: true });
+  }
+
+  /** 复制 QQ 群号：入口面板 / 关于页共用，复制完在按钮上回一句 */
+  private async copyQqGroup(): Promise<void> {
+    const group = this.plugin.qqGroupNumber();
+    try {
+      await navigator.clipboard.writeText(group);
+      new Notice(t('已复制 QQ 群号 {group}', { group }));
+    } catch {
+      new Notice(t('复制失败，群号是 {group}', { group }));
+    }
   }
 
   /** 面板销毁 / 插件卸载：只收层，不再按「返回上一层」跳回去 */
@@ -238,7 +265,7 @@ export class PaperOverlay {
     (btn ?? root)?.focus?.();
   }
 
-  /** 首焦：添加落搜索框；设置落第一个导航标签，避免直接停在头行关闭钮上 */
+  /** 首焦：添加落搜索框；设置落当前导航标签，避免直接停在头行关闭钮上 */
   private focusOnOpen(): void {
     window.setTimeout(() => {
       if (!this.layer) return;
@@ -246,7 +273,9 @@ export class PaperOverlay {
         this.layer.querySelector<HTMLInputElement>('[data-add-search]')?.focus();
         return;
       }
-      const first = this.layer.querySelector<HTMLElement>('[data-set-tab]') ?? this.focusableInLayer()[0];
+      const first = this.layer.querySelector<HTMLElement>('[data-set-tab].bzhm-is-on')
+        ?? this.layer.querySelector<HTMLElement>('[data-set-tab]')
+        ?? this.focusableInLayer()[0];
       first?.focus();
     }, 0);
   }
@@ -347,21 +376,21 @@ export class PaperOverlay {
   /* ---------------- 添加 ---------------- */
 
   private addHTML(): string {
-    return `<div class="bzhm-mdl-card bzhm-mdl-card--add" role="dialog" aria-modal="true" aria-label="添加">
-      ${this.modalHead('添加')}
+    return `<div class="bzhm-mdl-card bzhm-mdl-card--add" role="dialog" aria-modal="true" aria-label="${t('添加')}">
+      ${this.modalHead(t('添加'))}
       <div class="bzhm-add-shell">
         <section class="bzhm-add-pane">
-          <div class="bzhm-mdl-search">${iconHtml('search', 14)}<input data-add-search type="search" value="${escapeHtml(this.addQuery)}" placeholder="搜索笔记、文件、命令（Ctrl+P 全集），或粘贴 obsidian:// 链接 / 库内路径…" aria-label="搜索或粘贴链接、路径" autofocus></div>
+          <div class="bzhm-mdl-search">${iconHtml('search', 14)}<input data-add-search type="search" value="${escapeHtml(this.addQuery)}" placeholder="${t('搜索笔记、文件、命令（Ctrl+P 全集），或粘贴 obsidian:// 链接 / 库内路径…')}" aria-label="${t('搜索或粘贴链接、路径')}" autofocus></div>
           <div class="bzhm-add-results bzhm-noscroll" data-add-results>${this.addResultsHTML()}</div>
           <div class="bzhm-add-added">
-            <div class="bzhm-add-added-head"><span class="bzhm-lbl">已添加</span><span class="bzhm-add-cnt"><span data-added-count>${this.plugin.entriesFor(this.copyId).length}</span> 个</span>
-              <button type="button" class="bzhm-mdl-link" data-open-settings="entries">管理</button></div>
+            <div class="bzhm-add-added-head"><span class="bzhm-lbl">${t('已添加')}</span><span class="bzhm-add-cnt"><span data-added-count>${this.plugin.entriesFor(this.copyId).length}</span> ${t('个')}</span>
+              <button type="button" class="bzhm-mdl-link" data-open-settings="entries">${t('管理')}</button></div>
             <div class="bzhm-add-chips bzhm-noscroll">${this.addChipsHTML()}</div>
           </div>
         </section>
       </div>
-      <div class="bzhm-mdl-foot"><span class="bzhm-add-safe">仅库内 .js，运行前确认 · 链接限 http(s)/obsidian</span>
-        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>完成</button></div>
+      <div class="bzhm-mdl-foot"><span class="bzhm-add-safe">${t('仅库内 .js，运行前确认 · 链接限 http(s)/obsidian')}</span>
+        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>${t('完成')}</button></div>
     </div>`;
   }
 
@@ -377,12 +406,12 @@ export class PaperOverlay {
   private computeAddResults(): void {
     const q = this.addQuery.trim();
     this.addCustom = this.linkCandidate(q);
-    const groups: AddGroup[] = GROUP_ORDER.map((g) => ({ id: g.index, n: g.n, items: [] }));
+    const groups: AddGroup[] = GROUP_ORDER.map((g) => ({ id: g.index, n: t(g.n), items: [] }));
     const byId = new Map(groups.map((g) => [g.id, g]));
     // 命令是 Ctrl+P 的全集，只在有查询时出现：空查询下列 200 条会把笔记和文件挤没。
     const commands: AddGroup = {
       id: 'command',
-      n: '命令',
+      n: t('命令'),
       items: q ? this.commandCandidates(q).filter((c) => !this.alreadyAdded(c)) : [],
     };
     if (commands.items.length) groups.unshift(commands);
@@ -453,8 +482,8 @@ export class PaperOverlay {
       color: '#4C6FD6',
       icon: 'terminal',
       sourceText: c.id,
-      tag: '命令',
-      desc: `命令 · ${c.id}`,
+      tag: t('命令'),
+      desc: t('命令 · {id}', { id: c.id }),
       command: c.id,
     }));
   }
@@ -472,7 +501,7 @@ export class PaperOverlay {
       color: epub ? '#2F9E5F' : (TARGET_COLOR[kind] || '#6E56CF'),
       icon: epub ? 'book' : (TARGET_ICON[kind] || 'box'),
       sourceText: entry.path,
-      tag: epub ? 'EPUB' : meta.tag,
+      tag: epub ? 'EPUB' : t(meta.tag),
       desc: entry.path,
       path: entry.path,
     };
@@ -492,8 +521,8 @@ export class PaperOverlay {
       if (!slice.length) continue;
       parts.push(this.addGroupHTML(g, slice, g.items.length));
     }
-    if (this.addTruncated) parts.push('<div class="bzhm-add-truncated">继续输入缩小范围</div>');
-    if (!parts.length) parts.push('<div class="bzhm-add-empty">没有找到</div>');
+    if (this.addTruncated) parts.push(`<div class="bzhm-add-truncated">${t('继续输入缩小范围')}</div>`);
+    if (!parts.length) parts.push(`<div class="bzhm-add-empty">${t('没有找到')}</div>`);
     return parts.join('');
   }
 
@@ -509,7 +538,7 @@ export class PaperOverlay {
       <span class="bzhm-add-ic" ${swatch(c.color)}>${iconHtml(c.icon, 16)}</span>
       <div class="bzhm-add-main"><div class="bzhm-add-name"><b>${escapeHtml(c.name)}</b><span class="bzhm-add-tag" style="color:${escapeHtml(c.color)};background:color-mix(in srgb, ${escapeHtml(c.color)} 9%, transparent)">${escapeHtml(c.tag)}</span></div>
         <span>${escapeHtml(c.sourceText)}</span></div>
-      <button type="button" class="bzhm-add-btn" data-add-action>${iconHtml('plus', 12)}<span>添加</span></button>
+      <button type="button" class="bzhm-add-btn" data-add-action>${iconHtml('plus', 12)}<span>${t('添加')}</span></button>
     </div>`;
   }
 
@@ -529,11 +558,11 @@ export class PaperOverlay {
     return {
       key: 'custom',
       kind: 'link',
-      name: nameFromLink(v) || '链接',
+      name: nameFromLink(v) || t('链接'),
       color: TARGET_COLOR.link,
       icon: TARGET_ICON.link,
       sourceText: descFromLink(v),
-      tag: '链接',
+      tag: t('链接'),
       desc: descFromLink(v),
       url: v,
     };
@@ -547,7 +576,7 @@ export class PaperOverlay {
     let ok = false;
     if (c.kind === 'link' && c.url) {
       if (!isSafeExternalUrl(c.url)) {
-        new Notice('链接只支持 http(s) / obsidian / mailto');
+        new Notice(t('链接只支持 http(s) / obsidian / mailto'));
         return;
       }
       ok = this.plugin.addEntryFromForm({ name: c.name, kind: 'link', url: c.url, icon: c.icon, color: c.color, desc: c.desc });
@@ -614,62 +643,108 @@ export class PaperOverlay {
 
   private settingsHTML(): string {
     const tabs = [
-      { id: 'general', n: '常规', i: 'float' },
-      { id: 'entries', n: '入口', i: 'grip', c: String(this.plugin.registry.all().length) },
-      { id: 'timeline', n: '时间线', i: 'graph', c: 'L2' },
+      { id: 'general', n: t('常规'), i: 'float' },
+      { id: 'entries', n: t('入口'), i: 'grip', c: String(this.plugin.registry.all().length) },
+      { id: 'timeline', n: t('时间线'), i: 'graph', c: 'L2' },
+      { id: 'about', n: t('关于'), i: 'settings' },
     ];
-    return `<div class="bzhm-mdl-card bzhm-mdl-card--set" role="dialog" aria-modal="true" aria-label="设置">
-      ${this.modalHead('设置')}
+    return `<div class="bzhm-mdl-card bzhm-mdl-card--set" role="dialog" aria-modal="true" aria-label="${t('设置')}">
+      ${this.modalHead(t('设置'))}
       <div class="bzhm-set-shell">
-        <nav class="bzhm-set-nav" aria-label="设置分组">
-          ${tabs.map((t) => `<button type="button" class="bzhm-set-tab${this.setTab === t.id ? ' bzhm-is-on' : ''}" data-set-tab="${t.id}">${iconHtml(t.i, 14)}<span>${t.n}</span>${t.c ? `<span class="bzhm-set-count">${t.c}</span>` : ''}</button>`).join('')}
+        <nav class="bzhm-set-nav" aria-label="${t('设置分组')}">
+          ${tabs.map((tab) => `<button type="button" class="bzhm-set-tab${this.setTab === tab.id ? ' bzhm-is-on' : ''}" data-set-tab="${tab.id}">${iconHtml(tab.i, 14)}<span>${tab.n}</span>${tab.c ? `<span class="bzhm-set-count">${tab.c}</span>` : ''}</button>`).join('')}
         </nav>
         <div class="bzhm-set-pane bzhm-noscroll">${this.settingsPaneHTML()}</div>
       </div>
       <div class="bzhm-mdl-foot">
-        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>完成</button></div>
+        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>${t('完成')}</button></div>
     </div>`;
   }
 
   private settingsPaneHTML(): string {
     if (this.setTab === 'entries') return this.entriesPaneHTML();
     if (this.setTab === 'timeline') return this.timelinePaneHTML();
+    if (this.setTab === 'about') return this.aboutPaneHTML();
     return this.generalPaneHTML();
+  }
+
+  /** 关于页的当前状态：版本、激活、当前二级页、更新检查结果 */
+  private aboutState(): AboutState {
+    const update = this.plugin.updateInfo();
+    return {
+      version: this.plugin.manifest.version,
+      activation: this.plugin.activationInfo(),
+      view: this.aboutView,
+      logView: this.logView,
+      logIndex: this.logIndex,
+      latest: update.latest,
+      checking: update.checking,
+      checkedAt: update.checkedAt,
+      failed: update.failed,
+    };
+  }
+
+  private aboutPaneHTML(): string {
+    return aboutPageHTML(this.aboutState(), this.pageLinks());
+  }
+
+  private pageLinks(): PageLinks {
+    return {
+      repo: REPO_URL,
+      video: 'https://www.bilibili.com/video/BV1tK4E6KE1B',
+      releases: RELEASES_URL,
+      sponsor: 'https://wzyp.cn/shop/IFCEI5I3',
+      qqGroup: this.plugin.qqGroupNumber(),
+    };
+  }
+
+  /** 数据异步到达：只重画关于页，不动其它页签 */
+  refreshAbout(): void {
+    if (this.mode !== 'settings' || this.setTab !== 'about' || !this.layer) return;
+    this.renderSettings(true);
   }
 
   private generalPaneHTML(): string {
     const pct = this.currentSplitPct();
     const form = this.plugin.defaultForm;
-    return `<div class="bzhm-set-pane-head"><h4>常规</h4></div>
-      <div class="bzhm-set-group"><h5>打开时</h5>
-        ${this.setRowHTML('默认形态', undefined, this.segmentHTML('form', [
-          { v: 'float', n: '浮窗' },
-          { v: 'bottom', n: '底栏' },
-          { v: 'last', n: '上次' },
-        ], form, '默认形态'))}
-        ${this.setRowHTML('缩略形态', undefined, this.switchHTML('hover-expand', this.plugin.hoverExpand, '缩略形态'))}
-        ${this.setRowHTML('恢复上次位置', undefined, this.switchHTML('restore-float', this.plugin.restoreFloat, '恢复上次位置'))}
-        ${this.setRowHTML('拖动引导', undefined,
-          '<button type="button" class="bzhm-mdl-link" data-replay-hint>再看一次</button>')}
+    return `<div class="bzhm-set-pane-head"><h4>${t('常规')}</h4></div>
+      <div class="bzhm-set-group"><h5>${t('打开时')}</h5>
+        ${this.setRowHTML(t('默认形态'), undefined, this.segmentHTML('form', [
+          { v: 'float', n: t('浮窗') },
+          { v: 'bottom', n: t('底栏') },
+          { v: 'last', n: t('上次') },
+        ], form, t('默认形态')))}
+        ${this.setRowHTML(t('缩略形态'), undefined, this.switchHTML('hover-expand', this.plugin.hoverExpand, t('缩略形态')))}
+        ${this.setRowHTML(t('恢复上次位置'), undefined, this.switchHTML('restore-float', this.plugin.restoreFloat, t('恢复上次位置')))}
+        ${this.setRowHTML(t('拖动引导'), undefined,
+          `<button type="button" class="bzhm-mdl-link" data-replay-hint>${t('再看一次')}</button>`)}
       </div>
-      <div class="bzhm-set-group"><h5>外观</h5>
-        ${this.setRowHTML('动效', undefined, this.segmentHTML('motion', [
-          { v: 'full', n: '完整' },
-          { v: 'lite', n: '轻' },
-          { v: 'off', n: '关' },
-        ], this.plugin.motionPref, '动效档位'))}
-        ${this.setRowHTML('舒适密度', undefined, this.switchHTML('density', this.plugin.density === 'comfort', '舒适密度'))}
+      <div class="bzhm-set-group"><h5>${t('外观')}</h5>
+        ${this.setRowHTML(t('动效'), undefined, this.segmentHTML('motion', [
+          { v: 'full', n: t('完整') },
+          { v: 'lite', n: t('轻') },
+          { v: 'off', n: t('关') },
+        ], this.plugin.motionPref, t('动效档位')))}
+        ${this.setRowHTML(t('舒适密度'), undefined, this.switchHTML('density', this.plugin.density === 'comfort', t('舒适密度')))}
       </div>
-      <div class="bzhm-set-group"><h5>浮窗</h5>
-        ${this.setRowHTML('默认尺寸', undefined, this.segmentHTML('size', [
+      <div class="bzhm-set-group"><h5>${t('语言')}</h5>
+        ${this.setRowHTML(t('界面语言'), t('默认跟随 Obsidian 的语言；改完立即生效'),
+          this.segmentHTML('lang', [
+            { v: 'auto', n: t('跟随 Obsidian') },
+            { v: 'zh', n: '中文' },
+            { v: 'en', n: 'English' },
+          ], this.plugin.langPref, t('界面语言')), 'bzhm-set-row--lang')}
+      </div>
+      <div class="bzhm-set-group"><h5>${t('浮窗尺寸')}</h5>
+        ${this.setRowHTML(t('默认尺寸'), undefined, this.segmentHTML('size', [
           { v: '840', n: '840 × 600' },
           { v: '720', n: '720 × 520' },
-          { v: 'last', n: '跟随上次' },
-        ], this.plugin.sizePreset, '默认尺寸预设'))}
-        ${this.setRowHTML('两栏比例', `入口 ${pct}% · 时间线 ${100 - pct}%`, `<button type="button" class="bzhm-mdl-link" data-split-reset>复位 46%</button>`)}
+          { v: 'last', n: t('跟随上次') },
+        ], this.plugin.sizePreset, t('默认尺寸预设')))}
+        ${this.setRowHTML(t('两栏比例'), t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }), `<button type="button" class="bzhm-mdl-link" data-split-reset>${t('复位 46%')}</button>`)}
       </div>
-      <div class="bzhm-set-group"><h5>脚本</h5>
-        ${this.setRowHTML('执行脚本前确认', undefined, this.switchHTML('script-confirm', this.plugin.getData().confirmScripts !== false, '执行脚本前确认'))}
+      <div class="bzhm-set-group"><h5>${t('脚本')}</h5>
+        ${this.setRowHTML(t('执行脚本前确认'), undefined, this.switchHTML('script-confirm', this.plugin.getData().confirmScripts !== false, t('执行脚本前确认')))}
       </div>`;
   }
 
@@ -679,44 +754,44 @@ export class PaperOverlay {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const sub = entrySubText(e);
       return `<div class="bzhm-set-entry" data-entry-id="${escapeHtml(e.id)}">
-        <span class="bzhm-set-grip" title="拖动排序">${iconHtml('grip', 12)}</span>
+        <span class="bzhm-set-grip" title="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
         <span class="bzhm-set-ic" style="color:${escapeHtml(e.color || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(e.color || '#6E56CF')} 11%, transparent)">${entryGlyphHtml(e, 13)}</span>
         <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b><span>${escapeHtml(sub)}</span></div>
-        ${this.switchHTML(`entry:${e.id}`, !hidden, `显示入口 ${e.name}`)}
+        ${this.switchHTML(`entry:${e.id}`, !hidden, t('显示入口 {name}', { name: e.name }))}
       </div>`;
     }).join('');
-    return `<div class="bzhm-set-pane-head"><h4>入口</h4></div>
-      <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}添加入口</button>
-      <div class="bzhm-set-entries bzhm-noscroll">${rows || '<p class="bzhm-set-note">还没有入口</p>'}</div>`;
+    return `<div class="bzhm-set-pane-head"><h4>${t('入口')}</h4></div>
+      <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}${t('添加入口')}</button>
+      <div class="bzhm-set-entries bzhm-noscroll">${rows || `<p class="bzhm-set-note">${t('还没有入口')}</p>`}</div>`;
   }
 
   private timelinePaneHTML(): string {
     const days = this.plugin.timelineDays;
-    return `<div class="bzhm-set-pane-head"><h4>时间线</h4></div>
-      <div class="bzhm-set-group"><h5>范围</h5>
-        ${this.setRowHTML('显示时间线', '打开面板时把各入口的动作汇进右栏（只读、不动数据）', this.switchHTML('record-timeline', this.plugin.recordTimeline, '显示时间线'))}
-        ${this.setRowHTML('保留范围', '超过这个时间的动作自动收起', this.segmentHTML('days', [
-          { v: '7', n: '7 天' },
-          { v: '30', n: '30 天' },
-          { v: '90', n: '90 天' },
-        ], String(days), '保留范围'))}
-        ${this.setRowHTML('数据源', '本机数据现算 · 由各入口的数据汇入', '<span class="bzhm-set-pill">只读</span>')}
+    return `<div class="bzhm-set-pane-head"><h4>${t('时间线')}</h4></div>
+      <div class="bzhm-set-group"><h5>${t('范围')}</h5>
+        ${this.setRowHTML(t('显示时间线'), t('打开面板时把各入口的动作汇进右栏（只读、不动数据）'), this.switchHTML('record-timeline', this.plugin.recordTimeline, t('显示时间线')))}
+        ${this.setRowHTML(t('保留范围'), t('超过这个时间的动作自动收起'), this.segmentHTML('days', [
+          { v: '7', n: t('7 天') },
+          { v: '30', n: t('30 天') },
+          { v: '90', n: t('90 天') },
+        ], String(days), t('保留范围')))}
+        ${this.setRowHTML(t('数据源'), t('本机数据现算 · 由各入口的数据汇入'), `<span class="bzhm-set-pill">${t('只读')}</span>`)}
       </div>
-      <p class="bzhm-set-note">面板先出壳，时间线在后台按域现算，算完一个域就补一段；不抓正文、不写数据，也不补假数据。</p>
-      <div class="bzhm-set-actions"><button type="button" class="bzhm-mdl-btn" data-timeline-export>${iconHtml('download', 12)}导出 JSON</button>
-        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--danger" data-timeline-clear>${iconHtml('trash', 12)}清空记录</button></div>`;
+      <p class="bzhm-set-note">${t('面板先出壳，时间线在后台按域现算，算完一个域就补一段；不抓正文、不写数据，也不补假数据。')}</p>
+      <div class="bzhm-set-actions"><button type="button" class="bzhm-mdl-btn" data-timeline-export>${iconHtml('download', 12)}${t('导出 JSON')}</button>
+        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--danger" data-timeline-clear>${iconHtml('trash', 12)}${t('清空记录')}</button></div>`;
   }
 
   private modalHead(title: string): string {
     return `<div class="bzhm-mdl-head">
       <div class="bzhm-mdl-title"><h3>${escapeHtml(title)}</h3>
-        <button type="button" class="bzhm-mdl-x" data-mdl-close aria-label="关闭">${iconHtml('x', 16)}</button></div>
+        <button type="button" class="bzhm-mdl-x" data-mdl-close aria-label="${t('关闭')}">${iconHtml('x', 16)}</button></div>
     </div>`;
   }
 
-  private setRowHTML(title: string, sub: string | undefined, control: string): string {
+  private setRowHTML(title: string, sub: string | undefined, control: string, cls = ''): string {
     const subHTML = sub ? `<span>${escapeHtml(sub)}</span>` : '';
-    return `<div class="bzhm-set-row"><div class="bzhm-set-l"><b>${escapeHtml(title)}</b>${subHTML}</div>${control}</div>`;
+    return `<div class="bzhm-set-row${cls ? ` ${cls}` : ''}"><div class="bzhm-set-l"><b>${escapeHtml(title)}</b>${subHTML}</div>${control}</div>`;
   }
 
   private segmentHTML(
@@ -765,14 +840,15 @@ export class PaperOverlay {
     a.download = `bz-home-timeline-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-    new Notice(`已导出 ${actions.length} 条时间线记录`);
+    new Notice(t('已导出 {n} 条时间线记录', { n: actions.length }));
   }
 
   private confirmClearTimeline(): void {
     new ConfirmModal(this.app, {
-      title: '清空时间线',
-      body: '会清掉本机打开记录，并把此刻之前的时间线从本面板隐藏；各入口的数据文件都不受影响。',
-      cta: '清空记录',
+      title: t('清空时间线'),
+      body: t('会清掉本机打开记录，并把此刻之前的时间线从本面板隐藏；各入口的数据文件都不受影响。'),
+      cta: t('清空记录'),
+      cancel: t('取消'),
       danger: true,
       onConfirm: () => {
         this.plugin.clearTimeline();
@@ -789,9 +865,59 @@ export class PaperOverlay {
       this.close();
       return;
     }
+    const ext = target.closest<HTMLElement>('[data-ext]');
+    if (ext) {
+      const links = this.pageLinks();
+      const key = ext.dataset.ext || '';
+      const url = key === 'github' ? links.repo
+        : key === 'video' ? links.video
+          : key === 'sponsor' ? links.sponsor
+            : key === 'releases' ? links.releases
+              : '';
+      if (url) window.open(url, '_blank', 'noopener');
+      return;
+    }
+    if (target.closest('[data-copy-qq]')) {
+      void this.copyQqGroup();
+      return;
+    }
+    if (target.closest('[data-upd-check]')) {
+      void this.plugin.checkForUpdates(true);
+      this.renderSettings(true);
+      return;
+    }
+    const go = target.closest<HTMLElement>('[data-abt-go]');
+    if (go) {
+      const view = (go.dataset.abtGo || 'home') as AboutView;
+      const logView = go.dataset.logView as LogView | undefined;
+      this.aboutView = view === 'log' || view === 'support' ? view : 'home';
+      if (logView) this.logView = logView;
+      this.renderSettings();
+      return;
+    }
+    if (target.closest('[data-abt-back]')) {
+      this.aboutView = 'home';
+      this.renderSettings();
+      return;
+    }
+    const logView = target.closest<HTMLElement>('[data-log-view]');
+    if (logView) {
+      this.logView = (logView.dataset.logView || 'log') as LogView;
+      this.aboutView = 'log';
+      this.renderSettings();
+      return;
+    }
+    const ver = target.closest<HTMLElement>('[data-chgn-index]');
+    if (ver) {
+      this.logIndex = Number(ver.dataset.chgnIndex || 0) || 0;
+      this.renderSettings(true);
+      return;
+    }
     const tab = target.closest<HTMLElement>('[data-set-tab]');
     if (tab) {
-      this.setTab = tab.dataset.setTab || 'general';
+      const next = tab.dataset.setTab || 'general';
+      if (next !== 'about') this.aboutView = 'home';
+      this.setTab = next;
       this.settingsScroll = 0;
       this.renderSettings();
       tab.focus();
@@ -849,6 +975,9 @@ export class PaperOverlay {
       } else if (key === 'size' && (value === '840' || value === '720' || value === 'last')) {
         this.plugin.setSizePreset(value);
         this.renderSettings(true);
+      } else if (key === 'lang' && (value === 'auto' || value === 'zh' || value === 'en')) {
+        this.plugin.setLangPref(value);
+        this.renderSettings(true);
       }
     }
   }
@@ -860,7 +989,7 @@ export class PaperOverlay {
     if (typeof host?.replayGripHint === 'function') {
       host.replayGripHint();
     } else {
-      new Notice('拖动引导待宿主侧接入 replayGripHint()');
+      new Notice(t('拖动引导待宿主侧接入 replayGripHint()'));
     }
   }
 
@@ -909,6 +1038,14 @@ export class PaperOverlay {
   private handleKey(e: KeyboardEvent): void {
     if (!this.layer) return;
     if (e.key === 'Escape') {
+      // 关于的二级页先退一层，再按一次才关设置层
+      if (this.mode === 'settings' && this.setTab === 'about' && this.aboutView !== 'home') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.aboutView = 'home';
+        this.renderSettings();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       this.close();
@@ -955,6 +1092,7 @@ export class PaperOverlay {
     const focusKey = this.captureFocusKey();
     pane.innerHTML = this.settingsPaneHTML();
     this.syncSetTabs();
+    this.syncSettingsChrome();
     this.hydrateIcons(pane);
     pane.scrollTop = top;
     this.settingsScroll = top;
@@ -966,6 +1104,30 @@ export class PaperOverlay {
     this.layer?.querySelectorAll<HTMLElement>('[data-set-tab]').forEach((btn) => {
       btn.classList.toggle('bzhm-is-on', btn.dataset.setTab === this.setTab);
     });
+  }
+
+  /** 换语言后外壳（标题 / 左侧导航 / 完成 / 关闭）也要跟着换，正文由 renderSettings 重绘 */
+  private syncSettingsChrome(): void {
+    const layer = this.layer;
+    if (!layer) return;
+    const title = layer.querySelector<HTMLElement>('.bzhm-mdl-title h3');
+    if (title) title.textContent = t('设置');
+    const names: Record<string, string> = {
+      general: t('常规'),
+      entries: t('入口'),
+      timeline: t('时间线'),
+      about: t('关于'),
+    };
+    layer.querySelectorAll<HTMLElement>('[data-set-tab]').forEach((btn) => {
+      const next = names[btn.dataset.setTab || ''];
+      const label = btn.querySelector<HTMLElement>('span');
+      if (next && label) label.textContent = next;
+    });
+    const done = layer.querySelector<HTMLElement>('.bzhm-mdl-foot .bzhm-mdl-btn--primary');
+    if (done) done.textContent = t('完成');
+    const close = layer.querySelector<HTMLElement>('.bzhm-mdl-x');
+    if (close) close.setAttribute('aria-label', t('关闭'));
+    layer.querySelector<HTMLElement>('.bzhm-set-nav')?.setAttribute('aria-label', t('设置分组'));
   }
 
   /** 给面板/设置页复用：把设置层滚动位置留住 */

@@ -6,6 +6,7 @@
  */
 import type { App } from 'obsidian';
 import type { PanelTimelineItem } from '../panel';
+import { t } from '../i18n';
 import {
   collectTimeline,
   dayKeyOf,
@@ -190,12 +191,11 @@ export class TimelineStore {
     const items: PanelTimelineItem[] = flat.map((event) => {
       const date = new Date(event.ts);
       const dayStart = dayStartOf(event.ts);
-      const day = dayStart === todayStart ? '今天' : this.dayLabel(event.ts, todayStart);
-      const meta = DOMAIN_META[event.domain] || { name: event.domain, color: 'var(--accent)' };
-      return {
+      const day = dayStart === todayStart ? t('今天') : this.dayLabel(event.ts, todayStart);
+      const meta = DOMAIN_META[event.domain] || { name: event.domain, color: 'var(--accent)' };      return {
         day,
         time: `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`,
-        name: meta.name,
+        name: t(meta.name),
         title: event.text,
         sub: '',
         color: meta.color,
@@ -210,7 +210,7 @@ export class TimelineStore {
   }
 
   private dayLabel(ts: number, todayStart: number): string {
-    if (dayStartOf(ts) === todayStart - DAY_MS) return '昨天';
+    if (dayStartOf(ts) === todayStart - DAY_MS) return t('昨天');
     const d = new Date(ts);
     return `${d.getMonth() + 1}.${d.getDate()}`;
   }

@@ -35,7 +35,31 @@ import {
 } from './companions';
 import { CompanionInstallModal } from './install-modal';
 import { ActivationGate, isActivationRecord, type ActivationRecord } from './activation';
-import { openAboutDialog } from './about';
+import { initLocale, isLangPref, locale, onLocaleChange, t, type LangPref } from './i18n';
+import { hasRelease } from './releases';
+import { showAnnouncement } from './announcement';
+import {
+  REPO_URL,
+  ensureLatestVersion,
+  fetchLatestVersion,
+  hasUpdate,
+  ignoreVersion,
+  markNotified,
+  readUpdateState,
+  shouldCheck,
+  shouldNotify,
+  writeUpdateState,
+  type UpdateState,
+} from './data/plugin-update';
+import {
+  currentAnnouncement,
+  currentBzrData,
+  onBzrDataChange,
+  refreshBzrData,
+} from './data/bzr-data';
+import { currentPatrons, onPatronsChange, refreshPatrons } from './data/patrons';
+import { probeSources } from './data/remote-source';
+import { HomeSettingsTab } from './settings-tab';
 import { COMPANION_ORDER } from './known';
 import {
   TARGET_COLOR,
@@ -111,6 +135,12 @@ export interface PluginData {
   behaviorClearedAt?: number;
   /** 内测激活记录：只存本机，不上传 */
   activation?: ActivationRecord;
+  /** 界面语言：auto 跟随 Obsidian / zh / en */
+  lang?: LangPref;
+  /** 已经看过更新日志的版本；用来决定升级后首开要不要展示 */
+  changelogSeen?: string;
+  /** 已经弹过的公告 id：同一条只弹一次 */
+  announcementSeen?: string;
   /** 旧版单面板字段，仅用于迁移 */
   kind?: string;
   float?: { x: number; y: number } | null;
@@ -164,15 +194,29 @@ export default class BzHomePlugin extends Plugin {
   /** 正常初始化只跑一次：内测激活后从拦截态补跑 */
   private started = false;
   private activationGate: ActivationGate | null = null;
+  /** 更新检查的会话状态：结果来自 localStorage，检查中只在本会话里 */
+  private updateChecking = false;
+  private updateCheckedAt = 0;
+  private updateLatest = '';
+  private updateFailed = false;
+  /** 已注册的命令 id：切语言时先撤再注册，命令名跟着界面语言走 */
+  private commandIds: string[] = [];
   /** 库内文件索引：首次打开添加页时构建，库变更后置脏重建 */
   vaultIndex: VaultIndex;
 
   private onMotionChange = (): void => this.applyBodyAttrs();
 
   async onload(): Promise<void> {
-    this.data = this.normalizeData(
-      ((await this.loadData().catch(() => null)) as PluginData | null) ?? {},
-    );
+    const raw = ((await this.loadData().catch(() => null)) as PluginData | null) ?? {};
+    // 先定格语言再规范化数据：默认名字 / 默认提示都按用户当前语言落
+    initLocale(isLangPref(raw.lang) ? raw.lang : 'auto');
+    this.data = this.normalizeData(raw);
+    this.register(() => onLocaleChange(() => this.onLocaleChanged()));
+    this.addSettingTab(new HomeSettingsTab(this.app, this));
+    // 更新状态是会话级缓存，设置页与提示条都读这一份
+    const update = readUpdateState();
+    this.updateLatest = update.latest;
+    this.updateCheckedAt = update.checkedAt;
     this.timeline = new TimelineStore(this.app, {
       days: () => this.timelineDays,
       clearedAt: () => this.data.behaviorClearedAt || 0,
@@ -209,7 +253,7 @@ export default class BzHomePlugin extends Plugin {
       });
       this.addCommand({
         id: 'open',
-        name: '打开入口面板',
+        name: t('打开入口面板'),
         callback: () => this.activationGate?.show(),
       });
       return;
@@ -257,7 +301,7 @@ export default class BzHomePlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!(file instanceof TFile)) return;
       menu.addItem((item) => item
-        .setTitle('添加到 bz home')
+        .setTitle(t('添加到 bz home'))
         .setIcon('layout-grid')
         .onClick(() => this.activeRuntime()?.paper.openAddForPath(file.path)));
     }));
@@ -266,6 +310,174 @@ export default class BzHomePlugin extends Plugin {
 
     for (const rt of this.copies.values()) await rt.host.restore();
     void this.refreshCompanions();
+    this.bootstrapOnline();
+  }
+
+  /* ---------------- 在线数据 / 更新 / 公告 ---------------- */
+
+  /** 布局就绪后的后台动作：三条源探活、拉在线数据与名单、查版本、首开日志、公告 */
+  private bootstrapOnline(): void {
+    void probeSources();
+    void refreshBzrData();
+    void refreshPatrons();
+    const refreshAboutPages = (): void => {
+      for (const rt of this.copies.values()) rt.paper.refreshAbout();
+    };
+    this.register(onBzrDataChange(() => {
+      refreshAboutPages();
+      // 在线数据可能晚于首屏到达：公告随数据一起补一次（id 已记账就不会重弹）
+      this.maybeShowAnnouncement();
+    }));
+    this.register(onPatronsChange(() => refreshAboutPages()));
+    window.setTimeout(() => void this.refreshUpdateCheck(), 1500);
+    window.setTimeout(() => this.maybeShowChangelog(), 700);
+    window.setTimeout(() => this.maybeShowAnnouncement(), 1800);
+  }
+
+  /** 查一次线上版本；force 用于设置页「立即检查」 */
+  async checkForUpdates(force = false): Promise<void> {
+    if (this.updateChecking) return;
+    const current = this.manifest.version;
+    if (!force) {
+      const state = readUpdateState();
+      if (!shouldCheck(state, Date.now())) return;
+    }
+    this.updateChecking = true;
+    this.renderAll();
+    try {
+      const latest = force
+        ? await fetchLatestVersion()
+        : await ensureLatestVersion();
+      if (latest) {
+        this.updateFailed = false;
+        const state = readUpdateState();
+        writeUpdateState({ ...state, latest, checkedAt: Date.now() });
+        this.updateLatest = latest;
+        this.updateCheckedAt = Date.now();
+        if (hasUpdate(current, latest) && shouldNotify(readUpdateState(), latest)) {
+          markNotified(latest);
+        }
+      } else if (force) {
+        /* 手点「立即检查」失败时要说话；后台那次失败保持安静 */
+        this.updateFailed = true;
+      }
+    } finally {
+      this.updateChecking = false;
+      this.renderAll();
+    }
+  }
+
+  private refreshUpdateCheck(): Promise<void> {
+    return this.checkForUpdates(false);
+  }
+
+  /** 面板提示条与设置页共用的更新状态 */
+  updateInfo(): { latest: string; checking: boolean; checkedAt: number; failed: boolean } {
+    return {
+      latest: this.updateLatest,
+      checking: this.updateChecking,
+      checkedAt: this.updateCheckedAt,
+      failed: this.updateFailed,
+    };
+  }
+
+  /** 顶部提示条要显示的最新版本；被「忽略这一版」压掉的不显示 */
+  updateBanner(): { latest: string; current: string } | null {
+    const latest = this.updateLatest;
+    const current = this.manifest.version;
+    if (!latest || !hasUpdate(current, latest)) return null;
+    if (readUpdateState().ignored === latest) return null;
+    return { latest, current };
+  }
+
+  /** 提示条动作：看日志 / 忽略这一版 */
+  updateBannerAction(kind: 'notes' | 'ignore'): void {
+    const latest = this.updateLatest;
+    if (kind === 'ignore' && latest) {
+      ignoreVersion(latest);
+      this.renderAll();
+      return;
+    }
+    if (kind === 'notes') {
+      this.activeRuntime()?.paper.openAbout('log', 'log');
+    }
+  }
+
+  /** 升级后首开：新装只记账；同版不弹；降级也只记账 */
+  private maybeShowChangelog(): void {
+    const version = this.manifest.version;
+    const seen = this.data.changelogSeen || '';
+    if (!seen) {
+      this.data.changelogSeen = version;
+      this.scheduleSave();
+      return;
+    }
+    if (seen === version) return;
+    this.data.changelogSeen = version;
+    this.scheduleSave();
+    if (hasRelease(version)) this.activeRuntime()?.paper.openAbout('log', 'log');
+  }
+
+  /** 公告：按 id 只弹一次，过期由 currentAnnouncement 过滤 */
+  private maybeShowAnnouncement(): void {
+    const data = currentAnnouncement();
+    if (!data || !data.id || data.id === this.data.announcementSeen) return;
+    this.data.announcementSeen = data.id;
+    this.scheduleSave();
+    showAnnouncement({
+      app: this.app,
+      data,
+      onClose: () => {
+        /* 关闭只记账，不重弹 */
+      },
+    });
+  }
+
+  /** 界面语言：auto 跟随 Obsidian，zh / en 强制 */
+  get langPref(): LangPref {
+    return isLangPref(this.data.lang) ? this.data.lang : 'auto';
+  }
+
+  setLangPref(pref: LangPref): void {
+    this.data.lang = pref;
+    initLocale(pref);
+    this.scheduleSave();
+    this.applyBodyAttrs();
+    this.reregisterCommands();
+    /* 内置入口的名字 / 副题在注册时取过 t()，换语言要重注册一遍 */
+    this.registerCompanions();
+    this.renderAll();
+    for (const rt of this.copies.values()) rt.paper.refreshAbout();
+    /* 时间线动作文案是采集时生成的：换语言必须重算，否则旧条目还停在旧语言 */
+    this.timeline?.invalidate();
+    void this.timeline?.refresh(true);
+  }
+
+  private onLocaleChanged(): void {
+    this.reregisterCommands();
+    this.renderAll();
+  }
+
+  /** QQ 群号：在线数据优先，没配用内置号 */
+  qqGroupNumber(): string {
+    return currentBzrData().links.qqGroup || '1130883117';
+  }
+
+  /** 是否已经激活：设置页跳转在没有面板时改用激活窗 */
+  openHomeSettings(): void {
+    const rt = this.activeRuntime();
+    if (rt) rt.paper.openSettings('general');
+    else if (this.activationGate) this.activationGate.show();
+    else new Notice(t('先在入口面板里打开设置'));
+  }
+
+  /** 支持者名单 / 版本号给原生设置页的跳转行做副标题 */
+  patronCount(): number {
+    return currentPatrons().length;
+  }
+
+  repoUrl(): string {
+    return REPO_URL;
   }
 
   /** 当前激活记录；旧数据 / 被手改的 data.json 都按未激活处理 */
@@ -325,7 +537,7 @@ export default class BzHomePlugin extends Plugin {
   getCopyData(copyId: string): CopyData {
     return this.copies.get(copyId)?.data
       ?? (this.data.copies || []).find((c) => c.id === copyId)
-      ?? { id: copyId, name: '主面板' };
+      ?? { id: copyId, name: t('主面板') };
   }
 
   copyName(copyId: string): string {
@@ -425,10 +637,10 @@ export default class BzHomePlugin extends Plugin {
       if (rect) float = { x: rect.x + 28, y: rect.y + 28 };
     }
     // 「主面板 副本 副本」这种叠词没有信息量：去掉尾部副本标记，用编号递增
-    const base = src.data.name.replace(/\s*副本(\s+\d+)?$/, '') || src.data.name;
+    const base = src.data.name.replace(/(?:\s*副本|\s+copy)(?:\s+\d+)?$/i, '') || src.data.name;
     const copy: CopyData = {
       id,
-      name: this.uniqueName(`${base} 副本`),
+      name: this.uniqueName(t('{base} 副本', { base })),
       kind: 'float',
       float,
       floatSize: src.data.floatSize ? { ...src.data.floatSize } : null,
@@ -438,7 +650,7 @@ export default class BzHomePlugin extends Plugin {
     this.activeId = id;
     this.scheduleSave();
     rt.host.showFloat();
-    new Notice(`已复制为「${copy.name}」`);
+    new Notice(t('已复制为「{name}」', { name: copy.name }));
     return rt;
   }
 
@@ -446,7 +658,7 @@ export default class BzHomePlugin extends Plugin {
   createCopy(): CopyRuntime {
     const copy: CopyData = {
       id: this.newCopyId(),
-      name: this.uniqueName('面板'),
+      name: this.uniqueName(t('面板')),
       kind: 'float',
       float: null,
       floatSize: null,
@@ -467,7 +679,7 @@ export default class BzHomePlugin extends Plugin {
 
   deleteCopy(copyId: string): boolean {
     if (this.copies.size <= 1) {
-      new Notice('至少留一个面板，不能删除最后一个');
+      new Notice(t('至少留一个面板，不能删除最后一个'));
       return false;
     }
     const rt = this.copies.get(copyId);
@@ -477,7 +689,7 @@ export default class BzHomePlugin extends Plugin {
     this.data.copies = (this.data.copies || []).filter((c) => c.id !== copyId);
     if (this.activeId === copyId) this.activeId = this.copies.keys().next().value || 'main';
     this.scheduleSave();
-    new Notice(`已删除「${rt.data.name}」`);
+    new Notice(t('已删除「{name}」', { name: rt.data.name }));
     return true;
   }
 
@@ -509,11 +721,9 @@ export default class BzHomePlugin extends Plugin {
       duplicate: () => this.duplicateCopy(copy.id),
       close: () => this.copies.get(copy.id)?.host.close(),
       add: () => paper.openAdd(),
-      about: () => openAboutDialog({
-        version: this.manifest.version,
-        activation: this.activationInfo(),
-      }),
       settings: () => paper.openSettings('general'),
+      update: () => this.updateBanner(),
+      updateAction: (kind) => this.updateBannerAction(kind),
       recent: () => this.recentFor(copy.id),
       timeline: () => this.timelineFor(copy.id),
       timelineLevel: () => this.timelineLevel(),
@@ -587,12 +797,12 @@ export default class BzHomePlugin extends Plugin {
     }
     const target = targetOf(entry);
     if (!target) {
-      new Notice(`「${entry.name}」没有配置执行目标`);
+      new Notice(t('「{name}」没有配置执行目标', { name: entry.name }));
       return;
     }
     if (target.kind === 'command') {
       if (!target.command) {
-        new Notice(`「${entry.name}」缺少命令`);
+        new Notice(t('「{name}」缺少命令', { name: entry.name }));
         return;
       }
       try {
@@ -601,7 +811,7 @@ export default class BzHomePlugin extends Plugin {
         }).commands;
         commands.executeCommandById(target.command);
       } catch (e) {
-        new Notice(`执行「${entry.name}」失败：${String((e as Error)?.message || e)}`);
+        new Notice(t('执行「{name}」失败：{err}', { name: entry.name, err: String((e as Error)?.message || e) }));
       }
       return;
     }
@@ -620,22 +830,22 @@ export default class BzHomePlugin extends Plugin {
     const path = target.path || '';
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
-      new Notice(`找不到文件：${path || '（空路径）'}`);
+      new Notice(t('找不到文件：{path}', { path: path || t('（空路径）') }));
       return;
     }
     if (READER_EXTENSIONS.has(file.extension.toLowerCase())) {
       const result = await this.openBookWithReader(path);
       if (result === 'opened') return;
       if (result === 'no-reader') {
-        new Notice(`打开「${file.name}」需要安装并启用 bz Reader`);
+        new Notice(t('打开「{name}」需要安装并启用 bz Reader', { name: file.name }));
         return;
       }
       if (result === 'not-indexed') {
-        new Notice(`bz Reader 还没收录「${file.name}」，请先在 Reader 书架中导入`);
+        new Notice(t('bz Reader 还没收录「{name}」，请先在 Reader 书架中导入', { name: file.name }));
         return;
       }
       /* 书类文件只交给 Reader：失败时不再让 Obsidian 去开二进制，避免打开一堆乱码 */
-      new Notice(`bz Reader 打开「${file.name}」失败，请到 Reader 里重试或检查文件`);
+      new Notice(t('bz Reader 打开「{name}」失败，请到 Reader 里重试或检查文件', { name: file.name }));
       return;
     }
     // 视频不进 Obsidian 标签页：交系统默认播放器，失败再回退 Electron shell
@@ -658,7 +868,7 @@ export default class BzHomePlugin extends Plugin {
           /* 落到下面统一提示 */
         }
       }
-      new Notice(`打开「${entry.name}」失败：${String((e as Error)?.message || e)}`);
+      new Notice(t('打开「{name}」失败：{err}', { name: entry.name, err: String((e as Error)?.message || e) }));
     }
   }
 
@@ -687,7 +897,7 @@ export default class BzHomePlugin extends Plugin {
         /* 落到统一提示 */
       }
     }
-    new Notice(`打开「${file.name}」失败：未找到可用的默认播放器`);
+    new Notice(t('打开「{name}」失败：未找到可用的默认播放器', { name: file.name }));
   }
 
   /**
@@ -720,7 +930,7 @@ export default class BzHomePlugin extends Plugin {
   private async openExternal(raw: string): Promise<void> {
     const url = raw.trim();
     if (!isSafeExternalUrl(url)) {
-      new Notice('只支持 http(s) / obsidian / mailto 链接');
+      new Notice(t('只支持 http(s) / obsidian / mailto 链接'));
       return;
     }
     const req = (window as unknown as { require?: (id: string) => unknown }).require;
@@ -739,12 +949,12 @@ export default class BzHomePlugin extends Plugin {
   private async runScript(entry: BzHomeEntry, target: EntryTarget): Promise<void> {
     const path = target.path || '';
     if (!path.toLowerCase().endsWith('.js')) {
-      new Notice('脚本入口只执行 .js 文件');
+      new Notice(t('脚本入口只执行 .js 文件'));
       return;
     }
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
-      new Notice(`找不到脚本：${path}`);
+      new Notice(t('找不到脚本：{path}', { path }));
       return;
     }
     if (this.data.confirmScripts !== false && !this.scriptConfirmed) {
@@ -753,7 +963,7 @@ export default class BzHomePlugin extends Plugin {
     }
     const req = (window as unknown as { require?: (id: string) => unknown }).require;
     if (typeof req !== 'function') {
-      new Notice('当前环境不支持执行脚本（需要桌面端）');
+      new Notice(t('当前环境不支持执行脚本（需要桌面端）'));
       return;
     }
     try {
@@ -765,10 +975,10 @@ export default class BzHomePlugin extends Plugin {
         `"use strict";\nreturn (async () => {\n${source}\n})();`,
       );
       await runner.call(this, this.app, entry, req);
-      new Notice(`脚本已执行：${entry.name}`);
+      new Notice(t('脚本已执行：{name}', { name: entry.name }));
     } catch (e) {
-      console.error('[bz-home] 脚本执行失败', e);
-      new Notice(`脚本执行失败：${String((e as Error)?.message || e)}`);
+      console.error('[bz-home] script failed', e);
+      new Notice(t('脚本执行失败：{err}', { err: String((e as Error)?.message || e) }));
     }
   }
 
@@ -781,10 +991,9 @@ export default class BzHomePlugin extends Plugin {
         resolve(ok);
       };
       new ConfirmModal(this.app, {
-        title: '执行库内脚本',
-        body: `「${name}」会执行 ${path} 里的 JavaScript。脚本能读写本机文件、调用 Obsidian API，`
-          + '只运行你信任的脚本。',
-        cta: '执行',
+        title: t('执行库内脚本'),
+        body: t('「{name}」会执行 {path} 里的 JavaScript。脚本能读写本机文件、调用 Obsidian API，只运行你信任的脚本。', { name, path }),
+        cta: t('执行'),
         onConfirm: () => finish(true),
         onCancel: () => finish(false),
       }).open();
@@ -804,32 +1013,32 @@ export default class BzHomePlugin extends Plugin {
   }): boolean {
     const name = form.name.trim();
     if (!name) {
-      new Notice('给入口起个名字');
+      new Notice(t('给入口起个名字'));
       return false;
     }
     let target: EntryTarget;
     if (form.kind === 'command') {
       const command = (form.path || '').trim();
       if (!command) {
-        new Notice('命令入口需要命令 id');
+        new Notice(t('命令入口需要命令 id'));
         return false;
       }
       target = { kind: 'command', command };
     } else if (form.kind === 'link') {
       const url = (form.url || '').trim();
       if (!isSafeExternalUrl(url)) {
-        new Notice('链接只支持 http(s) / obsidian / mailto');
+        new Notice(t('链接只支持 http(s) / obsidian / mailto'));
         return false;
       }
       target = { kind: 'link', url };
     } else {
       const path = (form.path || '').trim();
       if (!path) {
-        new Notice('先选一个库内文件');
+        new Notice(t('先选一个库内文件'));
         return false;
       }
       if (form.kind === 'script' && !path.toLowerCase().endsWith('.js')) {
-        new Notice('脚本入口只接受 .js 文件');
+        new Notice(t('脚本入口只接受 .js 文件'));
         return false;
       }
       target = { kind: form.kind, path };
@@ -854,7 +1063,7 @@ export default class BzHomePlugin extends Plugin {
         this.registerStoredEntry(existing, index);
         this.scheduleSave();
         this.refreshEntries();
-        new Notice(`入口已存在「${existing.name}」`);
+        new Notice(t('入口已存在「{name}」', { name: existing.name }));
         return true;
       }
     }
@@ -862,7 +1071,7 @@ export default class BzHomePlugin extends Plugin {
     this.registerStoredEntry(stored, (this.data.custom.length - 1));
     this.scheduleSave();
     this.refreshEntries();
-    new Notice(`已添加入口「${name}」`);
+    new Notice(t('已添加入口「{name}」', { name }));
     return true;
   }
 
@@ -1106,10 +1315,10 @@ export default class BzHomePlugin extends Plugin {
     COMPANIONS.forEach((spec) => {
       this.registry.register({
         id: spec.id,
-        name: spec.entryName,
+        name: t(spec.entryName),
         icon: spec.icon,
         color: COMPANION_COLOR[spec.id],
-        desc: spec.desc,
+        desc: t(spec.desc),
         owner: 'companion',
         order: COMPANION_ORDER[spec.id] ?? 900,
         run: () => void this.openCompanion(spec),
@@ -1122,10 +1331,10 @@ export default class BzHomePlugin extends Plugin {
     const spec = companionOf(entry.id);
     if (spec) {
       const state = this.companionStates.get(entry.id);
-      if (!state) return spec.desc;
-      if (!isCompanionHealthy(state)) return '未安装';
-      if (!state.enabled) return '已停用';
-      return spec.desc;
+      if (!state) return t(spec.desc);
+      if (!isCompanionHealthy(state)) return t('未安装');
+      if (!state.enabled) return t('已停用');
+      return t(spec.desc);
     }
     const desc = (entry.desc || '').trim();
     if (desc) return desc;
@@ -1145,8 +1354,8 @@ export default class BzHomePlugin extends Plugin {
   /** hover 行时徽章换成的下一步文案 */
   private badgeAction(entry: BzHomeEntry): string | undefined {
     const kind = this.badgeKind(entry);
-    if (kind === 'warn') return '点击安装 →';
-    if (kind === 'off') return '点击启用 →';
+    if (kind === 'warn') return t('点击安装 →');
+    if (kind === 'off') return t('点击启用 →');
     return undefined;
   }
 
@@ -1190,16 +1399,20 @@ export default class BzHomePlugin extends Plugin {
   private relativeTime(at: number): string {
     const now = Date.now();
     const min = Math.floor(Math.max(0, now - at) / 60000);
-    if (min < 1) return '刚刚';
-    if (min < 60) return `${min} 分钟前`;
+    if (min < 1) return t('刚刚');
+    if (min < 60) return t('{n} 分钟前', { n: min });
     const today = new Date();
     const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-    if (at >= startToday) return `${Math.max(1, Math.floor(min / 60))} 小时前`;
-    if (at >= startToday - 86400000) return '昨天';
+    if (at >= startToday) return t('{n} 小时前', { n: Math.max(1, Math.floor(min / 60)) });
+    if (at >= startToday - 86400000) return t('昨天');
     const days = Math.floor((startToday - at) / 86400000);
-    if (days < 7) return `周${'日一二三四五六'[new Date(at).getDay()]}`;
-    if (days < 14) return '上周';
-    return `${Math.floor(days / 7)} 周前`;
+    if (days < 7) {
+      return locale() === 'en'
+        ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(at).getDay()]
+        : t('周{wd}', { wd: '日一二三四五六'[new Date(at).getDay()] });
+    }
+    if (days < 14) return t('上周');
+    return t('{n} 周前', { n: Math.floor(days / 7) });
   }
 
   /** 时间线：动态现算的 L2 优先；没有数据时回退本机打开记录（L1），正文不搬 */
@@ -1221,13 +1434,13 @@ export default class BzHomePlugin extends Plugin {
       const entry = visible.get(r.id);
       if (!entry) continue;
       const target = targetOf(entry);
-      const verb = target?.kind === 'command' || target?.kind === 'script' ? '运行' : '打开';
+      const verb = target?.kind === 'command' || target?.kind === 'script' ? t('运行') : t('打开');
       out.push({
         day: this.timelineDay(r.at),
         time: this.timelineTime(r.at),
         name: entry.name,
         title: verb,
-        sub: badgeOfTarget(entry) || entry.desc || '入口',
+        sub: badgeOfTarget(entry) || entry.desc || t('入口'),
         color: entry.color || (target ? TARGET_COLOR[target.kind] : undefined),
         at: r.at,
       });
@@ -1246,22 +1459,22 @@ export default class BzHomePlugin extends Plugin {
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     if (at >= today) return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    if (at >= today - 86400000) return '昨天';
-    return `${d.getMonth() + 1}月${d.getDate()}日`;
+    if (at >= today - 86400000) return t('昨天');
+    return t('{m}月{d}日', { m: d.getMonth() + 1, d: d.getDate() });
   }
 
   private timelineDay(at: number): string {
     const d = new Date(at);
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    if (at >= today) return '今天';
-    if (at >= today - 86400000) return '昨天';
-    return `${d.getMonth() + 1}月${d.getDate()}日`;
+    if (at >= today) return t('今天');
+    if (at >= today - 86400000) return t('昨天');
+    return t('{m}月{d}日', { m: d.getMonth() + 1, d: d.getDate() });
   }
 
   private timelineLevel(): string {
-    if (!this.recordTimeline) return 'L1 · 打开记录';
-    return (this.timeline?.items().length ?? 0) > 0 ? 'L2 · 动作级' : 'L1 · 打开记录';
+    if (!this.recordTimeline) return t('L1 · 打开记录');
+    return (this.timeline?.items().length ?? 0) > 0 ? t('L2 · 动作级') : t('L1 · 打开记录');
   }
 
   /** 面板 show 时催一次：会话缓存立即用，没有才在后台现算 */
@@ -1334,7 +1547,7 @@ export default class BzHomePlugin extends Plugin {
     }
     if (kind === 'search') {
       const ok = this.execCommand('global-search:open');
-      if (!ok) new Notice('全局搜索没有启用');
+      if (!ok) new Notice(t('全局搜索没有启用'));
       return;
     }
     void this.createQuickNote();
@@ -1353,7 +1566,7 @@ export default class BzHomePlugin extends Plugin {
 
   private async createQuickNote(): Promise<void> {
     const folder = this.app.workspace.getActiveFile()?.parent?.path || '';
-    const base = folder ? `${folder}/未命名` : '未命名';
+    const base = folder ? `${folder}/${t('未命名')}` : t('未命名');
     let path = `${base}.md`;
     let n = 1;
     while (this.app.vault.getAbstractFileByPath(path)) path = `${base} ${++n}.md`;
@@ -1361,7 +1574,7 @@ export default class BzHomePlugin extends Plugin {
       const file = await this.app.vault.create(path, '');
       await this.app.workspace.getLeaf('tab').openFile(file);
     } catch (e) {
-      new Notice(`新建笔记失败：${String((e as Error)?.message || e)}`);
+      new Notice(t('新建笔记失败：{err}', { err: String((e as Error)?.message || e) }));
     }
   }
 
@@ -1414,7 +1627,7 @@ export default class BzHomePlugin extends Plugin {
     if (!state.enabled || !loaded) {
       const ok = await enableCompanion(this.app, spec);
       if (!ok) {
-        new Notice(`${spec.name} 已安装，但没能自动启用：到「设置 → 第三方插件」里启用`);
+        new Notice(t('{name} 已安装，但没能自动启用：到「设置 → 第三方插件」里启用', { name: spec.name }));
         return;
       }
       void this.refreshCompanions();
@@ -1427,14 +1640,14 @@ export default class BzHomePlugin extends Plugin {
     this.hideForLaunch();
     const ready = await waitForCommand(this.app, spec.command, COMMAND_WAIT_MS);
     if (!ready) {
-      new Notice(`${spec.name} 已就绪，但主面板没能自动打开：从它自己的侧边栏图标或命令面板进入`);
+      new Notice(t('{name} 已就绪，但主面板没能自动打开：从它自己的侧边栏图标或命令面板进入', { name: spec.name }));
       return;
     }
     try {
       const commands = (this.app as unknown as { commands: { executeCommandById: (id: string) => unknown } }).commands;
       commands.executeCommandById(spec.command);
     } catch (e) {
-      new Notice(`打开 ${spec.name} 失败：${String((e as Error)?.message || e)}`);
+      new Notice(t('打开 {name} 失败：{err}', { name: spec.name, err: String((e as Error)?.message || e) }));
     }
   }
 
@@ -1446,76 +1659,65 @@ export default class BzHomePlugin extends Plugin {
 
   private registerCommands(): void {
     const activeHost = () => this.activeRuntime()?.host;
-    this.addCommand({ id: 'open', name: '打开入口面板', callback: () => activeHost()?.open() });
-    this.addCommand({ id: 'place-float', name: '停靠：浮窗', callback: () => void activeHost()?.place('float') });
-    this.addCommand({ id: 'place-left', name: '停靠：左栏页', callback: () => void activeHost()?.place('left') });
-    this.addCommand({ id: 'place-right', name: '停靠：右栏页', callback: () => void activeHost()?.place('right') });
-    this.addCommand({ id: 'place-tab', name: '停靠：标签页', callback: () => void activeHost()?.place('tab') });
-    this.addCommand({ id: 'place-bottom', name: '停靠：底栏', callback: () => void activeHost()?.place('bottom') });
-    this.addCommand({ id: 'place-island', name: '停靠：灵动岛', callback: () => void activeHost()?.place('island') });
-    this.addCommand({ id: 'place-edge-left', name: '停靠：左贴边', callback: () => void activeHost()?.place('edge-left') });
-    this.addCommand({ id: 'place-edge-right', name: '停靠：右贴边', callback: () => void activeHost()?.place('edge-right') });
-    this.addCommand({ id: 'place-ribbon', name: '停靠：图标区', callback: () => void activeHost()?.place('ribbon') });
-    this.addCommand({ id: 'place-statusbar', name: '停靠：状态栏', callback: () => void activeHost()?.place('statusbar') });
-    this.addCommand({ id: 'place-header', name: '停靠：页眉图标', callback: () => void activeHost()?.place('header') });
-    this.addCommand({
-      id: 'duplicate-copy',
-      name: '复制当前面板',
-      callback: () => this.duplicateCopy(this.activeId),
-    });
-    this.addCommand({
-      id: 'new-copy',
-      name: '新建空白面板',
-      callback: () => {
+    const place = (kind: HostKind) => void activeHost()?.place(kind);
+    const defs: Array<[string, string, () => void]> = [
+      ['open', t('打开入口面板'), () => activeHost()?.open()],
+      ['place-float', t('停靠：浮窗'), () => place('float')],
+      ['place-left', t('停靠：左栏页'), () => place('left')],
+      ['place-right', t('停靠：右栏页'), () => place('right')],
+      ['place-tab', t('停靠：标签页'), () => place('tab')],
+      ['place-bottom', t('停靠：底栏'), () => place('bottom')],
+      ['place-island', t('停靠：灵动岛'), () => place('island')],
+      ['place-edge-left', t('停靠：左贴边'), () => place('edge-left')],
+      ['place-edge-right', t('停靠：右贴边'), () => place('edge-right')],
+      ['place-ribbon', t('停靠：图标区'), () => place('ribbon')],
+      ['place-statusbar', t('停靠：状态栏'), () => place('statusbar')],
+      ['place-header', t('停靠：页眉图标'), () => place('header')],
+      ['duplicate-copy', t('复制当前面板'), () => this.duplicateCopy(this.activeId)],
+      ['new-copy', t('新建空白面板'), () => {
         const rt = this.createCopy();
-        new Notice(`已新建「${rt.data.name}」`);
-      },
-    });
-    this.addCommand({
-      id: 'next-copy',
-      name: '切换下一个面板',
-      callback: () => {
+        new Notice(t('已新建「{name}」', { name: rt.data.name }));
+      }],
+      ['next-copy', t('切换下一个面板'), () => {
         const ids = [...this.copies.keys()];
         if (!ids.length) return;
         const i = ids.indexOf(this.activeId);
         const next = ids[(i + 1) % ids.length];
         this.setActiveCopy(next);
         this.copies.get(next)?.host.open();
-        new Notice(`当前面板：${this.copyName(next)}`);
-      },
-    });
-    this.addCommand({
-      id: 'add-entry',
-      name: '添加内容入口',
-      callback: () => this.activeRuntime()?.paper.openAdd(),
-    });
-    this.addCommand({
-      id: 'add-file-entry',
-      name: '添加文件为入口',
-      callback: () => this.pickFileForEntry(),
-    });
-    this.addCommand({
-      id: 'add-current-note',
-      name: '把当前笔记添加为入口',
-      callback: () => {
+        new Notice(t('当前面板：{name}', { name: this.copyName(next) }));
+      }],
+      ['add-entry', t('添加内容入口'), () => this.activeRuntime()?.paper.openAdd()],
+      ['add-file-entry', t('添加文件为入口'), () => this.pickFileForEntry()],
+      ['add-current-note', t('把当前笔记添加为入口'), () => {
         const file = this.app.workspace.getActiveFile();
         if (!(file instanceof TFile)) {
-          new Notice('先打开一篇笔记');
+          new Notice(t('先打开一篇笔记'));
           return;
         }
         this.activeRuntime()?.paper.openAddForPath(file.path);
-      },
-    });
-    this.addCommand({
-      id: 'rescan-entries',
-      name: '重新扫描入口',
-      callback: () => {
+      }],
+      ['rescan-entries', t('重新扫描入口'), () => {
         const n = this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
         void this.refreshCompanions();
         this.refreshEntries();
-        new Notice(n > 0 ? `新增 ${n} 个入口` : '没有发现新入口');
-      },
-    });
+        new Notice(n > 0 ? t('新增 {n} 个入口', { n }) : t('没有发现新入口'));
+      }],
+    ];
+    this.commandIds = [];
+    for (const [id, name, callback] of defs) {
+      this.addCommand({ id, name, callback });
+      this.commandIds.push(id);
+    }
+  }
+
+  /** 语言切换后命令名要跟着换：先摘掉旧命令，再按当前语言重注册 */
+  private reregisterCommands(): void {
+    if (!this.commandIds.length) return;
+    const commands = (this.app as unknown as { commands?: { removeCommand?: (id: string) => void } }).commands;
+    for (const id of this.commandIds) commands?.removeCommand?.(`${this.manifest.id}:${id}`);
+    this.commandIds = [];
+    this.registerCommands();
   }
 
   /* ---------------- 数据 ---------------- */
@@ -1662,7 +1864,7 @@ export default class BzHomePlugin extends Plugin {
         if (!item || typeof item.id !== 'string' || !item.id) continue;
         copies.push({
           id: item.id,
-          name: String(item.name || '面板'),
+          name: String(item.name || t('面板')),
           kind: typeof item.kind === 'string' ? item.kind : 'float',
           float: item.float && Number.isFinite(item.float.x) && Number.isFinite(item.float.y)
             ? { x: item.float.x, y: item.float.y }
@@ -1679,7 +1881,7 @@ export default class BzHomePlugin extends Plugin {
     if (!copies.length) {
       copies.push({
         id: 'main',
-        name: '主面板',
+        name: t('主面板'),
         kind: typeof data.kind === 'string' ? data.kind : 'float',
         float: data.float && Number.isFinite(data.float.x) && Number.isFinite(data.float.y)
           ? { x: data.float.x, y: data.float.y }
@@ -1716,6 +1918,9 @@ export default class BzHomePlugin extends Plugin {
     data.density = data.density === 'comfort' ? 'comfort' : 'normal';
     data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
     if (!isActivationRecord(data.activation)) delete data.activation;
+    data.lang = isLangPref(data.lang) ? data.lang : 'auto';
+    data.changelogSeen = typeof data.changelogSeen === 'string' ? data.changelogSeen : '';
+    data.announcementSeen = typeof data.announcementSeen === 'string' ? data.announcementSeen : '';
     data.active = typeof data.active === 'string' && copies.some((c) => c.id === data.active)
       ? data.active
       : copies[0].id;
@@ -1743,7 +1948,7 @@ export default class BzHomePlugin extends Plugin {
     delete this.data.float;
     delete this.data.floatSize;
     delete this.data.hidden;
-    void this.saveData(this.data).catch((e) => console.error('[bz-home] 保存数据失败', e));
+    void this.saveData(this.data).catch((e) => console.error('[bz-home] save failed', e));
   }
 
   /* ---------------- 全局桥 ---------------- */

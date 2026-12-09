@@ -10,6 +10,7 @@
  * 三个插件的差异全在 COMPANIONS 的三行数据里，加第四个插件只加一行。
  */
 import { requestUrl } from 'obsidian';
+import { t } from './i18n';
 
 /* ==================== 插件描述 ==================== */
 
@@ -243,10 +244,10 @@ export function isCompanionHealthy(state: CompanionState): boolean {
 
 /** 入口行尾的灰字（未装时提示安装；已装未启用时提示启用） */
 export function companionBadge(state: CompanionState | null | undefined, spec: CompanionSpec): string {
-  if (!state) return spec.desc;
-  if (!isCompanionHealthy(state)) return '未安装 · 点击安装';
-  if (!state.enabled) return '已安装 · 点击启用';
-  return spec.desc;
+  if (!state) return t(spec.desc);
+  if (!isCompanionHealthy(state)) return t('未安装 · 点击安装');
+  if (!state.enabled) return t('已安装 · 点击启用');
+  return t(spec.desc);
 }
 
 /* ==================== 最新版（GitHub 主 → 码云备） ==================== */
@@ -294,7 +295,7 @@ function giteeBaseOf(spec: CompanionSpec): string {
 }
 
 async function fetchLatestFromGithub(spec: CompanionSpec): Promise<CompanionRelease> {
-  const text = await fetchText(`${githubLatestOf(spec)}/manifest.json`, MANIFEST_TIMEOUT_MS, `${spec.name} 最新版清单`);
+  const text = await fetchText(`${githubLatestOf(spec)}/manifest.json`, MANIFEST_TIMEOUT_MS, t('{name} 最新版清单', { name: spec.name }));
   const { version } = parseManifest(text, 'GitHub', spec);
   return { version, manifestText: text, tag: version, via: 'github' };
 }
@@ -518,15 +519,15 @@ async function installOne(
 ): Promise<CompanionInstallResult> {
   const stage = (text: string): void => hooks.onStage?.(text);
 
-  stage('获取最新版…');
+  stage(t('获取最新版…'));
   const release = await fetchLatest(spec);
 
-  stage(`下载 ${release.version}…`);
+  stage(t('下载 {v}…', { v: release.version }));
   const assets = await downloadAssets(spec, release.tag);
   assertAsset('main.js', assets.mainJs, 1000);
   assertAsset('styles.css', assets.styles, 1);
 
-  stage('写入插件目录…');
+  stage(t('写入插件目录…'));
   const dir = pluginDirOf(app, spec);
   await ensureDir(app, dir);
   // manifest 最后写：中途失败时 Obsidian 仍按旧版加载，不会留下「声称装好却打不开」的坏条目
@@ -534,7 +535,7 @@ async function installOne(
   await writeVaultText(app, `${dir}/styles.css`, assets.styles);
   await writeVaultText(app, `${dir}/manifest.json`, release.manifestText);
 
-  stage('核对安装结果…');
+  stage(t('核对安装结果…'));
   const check = await readCompanionState(app, spec);
   if (!check.installed || compareVersions(check.version, release.version) !== 0) {
     throw new Error(
@@ -542,7 +543,7 @@ async function installOne(
     );
   }
 
-  stage('启用插件…');
+  stage(t('启用插件…'));
   const enabled = await enablePlugin(app, spec);
   return { version: release.version, dir, enabled, via: assets.via };
 }

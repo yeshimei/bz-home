@@ -6,6 +6,7 @@
  * ============================================================ */
 import nacl from 'tweetnacl';
 import { brandHtml, iconHtml } from './panel';
+import { t } from './i18n';
 
 export type ActivationKind = 'beta' | 'patron';
 
@@ -162,27 +163,27 @@ export class ActivationGate {
     const layer = document.createElement('div');
     layer.className = 'bzhm-mdl-layer bzhm-activate-layer';
     layer.innerHTML = `
-      <div class="bzhm-mdl-card bzhm-mdl-card--activate" role="dialog" aria-modal="true" aria-label="bz home 内测激活">
-        <button type="button" class="bzhm-mdl-x bzhm-activate-x" data-act-close aria-label="关闭" title="关闭">${iconHtml('x', 16)}</button>
+      <div class="bzhm-mdl-card bzhm-mdl-card--activate" role="dialog" aria-modal="true" aria-label="${t('bz home 内测激活')}">
+        <button type="button" class="bzhm-mdl-x bzhm-activate-x" data-act-close aria-label="${t('关闭')}" title="${t('关闭')}">${iconHtml('x', 16)}</button>
         <div class="bzhm-activate-hero">
           <span class="bzhm-activate-logo">${brandHtml(24)}</span>
           <div class="bzhm-activate-kicker">BZ HOME</div>
         </div>
         <div class="bzhm-activate-body">
-          <h3>输入内测码或<button type="button" class="bzhm-activate-patron-link" data-act-sponsor title="去链动小铺获取赞助人激活码">赞助人激活码${iconHtml('link', 11)}</button></h3>
+          <h3>${t('输入内测码或')}<button type="button" class="bzhm-activate-patron-link" data-act-sponsor title="${t('去链动小铺获取赞助人激活码')}">${t('赞助人激活码')}${iconHtml('link', 11)}</button></h3>
           <label class="bzhm-activate-field">
-            <input type="text" data-act-input placeholder="粘贴激活码" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="内测码或赞助人激活码">
+            <input type="text" data-act-input placeholder="${t('粘贴激活码')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${t('内测码或赞助人激活码')}">
           </label>
           <p class="bzhm-activate-err" data-act-err role="alert"></p>
-          <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary bzhm-activate-submit" data-act-submit>进入内测</button>
+          <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary bzhm-activate-submit" data-act-submit>${t('进入内测')}</button>
           <div class="bzhm-activate-ways">
-            <span>没有码？进 QQ 群领码</span>
-            <button type="button" class="bzhm-activate-qq" data-act-qq aria-label="复制 QQ 群号 ${QQ_GROUP}" title="点击复制群号">
+            <span>${t('没有码？进 QQ 群领码')}</span>
+            <button type="button" class="bzhm-activate-qq" data-act-qq aria-label="${t('复制 QQ 群号 {n}', { n: QQ_GROUP })}" title="${t('点击复制群号')}">
               <i class="bzhm-activate-qq-dot"></i>${QQ_GROUP}
-              <span class="bzhm-activate-qq-copy" data-act-qq-copy aria-live="polite">复制</span>
+              <span class="bzhm-activate-qq-copy" data-act-qq-copy aria-live="polite">${t('复制')}</span>
             </button>
           </div>
-          <p class="bzhm-activate-note">正式版将作为免费插件开放使用。</p>
+          <p class="bzhm-activate-note">${t('正式版将作为免费插件开放使用。')}</p>
         </div>
       </div>`;
     this.layer = layer;
@@ -191,7 +192,7 @@ export class ActivationGate {
     const submit = (): void => {
       const record = resolveActivationCode(input?.value || '');
       if (!record) {
-        if (err) err.textContent = '内测码无效，请检查后重试。';
+        if (err) err.textContent = t('内测码无效，请检查后重试。');
         layer.classList.add('bzhm-activate-invalid');
         layer.classList.remove('bzhm-activate-shake');
         void layer.offsetWidth;
@@ -235,13 +236,13 @@ export class ActivationGate {
     qq?.addEventListener('click', async () => {
       try {
         await copyText(QQ_GROUP);
-        if (qqCopy) qqCopy.textContent = '已复制';
+        if (qqCopy) qqCopy.textContent = t('已复制');
       } catch {
-        if (qqCopy) qqCopy.textContent = '复制失败';
+        if (qqCopy) qqCopy.textContent = t('复制失败');
       }
       window.clearTimeout(qqTimer);
       qqTimer = window.setTimeout(() => {
-        if (qqCopy) qqCopy.textContent = '复制';
+        if (qqCopy) qqCopy.textContent = t('复制');
       }, 1400);
     });
     layer.querySelector('[data-act-sponsor]')?.addEventListener('click', (e) => {

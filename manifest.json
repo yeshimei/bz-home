@@ -1,7 +1,7 @@
 {
   "id": "bz-home",
   "name": "bz home",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.4.0",
   "description": "可停靠的内容首页：浮窗、侧栏、标签页、底栏、灵动岛，一份内容拖到哪儿变成哪儿。",
   "author": "叫我包仔",

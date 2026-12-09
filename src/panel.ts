@@ -11,6 +11,7 @@
  */
 import { Platform, setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
+import { t, tn, locale } from './i18n';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -56,8 +57,10 @@ export interface PanelApi {
   close?(): void;
   /** 入口列标题右侧的加号 */
   add?(panelEl: HTMLElement): void;
-  /** 入口列顶部的「关于」：版本、支持作者、更新日志 */
-  about?(): void;
+  /** 顶部更新提示：有新版本才返回；没有就不占位 */
+  update?(): { latest: string; current: string } | null;
+  /** 更新提示上的动作：看日志 / 忽略这一版 */
+  updateAction?(kind: 'notes' | 'ignore'): void;
   /** 右上角齿轮：纸感设置层 */
   settings?(panelEl: HTMLElement): void;
   /** 最近打开过的入口（最多 4 条；时间线缺数据时回退用） */
@@ -169,7 +172,18 @@ const ENTRY_ICON: Record<string, string> = {
   'bz-cinema-open': 'film',
 };
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEKDAYS_ZH = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEKDAYS_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** 周历格里的短名：中文一个字，英文三个字母 */
+function weekdayShort(index: number): string {
+  return locale() === 'en' ? WEEKDAYS_EN[index].slice(0, 3) : WEEKDAYS_ZH[index];
+}
+
+function weekdayAria(index: number): string {
+  return locale() === 'en' ? WEEKDAYS_EN[index] : t('周{wd}', { wd: WEEKDAYS_ZH[index] });
+}
+
 
 const SPLIT_KEY = 'bz-home-panel-split';
 const DEFAULT_SPLIT = 0.46;
@@ -228,9 +242,9 @@ function dayKeyOf(ts: number): string {
 export class Panel {
   root: HTMLElement | null = null;
   private api: PanelApi;
-  private hostLabel = '浮窗';
+  private hostLabel = t('浮窗');
   private hostKind = 'float';
-  private copyName = '面板';
+  private copyName = t('面板');
   /** 入口列表的滚动位置：形态切换只搬 DOM，不该回到顶部 */
   private listScroll = 0;
   /** 时间线滚动位置，同理 */
@@ -258,7 +272,7 @@ export class Panel {
 
   constructor(api: PanelApi) {
     this.api = api;
-    this.copyName = api.copyName || '面板';
+    this.copyName = api.copyName || t('面板');
   }
 
   /** 建根（幂等）；返回内容根 */
@@ -346,6 +360,7 @@ export class Panel {
     this.renderEntries();
     this.renderTimeline();
     this.renderMeta();
+    this.renderUpdate();
   }
 
   /** 只重画入口列（注册表 / 显隐 / 顺序 / 徽章状态变化） */
@@ -407,8 +422,8 @@ export class Panel {
     const raw: PanelTimelineItem[] = this.api.timeline?.() ?? (this.api.recent?.() ?? []).map((r) => ({
       time: r.time,
       name: r.entry.name,
-      title: '打开',
-      sub: r.entry.desc || '最近动作',
+      title: t('打开'),
+      sub: r.entry.desc || t('最近动作'),
       color: r.entry.color,
     }));
     const items = this.selectedDay
@@ -419,28 +434,28 @@ export class Panel {
     if (cnt) {
       if (this.selectedDay) {
         const d = new Date(`${this.selectedDay}T00:00:00`);
-        cnt.textContent = `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} · ${items.length} 件`;
+        cnt.textContent = `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} · ${tn(items.length, '{n} 件', '{n} action', '{n} actions')}`;
       } else if (pending && !raw.length) {
-        cnt.textContent = '汇入中';
+        cnt.textContent = t('汇入中');
       } else {
-        const todayCount = raw.filter((x) => !x.day || x.day === '今天').length;
-        cnt.textContent = `今天 ${todayCount} 件`;
+        const todayCount = raw.filter((x) => !x.day || x.day === t('今天')).length;
+        cnt.textContent = tn(todayCount, '今天 {n} 件', '{n} action today', '{n} actions today');
       }
     }
     const level = root.querySelector<HTMLElement>('[data-tl-level]');
-    if (level) level.textContent = this.api.timelineLevel?.() || 'L1 · 打开记录';
+    if (level) level.textContent = this.api.timelineLevel?.() || t('L1 · 打开记录');
 
     if (!items.length) {
       this.tlKeys.clear();
       list.classList.add('bzhm-tl-list--empty');
       list.replaceChildren();
       if (pending) {
-        list.innerHTML = '<div class="bzhm-tl-empty bzhm-tl-empty--loading">'
-          + '<span class="bzhm-tl-wait" aria-hidden="true"></span>正在汇入…</div>';
+        list.innerHTML = `<div class="bzhm-tl-empty bzhm-tl-empty--loading">`
+          + `<span class="bzhm-tl-wait" aria-hidden="true"></span>${t('正在汇入…')}</div>`;
       } else {
         list.innerHTML = this.selectedDay
-          ? '<div class="bzhm-tl-empty">这一天没有记录</div>'
-          : '<div class="bzhm-tl-empty">还没有动作</div>';
+          ? `<div class="bzhm-tl-empty">${t('这一天没有记录')}</div>`
+          : `<div class="bzhm-tl-empty">${t('还没有动作')}</div>`;
       }
       list.scrollTop = 0;
     } else {
@@ -453,9 +468,9 @@ export class Panel {
         if (it.day && it.day !== lastDay) {
           lastDay = it.day;
           /* 顶部已经写了「今天 N 件」，今天不再重复日头；只有昨天及更早才打分隔 */
-          if (it.day !== '今天') {
+          if (it.day !== t('今天')) {
             const n = items.filter((x) => x.day === it.day).length;
-            html.push(`<div class="bzhm-tl-day"><span>${escapeHtml(it.day)}</span><span class="bzhm-mono">${n} 件</span></div>`);
+            html.push(`<div class="bzhm-tl-day"><span>${escapeHtml(it.day)}</span><span class="bzhm-mono">${tn(n, '{n} 件', '{n} action', '{n} actions')}</span></div>`);
           }
         }
         const fresh = streaming && !!it.key && this.tlKeys.size > 0 && !this.tlKeys.has(it.key);
@@ -478,29 +493,71 @@ export class Panel {
     const err = this.api.timelineError?.() === true;
     const pending = this.api.timelinePending?.() === true;
     const progress = pending ? (this.api.timelineProgress?.() || '') : '';
-    const busyText = progress && !progress.startsWith('0/') ? `正在汇入 ${progress}` : '正在汇入中';
+    const busyText = progress && !progress.startsWith('0/')
+      ? t('正在汇入 {p}', { p: progress })
+      : t('正在汇入中');
     const state = err ? 'err' : (pending || hot > 0) ? 'on' : 'off';
 
     const metaText = root.querySelector<HTMLElement>('[data-meta-t]');
     if (metaText) {
       metaText.textContent = err
-        ? '时间线读取失败'
+        ? t('时间线读取失败')
         : pending
           ? busyText
-          : hot > 0 ? `${hot} 个域今天有动静` : '今天还没有动静';
+          : hot > 0 ? t('{n} 个域今天有动静', { n: hot }) : t('今天还没有动静');
     }
     this.setLiveDot(root.querySelector<HTMLElement>('[data-meta-dot]'), state);
 
     const liveText = root.querySelector<HTMLElement>('[data-tl-live]');
     if (liveText) {
-      liveText.textContent = err ? '读取失败' : pending ? '汇入中' : hot > 0 ? `${hot} 个域` : '没有动静';
+      liveText.textContent = err
+        ? t('读取失败')
+        : pending ? t('汇入中') : hot > 0 ? t('{n} 个域', { n: hot }) : t('没有动静');
     }
     this.setLiveDot(root.querySelector<HTMLElement>('[data-tl-dot]'), state);
+
+    /* 换语言时把周历短名与日期里的星期一起改掉（按钮事件保持原绑定，不重建 DOM） */
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((el) => {
+      const key = el.dataset.day || '';
+      const parts = key.split('-').map(Number);
+      if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return;
+      const idx = (new Date(parts[0], parts[1] - 1, parts[2]).getDay() + 6) % 7;
+      const label = el.querySelector<HTMLElement>('span');
+      if (label) label.textContent = weekdayShort(idx);
+      el.setAttribute('aria-label', key === todayKey ? t('今天') : weekdayAria(idx));
+    });
+    const dateEl = root.querySelector<HTMLElement>('.bzhm-date');
+    if (dateEl) dateEl.innerHTML = this.dateText();
+    root.querySelector<HTMLElement>('.bzhm-week')?.setAttribute('aria-label', t('近七天'));
+    const entriesLbl = root.querySelector<HTMLElement>('.bzhm-entries-col .bzhm-lbl');
+    if (entriesLbl) entriesLbl.textContent = t('入口');
+    const tlLbl = root.querySelector<HTMLElement>('.bzhm-tl-head .bzhm-lbl');
+    if (tlLbl) tlLbl.textContent = t('时间线');
+    root.querySelector<HTMLElement>('.bzhm-entries')?.setAttribute('aria-label', t('入口'));
   }
 
   private setLiveDot(el: HTMLElement | null, state: 'on' | 'off' | 'err'): void {
     if (!el) return;
     el.className = `bzhm-live bzhm-live--${state}`;
+  }
+
+  /** 顶部更新条：有新版本才占位；忽略后下次 render 自己消失 */
+  renderUpdate(): void {
+    const box = this.root?.querySelector<HTMLElement>('[data-upd]');
+    if (!box) return;
+    const info = this.api.update?.() ?? null;
+    if (!info) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML = `<span class="bzhm-upd-dot" aria-hidden="true"></span>
+      <span class="bzhm-upd-t">${t('新版本 v{latest} 可用', { latest: escapeHtml(info.latest) })}<span class="bzhm-upd-cur">${t('当前 v{current}', { current: escapeHtml(info.current) })}</span></span>
+      <button type="button" class="bzhm-upd-btn" data-upd-notes>${t('看日志')}</button>
+      <button type="button" class="bzhm-upd-ignore" data-upd-ignore>${t('忽略这一版')}</button>`;
   }
 
   private timelineItemHtml(it: PanelTimelineItem, fresh = false): string {
@@ -573,7 +630,7 @@ export class Panel {
   private emptyHtml(): string {
     return `<div class="bzhm-empty">
       <span class="bzhm-empty-ic">${brand(20)}</span>
-      <span class="bzhm-empty-t">还没有入口</span>
+      <span class="bzhm-empty-t">${t('还没有入口')}</span>
     </div>`;
   }
 
@@ -583,59 +640,55 @@ export class Panel {
     const pct = Math.round(this.split * 100);
     return `
       <div class="bzhm-panel">
-        <div class="bzhm-grip" role="button" aria-label="拖动切换停靠形态" title="拖动：浮窗 / 左栏页 / 右栏页 / 标签页 / 底栏 / 灵动岛">
+        <div class="bzhm-grip" role="button" aria-label="${t('拖动切换停靠形态')}" title="${t('拖动：浮窗 / 左栏页 / 右栏页 / 标签页 / 底栏 / 灵动岛')}">
           <span class="bzhm-grip-bar"></span>
         </div>
         <div class="bzhm-head">
-          <div class="bzhm-week" role="group" aria-label="近七天">${this.weekHtml()}</div>
+          <div class="bzhm-week" role="group" aria-label="${t('近七天')}">${this.weekHtml()}</div>
           <span class="bzhm-head-div"></span>
           <span class="bzhm-date">${this.dateText()}</span>
           <div class="bzhm-head-acts">
-            <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="切换形态" title="切换形态"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
-            <button type="button" class="bzhm-icb bzhm-icb--copy" data-home-copy aria-label="复制面板" title="复制面板">${icon('copy', 14)}</button>
-            <button type="button" class="bzhm-icb" data-settings-open aria-haspopup="dialog" aria-label="设置" title="设置">${icon('gear', 14)}</button>
-            <button type="button" class="bzhm-icb" data-home-close aria-label="关闭" title="关闭">${icon('x', 14)}</button>
+            <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="${t('切换形态')}" title="${t('切换形态')}"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
+            <button type="button" class="bzhm-icb bzhm-icb--copy" data-home-copy aria-label="${t('复制面板')}" title="${t('复制面板')}">${icon('copy', 14)}</button>
+            <button type="button" class="bzhm-icb" data-settings-open aria-haspopup="dialog" aria-label="${t('设置')}" title="${t('设置')}">${icon('gear', 14)}</button>
+            <button type="button" class="bzhm-icb" data-home-close aria-label="${t('关闭')}" title="${t('关闭')}">${icon('x', 14)}</button>
           </div>
         </div>
+        <div class="bzhm-upd" data-upd hidden></div>
         <div class="bzhm-p-body" style="--bzhm-p-left:${(this.split * 100).toFixed(2)}%">
           <div class="bzhm-entries-col bzhm-p-entries">
             <div class="bzhm-col-head">
-              <span class="bzhm-lbl">入口</span>
+              <span class="bzhm-lbl">${t('入口')}</span>
               <span class="bzhm-cnt" data-count="entries">00</span>
               <div class="bzhm-col-acts">
-                <button type="button" class="bzhm-icb bzhm-icb-sm" data-search-toggle aria-label="过滤入口" title="过滤入口">${icon('search', 13)}</button>
-                <input type="text" class="bzhm-search" data-search-input placeholder="过滤入口" aria-label="按名称过滤入口" hidden>
-                <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="添加入口" title="添加入口">${icon('plus', 13)}</button>
+                <button type="button" class="bzhm-icb bzhm-icb-sm" data-search-toggle aria-label="${t('过滤入口')}" title="${t('过滤入口')}">${icon('search', 13)}</button>
+                <input type="text" class="bzhm-search" data-search-input placeholder="${t('过滤入口')}" aria-label="${t('按名称过滤入口')}" hidden>
+                <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="${t('添加入口')}" title="${t('添加入口')}">${icon('plus', 13)}</button>
               </div>
             </div>
-            <div class="bzhm-entries bzhm-noscroll" aria-label="入口"></div>
-            <button type="button" class="bzhm-about-row" data-about-open aria-haspopup="dialog" title="关于 bz home">
-              <span class="bzhm-about-ic" aria-hidden="true">${brand(17)}</span>
-              <span class="bzhm-about-t"><b>关于</b><span>版本 · 支持作者 · 更新日志</span></span>
-              <span class="bzhm-about-go" aria-hidden="true">${icon('chevRight', 12)}</span>
-            </button>
+            <div class="bzhm-entries bzhm-noscroll" aria-label="${t('入口')}"></div>
             <div class="bzhm-meta">
               <span class="bzhm-live bzhm-live--off" data-meta-dot aria-hidden="true"></span>
-              <span class="bzhm-meta-t" data-meta-t>今天还没有动静</span>
+              <span class="bzhm-meta-t" data-meta-t>${t('今天还没有动静')}</span>
             </div>
           </div>
-          <div class="bzhm-p-split" role="separator" aria-orientation="vertical" aria-label="分配入口与时间线的宽度" aria-valuemin="20" aria-valuemax="80" aria-valuenow="${pct}" aria-valuetext="入口 ${pct}% · 时间线 ${100 - pct}%" tabindex="0" title="拖动分配两栏宽度 · 双击复位"><i></i></div>
+          <div class="bzhm-p-split" role="separator" aria-orientation="vertical" aria-label="${t('分配入口与时间线的宽度')}" aria-valuemin="20" aria-valuemax="80" aria-valuenow="${pct}" aria-valuetext="${t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct })}" tabindex="0" title="${t('拖动分配两栏宽度 · 双击复位')}"><i></i></div>
           <div class="bzhm-p-tl">
             <div class="bzhm-tl-card">
               <div class="bzhm-tl-head">
-                <span class="bzhm-lbl">时间线</span>
-                <span class="bzhm-tl-cnt" data-tl-cnt>今天 0 件</span>
-                <span class="bzhm-tl-live"><span class="bzhm-live bzhm-live--off" data-tl-dot aria-hidden="true"></span><span data-tl-live>没有动静</span></span>
+                <span class="bzhm-lbl">${t('时间线')}</span>
+                <span class="bzhm-tl-cnt" data-tl-cnt>${t('今天 0 件')}</span>
+                <span class="bzhm-tl-live"><span class="bzhm-live bzhm-live--off" data-tl-dot aria-hidden="true"></span><span data-tl-live>${t('没有动静')}</span></span>
               </div>
               <div class="bzhm-tl-scroll bzhm-noscroll"><div class="bzhm-tl-list"></div></div>
             </div>
           </div>
         </div>
         <div class="bzhm-narrow">
-          <button type="button" class="bzhm-nz-sel" data-form-menu aria-haspopup="listbox" aria-expanded="false" title="切换形态">
-            <span class="bzhm-lbl">形 态</span><b class="bzhm-fname">${escapeHtml(this.hostLabel)}</b>${icon('chevDown', 11)}
+          <button type="button" class="bzhm-nz-sel" data-form-menu aria-haspopup="listbox" aria-expanded="false" title="${t('切换形态')}">
+            <span class="bzhm-lbl">${t('形 态')}</span><b class="bzhm-fname">${escapeHtml(this.hostLabel)}</b>${icon('chevDown', 11)}
           </button>
-          <div class="bzhm-nz-hint">拖住顶部横杠，可停靠到任意落点</div>
+          <div class="bzhm-nz-hint">${t('拖住顶部横杠，可停靠到任意落点')}</div>
         </div>
       </div>`;
   }
@@ -646,13 +699,13 @@ export class Panel {
     const out: string[] = [];
     for (let i = 0; i < 7; i += 1) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      const wd = WEEKDAYS[(d.getDay() + 6) % 7];
+      const idx = (d.getDay() + 6) % 7;
       const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
       const today = i === 0;
       out.push(
         `<button type="button" class="bzhm-wk${today ? ' bzhm-wk--sel' : ''}"`
-        + ` data-day="${key}" aria-pressed="${today}" aria-label="${today ? '今天' : `周${wd}`}">`
-        + `<span>${wd}</span><b>${pad2(d.getDate())}</b></button>`,
+        + ` data-day="${key}" aria-pressed="${today}" aria-label="${today ? t('今天') : weekdayAria(idx)}">`
+        + `<span>${weekdayShort(idx)}</span><b>${pad2(d.getDate())}</b></button>`,
       );
     }
     return out.join('');
@@ -660,9 +713,9 @@ export class Panel {
 
   private dateText(): string {
     const now = new Date();
-    const wd = WEEKDAYS[(now.getDay() + 6) % 7];
+    const idx = (now.getDay() + 6) % 7;
     return `${now.getFullYear()}.${pad2(now.getMonth() + 1)}.${pad2(now.getDate())} `
-      + `<span class="bzhm-dim">周${wd}</span>`;
+      + `<span class="bzhm-dim">${weekdayAria(idx)}</span>`;
   }
 
   private bind(root: HTMLElement): void {
@@ -719,8 +772,12 @@ export class Panel {
         if (panel) this.api.add?.(panel);
         return;
       }
-      if (target.closest('[data-about-open]')) {
-        this.api.about?.();
+      if (target.closest('[data-upd-notes]')) {
+        this.api.updateAction?.('notes');
+        return;
+      }
+      if (target.closest('[data-upd-ignore]')) {
+        this.api.updateAction?.('ignore');
         return;
       }
       const trigger = target.closest<HTMLElement>('[data-form-menu]');
@@ -804,7 +861,7 @@ export class Panel {
     if (split) {
       const pct = Math.round(this.split * 100);
       split.setAttribute('aria-valuenow', String(pct));
-      split.setAttribute('aria-valuetext', `入口 ${pct}% · 时间线 ${100 - pct}%`);
+      split.setAttribute('aria-valuetext', t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }));
     }
   }
 
@@ -912,19 +969,19 @@ export class Panel {
     menu.className = 'bzhm-fmenu';
     menu.id = `bzhm-fmenu-${Math.random().toString(36).slice(2, 7)}`;
     menu.setAttribute('role', 'listbox');
-    menu.setAttribute('aria-label', '切换形态');
+    menu.setAttribute('aria-label', t('切换形态'));
     menu.innerHTML =
-      '<div class="bzhm-fmenu-h"><span class="bzhm-lbl">切换形态</span>'
+      `<div class="bzhm-fmenu-h"><span class="bzhm-lbl">${t('切换形态')}</span>`
       + `<span class="bzhm-fmenu-copy" title="${escapeHtml(this.copyName)}">${escapeHtml(this.copyName)}</span>`
       + `<span class="bzhm-cnt">${shapes.length}</span>`
-      + `<button type="button" class="bzhm-fmenu-x" data-menu-close aria-label="关闭">${icon('x', 12)}</button></div>`
+      + `<button type="button" class="bzhm-fmenu-x" data-menu-close aria-label="${t('关闭')}">${icon('x', 12)}</button></div>`
       + '<div class="bzhm-fmenu-list bzhm-noscroll">'
       + shapes.map(([kind, label]) => {
         const on = kind === this.hostKind;
         return `<button type="button" class="bzhm-fmi${on ? ' on' : ''}" role="option"`
           + ` aria-selected="${on}" data-menu-form="${kind}">`
           + `<span class="bzhm-fmi-ic">${icon(kind, 14)}</span>`
-          + `<span class="bzhm-fmi-n">${label}</span>`
+          + `<span class="bzhm-fmi-n">${t(label)}</span>`
           + `<span class="bzhm-fmi-c">${icon('check', 12)}</span></button>`;
       }).join('')
       + '</div>';

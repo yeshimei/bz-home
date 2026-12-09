@@ -13,6 +13,7 @@ import {
   installCompanion,
   type CompanionSpec,
 } from './companions';
+import { locale, t } from './i18n';
 
 export interface InstallModalOptions {
   app: App;
@@ -54,17 +55,19 @@ export class CompanionInstallModal extends Modal {
     const iconBox = hero.createSpan('bz-home-ext-ic');
     setIcon(iconBox, this.spec.icon);
     const meta = hero.createDiv('bz-home-ext-meta');
-    meta.createDiv({ cls: 'bz-home-ext-title', text: this.spec.entryName });
+    meta.createDiv({ cls: 'bz-home-ext-title', text: t(this.spec.entryName) });
     meta.createDiv({
       cls: 'bz-home-ext-sub',
-      text: `${this.spec.name} · 独立插件${this.broken ? ' · 安装不完整，重装一下' : ''}`,
+      text: this.broken
+        ? t('{name} · 独立插件 · 安装不完整，重装一下', { name: this.spec.name })
+        : t('{name} · 独立插件', { name: this.spec.name }),
     });
 
     /* ---------- 描述与说明 ---------- */
     contentEl.createEl('p', { cls: 'bz-home-ext-desc', text: companionDesc(this.spec) });
     contentEl.createEl('p', {
       cls: 'bz-home-ext-note',
-      text: '已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。',
+      text: t('已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。'),
     });
 
     /* ---------- 阶段提示（安装时才出现） ---------- */
@@ -76,11 +79,11 @@ export class CompanionInstallModal extends Modal {
     this.repoBtn = actions.createEl('button', { cls: 'bz-home-ext-repo', text: 'GitHub' });
     this.repoBtn.type = 'button';
     actions.createSpan({ cls: 'bz-home-ext-spacer' });
-    this.laterBtn = actions.createEl('button', { cls: 'bz-home-ext-later', text: '稍后' });
+    this.laterBtn = actions.createEl('button', { cls: 'bz-home-ext-later', text: t('稍后') });
     this.laterBtn.type = 'button';
     this.installBtn = actions.createEl('button', {
       cls: 'bz-home-ext-install',
-      text: this.broken ? '重新安装并打开' : '安装并打开',
+      text: this.broken ? t('重新安装并打开') : t('安装并打开'),
     });
     this.installBtn.type = 'button';
 
@@ -106,29 +109,29 @@ export class CompanionInstallModal extends Modal {
     this.installBtn.disabled = true;
     this.laterBtn.disabled = true;
     this.repoBtn.disabled = true;
-    this.installBtn.setText('安装中…');
-    this.setStage('获取最新版…');
+    this.installBtn.setText(t('安装中…'));
+    this.setStage(t('获取最新版…'));
     try {
       const result = await installCompanion(this.app, this.spec, {
         onStage: (text) => this.setStage(text),
       });
       if (!result.enabled) {
         // 三件套已落盘，只是没能自动启用：说清去哪开，别把「装好了」说成「装失败」
-        this.setStage(`已装好 ${result.version}，但没能自动启用：到「设置 → 第三方插件」里启用`, 'warn');
-        this.installBtn.setText('完成');
+        this.setStage(t('已装好 {v}，但没能自动启用：到「设置 → 第三方插件」里启用', { v: result.version }), 'warn');
+        this.installBtn.setText(t('完成'));
         this.installBtn.disabled = false;
         this.installBtn.onclick = () => this.close();
         this.laterBtn.disabled = false;
         this.busy = false;
         return;
       }
-      this.setStage('已装好，正在打开…');
+      this.setStage(t('已装好，正在打开…'));
       this.close();
       await this.onInstalled();
     } catch (e) {
       const message = String((e as Error)?.message || e);
-      this.setStage(`安装失败：${message}`, 'bad');
-      this.installBtn.setText('重试');
+      this.setStage(t('安装失败：{err}', { err: message }), 'bad');
+      this.installBtn.setText(t('重试'));
       this.installBtn.disabled = false;
       this.laterBtn.disabled = false;
       this.repoBtn.disabled = false;
@@ -137,20 +140,33 @@ export class CompanionInstallModal extends Modal {
   }
 }
 
-/* GitHub About 的中文原文（与 bz 首页入口同源，2026-12-01 对过） */
+/* GitHub About 的中文原文（与 bz 首页入口同源，2026-12-01 对过）；英文同步一份 */
 function companionDesc(spec: CompanionSpec): string {
+  const en = locale() === 'en';
   switch (spec.id) {
     case 'bz-reader':
-      return '把 Obsidian 变成一个能读书的地方。桌面端 + 移动端、多格式（包括 PDF，漫画），'
-        + '多语言、AI 锚定追问 / 全书问答 / 语义搜索 / 知识库、离线听书、双链，统计，数据全部本地。';
+      return en
+        ? 'Turn Obsidian into a place to read. Desktop and mobile, many formats (including PDF and comics), '
+          + 'multilingual, AI anchored Q&A / whole-book Q&A / semantic search / knowledge base, offline '
+          + 'text-to-speech, backlinks, stats. All data stays local.'
+        : '把 Obsidian 变成一个能读书的地方。桌面端 + 移动端、多格式（包括 PDF，漫画），'
+          + '多语言、AI 锚定追问 / 全书问答 / 语义搜索 / 知识库、离线听书、双链，统计，数据全部本地。';
     case 'bz-review':
-      return 'bz review 把制卡、整卡交给 AI，让你专注阅读与复习。'
-        + '内置 FSRS 间隔重复算法，依据记忆稳定性动态排期，并按你的复习记录自适应拟合参数。'
-        + '用更少的复习次数，记得更牢。';
+      return en
+        ? 'bz review hands card making and fixing to AI so you can focus on reading and reviewing. '
+          + 'Built-in FSRS spaced repetition schedules by memory stability and fits parameters to your own '
+          + 'review history. Fewer reviews, stronger recall.'
+        : 'bz review 把制卡、整卡交给 AI，让你专注阅读与复习。'
+          + '内置 FSRS 间隔重复算法，依据记忆稳定性动态排期，并按你的复习记录自适应拟合参数。'
+          + '用更少的复习次数，记得更牢。';
     case 'bz-bill':
-      return 'AI 记账本，更快、更准，更懂你。认商户、标注分歧、给建议、截图速记，'
-        + '收支、分类、订阅与异常全掌握。';
+      return en
+        ? 'An AI ledger that is faster, more accurate and understands you. Merchant recognition, '
+          + 'disagreement flags, suggestions, screenshot quick-entry; income, categories, subscriptions '
+          + 'and anomalies all covered.'
+        : 'AI 记账本，更快、更准，更懂你。认商户、标注分歧、给建议、截图速记，'
+          + '收支、分类、订阅与异常全掌握。';
     default:
-      return spec.desc;
+      return t(spec.desc);
   }
 }

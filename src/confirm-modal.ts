@@ -2,6 +2,7 @@
  * 通用确认窗：执行库内脚本前的最后一道闸。
  */
 import { App, Modal } from 'obsidian';
+import { t } from './i18n';
 
 export interface ConfirmOptions {
   title: string;
@@ -32,14 +33,14 @@ export class ConfirmModal extends Modal {
     contentEl.createEl('p', { text: this.opts.body });
 
     const bar = contentEl.createDiv({ cls: 'bz-home-confirm-actions' });
-    const cancel = bar.createEl('button', { text: this.opts.cancel || '取消' });
+    const cancel = bar.createEl('button', { text: this.opts.cancel || t('取消') });
     cancel.addEventListener('click', () => {
       this.settled = true;
       this.opts.onCancel?.();
       this.close();
     });
     const ok = bar.createEl('button', {
-      text: this.opts.cta || '确定',
+      text: this.opts.cta || t('确定'),
       cls: this.opts.danger ? 'mod-warning' : 'mod-cta',
     });
     ok.addEventListener('click', () => {
