@@ -192,6 +192,8 @@ export interface BzHomeBridge {
   unregisterOwner(owner: string): void;
   list(): BzHomeEntry[];
   open(): void;
+  /** BSP v1 状态卡总线；宿主版本旧时可能没有 */
+  surface?: unknown;
 }
 
 export const BRIDGE_KEY = 'bzHome';

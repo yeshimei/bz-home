@@ -19,10 +19,13 @@ import {
   type EntryTargetKind,
   isEntryTargetKind,
 } from './registry';
-import { Panel, type BadgeKind, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
+import { Panel, type BadgeKind, type HeadStyle, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
 import { HostManager, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
+import { SurfaceHost } from './surface/host';
+import type { IslandStyle } from './surface/view';
+import type { BzSurfaceHostApi, SurfaceCard } from './surface/protocol';
 import { TimelineStore } from './timeline/store';
 import {
   COMPANIONS,
@@ -90,6 +93,12 @@ export interface CopyData {
   gripHintDone?: boolean;
   /** 首次拖动引导：打开过几次（前 3 次常显 grip） */
   gripOpens?: number;
+  /** 页眉图标在 view-actions 里的位置（拖拽排序后记住） */
+  headerIndex?: number;
+  /** 状态栏入口在 .status-bar 里的位置 */
+  statusIndex?: number;
+  /** 图标区入口在左侧 ribbon 里的位置 */
+  ribbonIndex?: number;
 }
 
 export interface StoredEntry {
@@ -131,6 +140,8 @@ export interface PluginData {
   sizePreset?: '840' | '720' | 'last';
   /** 辅助字号密度：标准 / 舒适 */
   density?: 'normal' | 'comfort';
+  /** 面板头行：日期牌（默认）/ 无头（并进入口标题行）/ 周历（按天筛时间线） */
+  headStyle?: HeadStyle;
   /** 用户点「清空记录」的时间：早于它的行为流不再显示，之后的新动作照常出现 */
   behaviorClearedAt?: number;
   /** 界面语言：auto 跟随 Obsidian / zh / en */
@@ -144,6 +155,16 @@ export interface PluginData {
   float?: { x: number; y: number } | null;
   floatSize?: { w: number; h: number } | null;
   hidden?: string[];
+  /** 灵动岛：允许状态卡上岛（关掉只留时钟脸） */
+  islandEnabled?: boolean;
+  /** 灵动岛外观：色彩胶囊（B1）/ 纸感 / 极简 */
+  islandStyle?: IslandStyle;
+  /** 卡自动收起的等待秒数；0 = 不自动收 */
+  islandDwell?: number;
+  /** 隐私模式：窗口失焦时把正文收起来 */
+  islandPrivacy?: boolean;
+  /** 第三方 provider 的授权结果（bz 自家域不经过这里） */
+  islandProviders?: Record<string, boolean>;
 }
 
 export interface CopyRuntime {
@@ -175,6 +196,8 @@ interface BzReaderPluginLike {
 
 export default class BzHomePlugin extends Plugin {
   registry = new EntryRegistry();
+  /** BSP v1：第三方状态卡的总线；岛只是它的第一个表面 */
+  surface: SurfaceHost;
   copies = new Map<string, CopyRuntime>();
   activeId = 'main';
   private data: PluginData = {};
@@ -219,6 +242,20 @@ export default class BzHomePlugin extends Plugin {
       clearedAt: () => this.data.behaviorClearedAt || 0,
       onChange: () => this.onTimelineChange(),
     });
+    /* 状态卡总线先于任何宿主起来：restore() 可能马上把某份副本停成岛 */
+    this.surface = new SurfaceHost({
+      app: this.app,
+      settings: {
+        enabled: () => this.islandEnabled,
+        style: () => this.islandStyle,
+        dwellMs: () => this.islandDwellMs,
+        privacy: () => this.islandPrivacy,
+        isProviderAllowed: (id) => this.isProviderAllowed(id),
+        setProviderAllowed: (id, allowed) => this.setProviderAllowed(id, allowed),
+      },
+    });
+    this.surface.install();
+    this.register(() => this.surface.destroy());
     this.applyBodyAttrs();
     // 系统「减少动效」开关变化时刷新 body 档位（effectiveMotion 会按 reduce 落到 off）
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -568,6 +605,34 @@ export default class BzHomePlugin extends Plugin {
     this.scheduleSave();
   }
 
+  /**
+   * 底栏图标拖拽后回写：只替换 visibleIds 占据的那些排位，
+   * 隐藏入口的位次保持不动（否则隐藏的入口会被挤到最后）。
+   */
+  reorderEntries(visibleIds: string[]): void {
+    const visible = [...new Set(visibleIds.filter(Boolean))];
+    if (visible.length < 2) return;
+    const registryIds = this.registry.list().map((e) => e.id);
+    const ranked = this.data.entryOrder || [];
+    // 以「用户当前顺序」为底：排过的保持原位，没排过的（新装入口）接在后面。
+    // 不能直接拿 registry.list() 当底，否则隐藏入口会被拉回权重位，用户的旧排位被打乱。
+    const seen = new Set<string>();
+    const base: string[] = [];
+    for (const id of [...ranked, ...registryIds]) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      base.push(id);
+    }
+    const set = new Set(visible);
+    const next: string[] = [];
+    let i = 0;
+    for (const id of base) {
+      if (set.has(id)) next.push(visible[i++] ?? id);
+      else next.push(id);
+    }
+    this.setEntryOrder(next);
+  }
+
   patchCopy(copyId: string, patch: Partial<CopyData>): void {
     const rt = this.copies.get(copyId);
     if (!rt) return;
@@ -723,6 +788,7 @@ export default class BzHomePlugin extends Plugin {
       destroy: () => paper.dispose(),
       quick: (kind) => this.runQuick(kind),
       copyName: copy.name,
+      headStyle: () => this.headStyle,
       place: (kind) => this.placeCopy(copy.id, kind as HostKind),
     });
     const host = new HostManager(this, panel, copy.id);
@@ -769,6 +835,14 @@ export default class BzHomePlugin extends Plugin {
       if (!rt.host.isVisible()) { rt.panel.markDirty(); continue; }
       rt.panel.renderMeta();
       rt.host.refreshChrome();
+    }
+  }
+
+  /** 只刷新可见副本的头行（设置里换头行形态） */
+  private refreshHead(): void {
+    for (const rt of this.copies.values()) {
+      if (!rt.host.isVisible()) { rt.panel.markDirty(); continue; }
+      rt.panel.renderHead();
     }
   }
 
@@ -1656,6 +1730,8 @@ export default class BzHomePlugin extends Plugin {
       ['place-tab', t('停靠：标签页'), () => place('tab')],
       ['place-bottom', t('停靠：底栏'), () => place('bottom')],
       ['place-island', t('停靠：灵动岛'), () => place('island')],
+      ['island-demo', t('灵动岛：演示状态卡'), () => this.pushIslandDemo()],
+      ['island-settings', t('灵动岛：设置'), () => this.activeRuntime()?.paper.openSettings('island')],
       ['place-edge-left', t('停靠：左贴边'), () => place('edge-left')],
       ['place-edge-right', t('停靠：右贴边'), () => place('edge-right')],
       ['place-ribbon', t('停靠：图标区'), () => place('ribbon')],
@@ -1746,7 +1822,116 @@ export default class BzHomePlugin extends Plugin {
     this.scheduleSave();
   }
 
-  /* ---------------- 显示档位：动效 / 密度 / 首次尺寸 ---------------- */
+  /* ---------------- 灵动岛 / 状态卡 ---------------- */
+
+  get islandEnabled(): boolean {
+    return this.data.islandEnabled !== false;
+  }
+
+  setIslandEnabled(value: boolean): void {
+    this.data.islandEnabled = value;
+    this.scheduleSave();
+    this.surface?.refresh();
+  }
+
+  get islandStyle(): IslandStyle {
+    const value = this.data.islandStyle;
+    return value === 'paper' || value === 'minimal' ? value : 'capsule';
+  }
+
+  setIslandStyle(value: IslandStyle): void {
+    this.data.islandStyle = value;
+    this.scheduleSave();
+    this.surface?.refresh();
+  }
+
+  /** 卡停留多久自动收起（毫秒）；0 = 不自动收 */
+  get islandDwellMs(): number {
+    const seconds = Number(this.data.islandDwell);
+    if (!Number.isFinite(seconds)) return 6000;
+    return Math.min(30, Math.max(0, seconds)) * 1000;
+  }
+
+  setIslandDwell(seconds: number): void {
+    this.data.islandDwell = Math.min(30, Math.max(0, Math.round(seconds)));
+    this.scheduleSave();
+    this.surface?.refresh();
+  }
+
+  get islandPrivacy(): boolean {
+    return this.data.islandPrivacy !== false;
+  }
+
+  setIslandPrivacy(value: boolean): void {
+    this.data.islandPrivacy = value;
+    this.scheduleSave();
+    this.surface?.refresh();
+  }
+
+  /** 第三方授权：bz 自家域在 registry 里直接放行，这里只存别人的选择 */
+  isProviderAllowed(providerId: string): boolean {
+    if (providerId.startsWith('bz-')) return true;
+    return this.data.islandProviders?.[providerId] === true;
+  }
+
+  setProviderAllowed(providerId: string, allowed: boolean): void {
+    const map = this.data.islandProviders ?? {};
+    map[providerId] = allowed;
+    this.data.islandProviders = map;
+    this.scheduleSave();
+  }
+
+  /** 演示卡：设置页与命令都能叫出来，不依赖 bz Reader */
+  pushIslandDemo(): void {
+    const api = (window as unknown as Record<string, unknown>)['bz-home:surface'] as BzSurfaceHostApi | undefined;
+    if (!api) return;
+    const provider = {
+      id: 'bz-home',
+      name: 'bz home',
+      version: this.manifest.version,
+      scopes: ['demo'],
+      icon: 'sparkles',
+      accent: '#7c5cd6',
+    };
+    const reply = api.hello(provider, {
+      act: () => {
+        api.leave('bz-home');
+        return { ok: true, message: t('收到') };
+      },
+    });
+    if (!reply.ok) return;
+    const since = Date.now() - 7 * 60_000 - 12_000;
+    const card: SurfaceCard = {
+      key: 'demo',
+      status: 'live',
+      since,
+      /* 演示卡不按 ttl 过期：不然「7 分钟前开始」的时间戳会让它一上岛就过期 */
+      ttl: 0,
+      accent: '#7c5cd6',
+      blocks: [
+        { type: 'title', text: t('状态卡到了'), sub: t('这是一张演示卡，点按钮试试') },
+        { type: 'progress', value: 0.42, label: t('今天的目标') },
+        { type: 'timer', mode: 'up', since, running: true, label: t('本次') },
+        { type: 'rows', items: [
+          { k: t('来源'), v: 'bz-home' },
+          { k: t('状态'), v: t('进行中'), mono: true },
+        ] },
+        { type: 'badge', text: t('BSP v1'), tone: 'info' },
+      ],
+      actions: [
+        { id: 'ok', label: t('知道了'), style: 'primary', icon: 'check' },
+        { id: 'later', label: t('等会'), style: 'plain' },
+      ],
+    };
+    api.post({
+      v: 1,
+      kind: 'card',
+      id: `demo-${Date.now()}`,
+      from: 'bz-home',
+      seq: 1,
+      card,
+    });
+  }
 
   /** 动效档位（用户在设置里选的原始值） */
   get motionPref(): 'full' | 'lite' | 'off' {
@@ -1776,6 +1961,19 @@ export default class BzHomePlugin extends Plugin {
     this.data.density = value;
     this.scheduleSave();
     this.applyBodyAttrs();
+  }
+
+  /** 面板头行：日期牌 / 无头 / 周历；周历是唯一会按天筛时间线的一档 */
+  get headStyle(): HeadStyle {
+    const value = this.data.headStyle;
+    return value === 'week' || value === 'none' ? value : 'plate';
+  }
+
+  setHeadStyle(value: HeadStyle): void {
+    if (this.headStyle === value) return;
+    this.data.headStyle = value;
+    this.scheduleSave();
+    this.refreshHead();
   }
 
   /** 首次打开浮窗用的尺寸预设；'last' 表示沿用上次尺寸 */
@@ -1911,7 +2109,21 @@ export default class BzHomePlugin extends Plugin {
       ? data.behaviorClearedAt
       : 0;
     data.motion = data.motion === 'lite' || data.motion === 'off' ? data.motion : 'full';
+    data.islandEnabled = data.islandEnabled !== false;
+    data.islandStyle = data.islandStyle === 'paper' || data.islandStyle === 'minimal'
+      ? data.islandStyle
+      : 'capsule';
+    data.islandDwell = Number.isFinite(data.islandDwell)
+      ? Math.min(30, Math.max(0, Math.round(Number(data.islandDwell))))
+      : 6;
+    data.islandPrivacy = data.islandPrivacy !== false;
+    data.islandProviders = data.islandProviders && typeof data.islandProviders === 'object'
+      ? Object.fromEntries(
+        Object.entries(data.islandProviders).filter(([, v]) => typeof v === 'boolean'),
+      ) as Record<string, boolean>
+      : {};
     data.density = data.density === 'comfort' ? 'comfort' : 'normal';
+    data.headStyle = data.headStyle === 'week' || data.headStyle === 'none' ? data.headStyle : 'plate';
     data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
     /* 公开版不再使用激活记录；旧内测库里的字段只做一次清理，不参与启动 */
     delete (data as { activation?: unknown }).activation;
@@ -1951,6 +2163,7 @@ export default class BzHomePlugin extends Plugin {
   /* ---------------- 全局桥 ---------------- */
 
   private installBridge(): void {
+    const surface = (window as unknown as Record<string, unknown>)['bz-home:surface'] as BzSurfaceHostApi | undefined;
     const bridge: BzHomeBridge = {
       version: 1,
       register: (entry: BzHomeEntry) => {
@@ -1967,6 +2180,7 @@ export default class BzHomePlugin extends Plugin {
       },
       list: () => this.registry.list(),
       open: () => this.activeRuntime()?.host.open(),
+      surface,
     };
     (window as unknown as Record<string, unknown>)[BRIDGE_KEY] = bridge;
   }

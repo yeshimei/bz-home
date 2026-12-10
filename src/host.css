@@ -103,15 +103,26 @@
   top: 50%;
 }
 
-/* 与原型默认一致：840×600；尺寸由浏览器内联到面板上，可拖右下角 */
+/* 与原型默认一致：840×600；尺寸由浏览器内联到面板上，左下 / 右下角隐藏把手可拉 */
 .bz-home-host--float .bzhm-panel {
   width: 840px;
   height: 600px;
-  resize: both;
   min-width: 300px;
-  min-height: 260px;}
+  min-height: 260px;
+}
 
 .bz-home-host--float.bz-home-host--positioned { transform: none; }
+
+/* 长按面板空白处：先给一点「提起来」的反馈，拖起来后跟着指针 */
+.bz-home-host--move-ready {
+  cursor: grab;
+  box-shadow: 0 18px 50px -24px rgba(0, 0, 0, .35);
+}
+.bz-home-host--move-ready .bzhm-panel { border-color: color-mix(in srgb, var(--accent) 26%, transparent); }
+.bz-home-host--moving { cursor: grabbing; }
+.bz-home-host--moving .bzhm-panel { transition: none; }
+.bz-home-host--moving,
+.bz-home-host--resizing { user-select: none; }
 
 .bz-home-host--dragging {
   opacity: .72;
@@ -203,20 +214,43 @@
   100% { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 0%, transparent); }
 }
 
-/* 浮窗右下角的换尺寸记号（原型 .resize；真正的 resize 由 CSS resize:both 接管） */
-.bz-home-resize {
+/* 浮窗缩放：左下 / 右下两个隐藏折角，悬停才亮；不再显示可拖拽的灰框 */
+.bz-home-resize-handle {
+  display: none;
   position: absolute;
-  right: 6px;
-  bottom: 6px;
-  width: 13px;
-  height: 13px;
-  border-right: 2px solid color-mix(in srgb, var(--ink) 20%, transparent);
-  border-bottom: 2px solid color-mix(in srgb, var(--ink) 20%, transparent);
-  border-radius: 0 0 5px 0;
-  pointer-events: none;
-  z-index: 3;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  z-index: 6;
+  opacity: 0;
+  transition: opacity var(--bzhm-dur-1, 120ms) ease;
+  touch-action: none;
 }
-/* Electron 原生角标会压在这个记号上；留拖拽能力，去掉自带纹理 */
+.bz-home-host--float .bz-home-resize-handle { display: block; }
+body.is-mobile .bz-home-resize-handle { display: none; }
+.bz-home-resize-handle::before {
+  content: "";
+  position: absolute;
+  inset: auto 5px 5px auto;
+  width: 9px;
+  height: 9px;
+  border-right: 1.6px solid color-mix(in srgb, var(--ink) 42%, transparent);
+  border-bottom: 1.6px solid color-mix(in srgb, var(--ink) 42%, transparent);
+  border-radius: 0 0 4px 0;
+  transition: border-color var(--bzhm-dur-1, 120ms) ease;
+}
+.bz-home-resize-handle--br { right: 0; cursor: nwse-resize; }
+.bz-home-resize-handle--bl { left: 0; cursor: nesw-resize; }
+.bz-home-resize-handle--bl::before {
+  inset: auto auto 5px 5px;
+  border-right: 0;
+  border-left: 1.6px solid color-mix(in srgb, var(--ink) 42%, transparent);
+  border-radius: 0 0 0 4px;
+}
+.bz-home-resize-handle:hover,
+.bz-home-host--resizing .bz-home-resize-handle { opacity: 1; }
+.bz-home-resize-handle:hover::before { border-color: var(--accent); }
+/* Electron 原生角标会压在角上；留拖拽能力，去掉自带纹理 */
 .bz-home-host--float .bzhm-panel::-webkit-resizer { background: transparent; }
 
 /* ---------- 贴边自动显隐 ---------- */
@@ -460,16 +494,18 @@ body[data-bzhm-platform="mac"] .bz-home-edge-rail { backdrop-filter: blur(8px); 
 .bz-home-bottom-home {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   height: var(--bz-dock-item, 40px);
   min-height: 28px;
-  padding: 0 12px 0 10px;
+  padding: 0 6px;
   border: 0;
   border-radius: calc(var(--bz-dock-item, 40px) * .3);
-  background: var(--accent-soft);
+  background: transparent;
   color: var(--accent);
   cursor: pointer;
 }
+.bz-home-bottom-home:hover { background: var(--w-hover); }
 .bz-home-bottom-brand { display: flex; color: var(--accent); }
 .bz-home-bottom-txt { font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 
@@ -478,6 +514,21 @@ body[data-bzhm-platform="mac"] .bz-home-edge-rail { backdrop-filter: blur(8px); 
 .bz-home-tdots i:nth-child(1) { background: var(--green); }
 .bz-home-tdots i:nth-child(2) { background: var(--accent); }
 .bz-home-tdots i:nth-child(3) { background: var(--amber); }
+
+/* 长按图标排序：拖起来的那枚稍微抬起，给出正在换位的反馈 */
+.bz-home-sorting {
+  opacity: .72;
+  transform: translateY(-2px) scale(1.06);
+  z-index: 6;
+}
+.bz-home-statusbar.bz-home-sorting,
+.bz-home-header-action.bz-home-sorting { opacity: .72; }
+
+/* 侧栏标签头只留图标：高亮时不再把副本名竖在侧栏里 */
+.workspace-split.mod-left-split .workspace-tab-header[data-type^="bz-home-view"] .workspace-tab-header-inner-title,
+.workspace-split.mod-right-split .workspace-tab-header[data-type^="bz-home-view"] .workspace-tab-header-inner-title {
+  display: none;
+}
 
 /* ---------- 灵动岛 ---------- */
 
@@ -878,8 +929,6 @@ body.is-mobile .bz-home-host--float .bzhm-panel {
   box-sizing: border-box;
 }
 body.is-mobile .bzhm-grip { display: none; }
-/* 移动端没有缩略落点，底部的「拖住顶部横杠」提示既做不到也会误导 */
-body.is-mobile .bzhm-nz-hint { display: none; }
 body.is-mobile .bz-home-bottom,
 body.is-mobile .bz-home-island,
 body.is-mobile .bz-home-edge,
