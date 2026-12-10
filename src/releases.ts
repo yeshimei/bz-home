@@ -26,14 +26,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    version: '1.0.0',
-    date: '2026-12-09',
+    version: '0.1.0',
+    date: '2026-12-11',
     add: [
       {
-        k: { zh: '公开版', en: 'Public release' },
+        k: { zh: '内测版', en: 'Beta' },
         t: {
-          zh: 'bz home 正式免费上架：不再需要内测码，装完即用。',
-          en: 'bz home is now free and public: no activation code, just install and use it.',
+          zh: 'bz home 首个内测版：功能和界面还在打磨，遇到问题欢迎在设置里反馈。',
+          en: 'The first beta of bz home: features and UI are still being polished; report issues from Settings.',
         },
       },
       {
@@ -60,124 +60,26 @@ export const RELEASES: Release[] = [
     ],
     imp: [
       {
-        k: { zh: '关于', en: 'About' },
-        t: {
-          zh: '关于、更新日志、路线图、功能建议、问题反馈与支持作者都收进设置层，原生设置页只留一个跳转。',
-          en: 'About, changelog, roadmap, feature requests, bug reports and supporters all live inside the settings layer; the native settings tab is a single jump button.',
-        },
-      },
-    ],
-  },
-  {
-    version: '0.1.1',
-    date: '2026-12-09',
-    add: [
-      {
-        k: { zh: '关于', en: 'About' },
-        t: {
-          zh: '关于、更新日志、路线图、支持作者全部收进设置页，不再各自弹窗；入口列顶部那行「关于」撤掉。',
-          en: 'About, changelog, roadmap and supporters now live inside Settings instead of separate dialogs; the About row at the top of the entry list is gone.',
-        },
-      },
-      {
-        k: { zh: '路线图', en: 'Roadmap' },
-        t: {
-          zh: '更新日志里补上路线图、功能建议与问题反馈三个视图，和 Reader 同款。',
-          en: 'The changelog gains roadmap, feature requests and bug reports views, matching Reader.',
-        },
-      },
-      {
-        k: { zh: '更新', en: 'Updates' },
-        t: {
-          zh: '启动后后台查一次新版本，有更新在面板顶部提示；每个新版本只提醒一次，可以「忽略这一版」。',
-          en: 'A background version check runs after startup; new versions show a notice above the entry list, once per version, with an ignore option.',
-        },
-      },
-      {
-        k: { zh: '日志', en: 'Notes' },
-        t: {
-          zh: '升级后第一次打开面板会显示本版更新日志；新装只记账，不打扰。',
-          en: 'The first panel open after an upgrade shows these notes; fresh installs only record the version, without interrupting.',
-        },
-      },
-      {
-        k: { zh: '语言', en: 'Language' },
-        t: {
-          zh: '界面支持中文与英文，默认跟随 Obsidian 语言，也可以在设置里手动选。',
-          en: 'The interface now supports Chinese and English, following Obsidian by default, with a manual switch in Settings.',
-        },
-      },
-      {
         k: { zh: '设置', en: 'Settings' },
         t: {
-          zh: 'Obsidian 原生设置页只留一个跳转按钮，点击打开入口面板自己的设置层，和 Reader 等插件一致。',
-          en: 'The native Obsidian settings tab is now a single jump button that opens bz home\u2019s own settings layer, matching Reader and the other plugins.',
+          zh: '关于、更新日志、路线图、功能建议、问题反馈与支持作者都收进设置层；启动后后台查一次新版本，每个版本只提醒一次。',
+          en: 'About, changelog, roadmap, feature requests, bug reports and supporters all live inside the settings layer; a background update check runs once per version.',
+        },
+      },
+      {
+        k: { zh: '面板', en: 'Panel' },
+        t: {
+          zh: '头行三档停靠、页眉 / 状态栏 / 底栏长按排序、灵动岛与底栏精简、周历按天筛选、浮窗双下角缩放，以及设置里的 BZ 专区。',
+          en: 'Three-stop header docking, long-press sorting in the header, status bar and bottom bar, slimmer island and bottom bar, day filtering in the week strip, corner resizing for floats, and the BZ section in Settings.',
         },
       },
     ],
-    imp: [
+    fix: [
       {
-        k: { zh: '名单', en: 'Supporters' },
+        k: { zh: '手势', en: 'Gestures' },
         t: {
-          zh: '支持者名单改为在线三源拉取并缓存，不再内置一份会过期的名单。',
-          en: 'The supporter list is fetched from three sources and cached, instead of shipping a list that goes stale.',
-        },
-      },
-      {
-        k: { zh: '更新日志', en: 'Changelog' },
-        t: {
-          zh: '版本栏、正文与页脚重排，长日志滚动时页脚不跟着跑。',
-          en: 'The version rail, body and footer were re-laid out so the footer stays put while a long log scrolls.',
-        },
-      },
-    ],
-  },
-  {
-    version: '0.1.0',
-    date: '2026-12-08',
-    add: [
-      {
-        k: { zh: '关于', en: 'About' },
-        t: {
-          zh: '入口列第一行新增「关于」，支持作者与更新日志弹窗与 bz / bz Reader 同款。',
-          en: 'An About row at the top of the entry list, with supporter and changelog dialogs matching bz and bz Reader.',
-        },
-      },
-      {
-        k: { zh: '添加', en: 'Add' },
-        t: {
-          zh: '添加入口搜索接入 Obsidian 全部命令（与 Ctrl+P 同源），命令可直接加入入口页。',
-          en: 'Entry search now covers every Obsidian command (same source as Ctrl+P), so commands can be added directly.',
-        },
-      },
-      {
-        k: { zh: '内测', en: 'Beta' },
-        t: {
-          zh: '内测版打开入口面板时需要先激活，激活后才注册入口与视图。',
-          en: 'The beta build asks for an activation code before the panel registers its entries and views.',
-        },
-      },
-    ],
-    imp: [
-      {
-        k: { zh: '图标区', en: 'Ribbon' },
-        t: {
-          zh: 'ribbon 去掉外描边，图标、点击区和字号与 Obsidian 原生功能区一致。',
-          en: 'The ribbon drops its outline; icons, hit areas and type size match Obsidian\u2019s native ribbon.',
-        },
-      },
-      {
-        k: { zh: '页眉', en: 'Header' },
-        t: {
-          zh: '页眉图标接入拖动停靠，可直接拖到其它落点；状态栏同步原生尺寸。',
-          en: 'The header icon can be dragged to any drop target; the status bar matches native sizing.',
-        },
-      },
-      {
-        k: { zh: '设置', en: 'Settings' },
-        t: {
-          zh: '「添加入口」移到入口列表上方，打开就能看到，不用滚到底部。',
-          en: 'Add entry moved above the entry list, visible without scrolling to the bottom.',
+          zh: '修复底栏排序挤动隐藏入口、组合手势未清理、缩放手柄可把面板拉出视口、拖动缺指针捕获等问题。',
+          en: 'Fixed bottom-bar sorting disturbing hidden entries, shared gesture cleanup, resize handles pulling the panel out of view, and missing pointer capture while dragging.',
         },
       },
     ],
