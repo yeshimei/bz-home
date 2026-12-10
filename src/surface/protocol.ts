@@ -1,0 +1,579 @@
+/* ============================================================
+ * BZ Surface Protocol（BSP）v1 · 协议本体
+ *
+ * 一句话：**岛不是协议，卡才是。**
+ *
+ * bz home 把一个「状态卡（Card）」放到某个 surface 上（v1 只有灵动岛，
+ * 之后可以是面板头、状态栏、锁屏……）。协议只认三样东西：
+ *
+ *   1. Card    —— 我有什么要给你看（blocks / actions / status / ttl）
+ *   2. Action  —— 用户点了以后，回到 provider 的哪一段逻辑
+ *   3. caps    —— 双方各自能吃什么，不认识的必须降级，不许崩
+ *
+ * 信封冻结（v1 之后只加字段，不改字段含义）：
+ *   { v, kind, id, from, seq, ... }
+ *
+ * 第三方只需要「推送」：provider 发 card / event，host 发 action。
+ * 「拉取」是 host 给自家插件留的后门（openSurface），不写进对外契约。
+ *
+ * 这一层不许 import obsidian、不许碰 DOM——一致性测试要在 node 里直接跑。
+ * ============================================================ */
+
+export const BSP_VERSION = 1 as const;
+
+/** 表面：v1 只有岛；名字先占住，以后加不破坏旧 provider */
+export const SURFACES = ['island', 'panel', 'statusbar'] as const;
+export type SurfaceId = (typeof SURFACES)[number];
+
+/** 卡片状态。重要性顺序与颜色语义都由它推出，provider 不用自己算分 */
+export const STATUSES = ['live', 'due', 'done', 'ambient'] as const;
+export type CardStatus = (typeof STATUSES)[number];
+
+/** 卡片块。**未知块必须降级成 text**，这是协议对旧 host 的唯一硬要求 */
+export const BLOCK_TYPES = [
+  'title', 'progress', 'timer', 'rows', 'controls', 'form', 'series', 'badge', 'text',
+] as const;
+export type BlockType = (typeof BLOCK_TYPES)[number];
+
+/** 动作样式。danger 只给「删除 / 停用」这类，host 可以拒绝渲染 */
+export const ACTION_STYLES = ['primary', 'plain', 'danger'] as const;
+export type ActionStyle = (typeof ACTION_STYLES)[number];
+
+/** 外部 provider 拿到的说明书。以后加能力只追加，不删旧字段 */
+export interface SurfaceCaps {
+  v: typeof BSP_VERSION;
+  surfaces: SurfaceId[];
+  blocks: BlockType[];
+  actionStyles: ActionStyle[];
+  /** 单个 provider 同时最多几张卡 */
+  maxCards: number;
+  /** 单张卡 JSON 字节上限（UTF-8） */
+  maxCardBytes: number;
+  /** 每秒最多几条消息（令牌桶，允许短突发） */
+  ratePerSecond: number;
+  /** 卡片默认租约：provider 静默超过它，live 卡先下线 */
+  leaseMs: number;
+  /** host 能处理的 effect 种类 */
+  effects: SurfaceEffectKind[];
+}
+
+export const HOST_CAPS: SurfaceCaps = {
+  v: BSP_VERSION,
+  surfaces: [...SURFACES],
+  blocks: [...BLOCK_TYPES],
+  actionStyles: [...ACTION_STYLES],
+  maxCards: 3,
+  maxCardBytes: 16 * 1024,
+  ratePerSecond: 2,
+  leaseMs: 60_000,
+  effects: ['command', 'collapse', 'expand', 'refresh'],
+};
+
+export type SurfaceEffectKind = 'command' | 'collapse' | 'expand' | 'refresh';
+
+export interface SurfaceProvider {
+  /** 稳定 id：小写字母 / 数字 / 连字符 / 下划线 / 点，2–48 位；卡 key 会强制加它做前缀 */
+  id: string;
+  name: string;
+  version: string;
+  homepage?: string;
+  /** 能力声明：read / review / bill / system… 只用于展示与授权说明 */
+  scopes: string[];
+  /** lucide 图标名（**不是 SVG path**；v1 冻结时就为第三方换掉这条） */
+  icon?: string;
+  /** 域色，十六进制；不给我们用保留色 */
+  accent?: string;
+}
+
+/* ---------------- blocks ---------------- */
+
+export interface SurfaceAction {
+  id: string;
+  label: string;
+  /** lucide 图标名 */
+  icon?: string;
+  style?: ActionStyle;
+  /** 二次确认文案；缺省不确认 */
+  confirm?: string;
+}
+
+export interface TitleBlock {
+  type: 'title';
+  text: string;
+  sub?: string;
+}
+
+export interface ProgressBlock {
+  type: 'progress';
+  /** 0–1；越界会被夹住 */
+  value: number;
+  label?: string;
+  /** 不确定进度（还在算） */
+  indeterminate?: boolean;
+}
+
+export interface TimerBlock {
+  type: 'timer';
+  /** up = 正计时（本次已读）；down = 倒计时（离目标还差） */
+  mode: 'up' | 'down';
+  /** 正计时起点（毫秒戳）；有它时 host 自己每秒走，provider 不用心跳 */
+  since?: number;
+  /** down 模式的剩余秒数；up 模式没有 since 时的已过秒数 */
+  seconds?: number;
+  running?: boolean;
+  label?: string;
+}
+
+export interface RowsBlock {
+  type: 'rows';
+  items: Array<{ k: string; v: string; mono?: boolean }>;
+}
+
+export interface ControlsBlock {
+  type: 'controls';
+  actions: SurfaceAction[];
+}
+
+export interface FormField {
+  id: string;
+  label: string;
+  value?: string;
+  placeholder?: string;
+  multiline?: boolean;
+}
+
+export interface FormBlock {
+  type: 'form';
+  fields: FormField[];
+  submit: SurfaceAction;
+}
+
+export interface SeriesBlock {
+  type: 'series';
+  label?: string;
+  /** 每根柱的值；host 按最大值归一化 */
+  values: number[];
+  caption?: string;
+}
+
+export interface BadgeBlock {
+  type: 'badge';
+  text: string;
+  tone?: 'ok' | 'warn' | 'info';
+}
+
+export interface TextBlock {
+  type: 'text';
+  text: string;
+  dim?: boolean;
+}
+
+export type SurfaceBlock =
+  | TitleBlock
+  | ProgressBlock
+  | TimerBlock
+  | RowsBlock
+  | ControlsBlock
+  | FormBlock
+  | SeriesBlock
+  | BadgeBlock
+  | TextBlock;
+
+export interface SurfaceCard {
+  /** provider 内的稳定 key；进 host 会被重写成 `<providerId>:<key>` */
+  key: string;
+  /** 这张卡愿意上哪些 surface；缺省 ['island'] */
+  surfaces?: SurfaceId[];
+  status: CardStatus;
+  /** 显式重要性（0–1000）；缺省按 status 推 */
+  importance?: number;
+  /** 状态从什么时候开始（毫秒戳）；用于排序与「刚刚」 */
+  since: number;
+  /** 毫秒；0 = 不过期。缺省按 status 推 */
+  ttl?: number;
+  /** 粘性：鼠标移开不自动收起，只能点关闭 / 用户操作 */
+  sticky?: boolean;
+  /** 域色；缺省用 provider.accent */
+  accent?: string;
+  /** 隐私卡：窗口失焦时只露标题，收起正文 */
+  privacy?: boolean;
+  blocks: SurfaceBlock[];
+  /** 卡底按钮，最多 4 个；更多请放进 controls 块 */
+  actions?: SurfaceAction[];
+  /** 协议扩展位：host 不认识就忽略，不报错 */
+  extensions?: Record<string, unknown>;
+}
+
+/* ---------------- 信封 ---------------- */
+
+export interface SurfaceHelloMessage {
+  v: typeof BSP_VERSION;
+  kind: 'hello';
+  id: string;
+  from: string;
+  provider: SurfaceProvider;
+}
+
+export interface SurfaceCardMessage {
+  v: typeof BSP_VERSION;
+  kind: 'card';
+  id: string;
+  from: string;
+  seq: number;
+  card: SurfaceCard;
+}
+
+export interface SurfaceActionMessage {
+  v: typeof BSP_VERSION;
+  kind: 'action';
+  id: string;
+  from: string;
+  to: string;
+  action: string;
+  payload?: unknown;
+}
+
+export interface SurfaceResultMessage {
+  v: typeof BSP_VERSION;
+  kind: 'result';
+  id: string;
+  from: string;
+  to: string;
+  replyTo: string;
+  ok: boolean;
+  message?: string;
+  effects?: SurfaceEffect[];
+}
+
+export interface SurfaceEventMessage {
+  v: typeof BSP_VERSION;
+  kind: 'event';
+  id: string;
+  from: string;
+  name: string;
+  data?: unknown;
+}
+
+export type SurfaceMessage =
+  | SurfaceHelloMessage
+  | SurfaceCardMessage
+  | SurfaceActionMessage
+  | SurfaceResultMessage
+  | SurfaceEventMessage;
+
+export interface SurfaceEffect {
+  kind: SurfaceEffectKind;
+  /** command 用：Obsidian 命令 id */
+  command?: string;
+  /** refresh 用：让 host 重画 */
+  target?: string;
+}
+
+export interface SurfaceActionResult {
+  ok: boolean;
+  message?: string;
+  effects?: SurfaceEffect[];
+}
+
+/** host 交给 provider 的动作处理器；返回值决定岛内联提示 */
+export type SurfaceActionHandler = (
+  action: string,
+  payload?: unknown,
+) => SurfaceActionResult | Promise<SurfaceActionResult>;
+
+export interface SurfaceHelloReply {
+  ok: boolean;
+  v: typeof BSP_VERSION;
+  caps: SurfaceCaps;
+  /** host 给的 provider 级 key 前缀（就是 provider.id） */
+  prefix: string;
+  message?: string;
+}
+
+/** 全局入口对象；第三方在 onload 里拿 window['bz-home:surface'] */
+export interface BzSurfaceHostApi {
+  v: typeof BSP_VERSION;
+  caps: SurfaceCaps;
+  hello(provider: SurfaceProvider, handlers?: { act?: SurfaceActionHandler }): SurfaceHelloReply;
+  /** provider → host：只接受 card / event；其余 kind 一律拒绝并计入违规 */
+  post(message: SurfaceMessage): void;
+  /** 主动下线自己的全部卡片（禁用插件 / 关书时调；只认自己的 id） */
+  leave(providerId: string, reason?: string): void;
+  /** 看看 host 在不在线（第三方探活用） */
+  ping(): { ok: boolean; v: number; caps: SurfaceCaps };
+}
+
+export const SURFACE_HOST_KEY = 'bz-home:surface';
+export const SURFACE_HOST_EVENT = 'bz-surface:host';
+export const SURFACE_PROVIDER_EVENT = 'bz-surface:hello';
+
+/** 保留域：名字与颜色只给 bz 自家域用，第三方不许占 */
+export const RESERVED_PROVIDER_IDS = ['bz-reader', 'bz-review', 'bz-bill', 'bz-home', 'bz-surface'];
+
+export const RESERVED_ACCENTS = ['#8a6a3a', '#7c5cd6', '#5f7f57'];
+
+export const DEFAULT_STATUS_IMPORTANCE: Record<CardStatus, number> = {
+  live: 900,
+  due: 700,
+  done: 600,
+  ambient: 400,
+};
+
+export const DEFAULT_TTL_MS: Record<CardStatus, number> = {
+  live: 90_000,
+  due: 10 * 60_000,
+  done: 2 * 60_000,
+  ambient: 30 * 60_000,
+};
+
+export const MAX_IMPORTANCE = 1000;
+export const MAX_BLOCKS = 12;
+export const MAX_ACTIONS = 4;
+
+/* ---------------- 取值与收口（纯函数，测试直接打） ---------------- */
+
+export function isSurfaceId(value: unknown): value is SurfaceId {
+  return typeof value === 'string' && (SURFACES as readonly string[]).includes(value);
+}
+
+export function isCardStatus(value: unknown): value is CardStatus {
+  return typeof value === 'string' && (STATUSES as readonly string[]).includes(value);
+}
+
+export function isBlockType(value: unknown): value is BlockType {
+  return typeof value === 'string' && (BLOCK_TYPES as readonly string[]).includes(value);
+}
+
+export function clampText(value: unknown, max = 240): string {
+  const text = typeof value === 'string' ? value : value == null ? '' : String(value);
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+export function clampImportance(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(MAX_IMPORTANCE, Math.max(0, Math.round(value)));
+}
+
+export function safeAccent(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const v = value.trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(v)) return undefined;
+  return v;
+}
+
+/**
+ * UTF-8 字节数（不依赖 TextEncoder，node 与老宿主都能跑）。
+ * 卡片限额按字节算，不是按字符算——中文一字符三字节，按字符算会放水三倍。
+ */
+export function utf8Bytes(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+export function cardBytes(card: SurfaceCard): number {
+  try {
+    return utf8Bytes(JSON.stringify(card));
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
+/** provider id 的命名收口：挡住 `bz-reader:` 这种冒充前缀 */
+export function isProviderId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{1,47}$/.test(value);
+}
+
+export function isThirdParty(providerId: string): boolean {
+  return !RESERVED_PROVIDER_IDS.includes(providerId);
+}
+
+/**
+ * 把任意输入收口成一张能渲染的卡。
+ * 收口失败返回 null（调用方计一次违规），**不抛错**——一张坏卡不能把岛带崩。
+ */
+export function normalizeCard(raw: unknown, provider: SurfaceProvider): SurfaceCard | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const key = clampText(src.key, 64);
+  if (!key) return null;
+  const status = isCardStatus(src.status) ? src.status : 'ambient';
+  const since = typeof src.since === 'number' && Number.isFinite(src.since) ? src.since : Date.now();
+  const surfaces = Array.isArray(src.surfaces)
+    ? src.surfaces.filter(isSurfaceId)
+    : (['island'] as SurfaceId[]);
+  const blocksRaw = Array.isArray(src.blocks) ? src.blocks.slice(0, MAX_BLOCKS) : [];
+  const blocks: SurfaceBlock[] = [];
+  for (const item of blocksRaw) {
+    const block = normalizeBlock(item);
+    if (block) blocks.push(block);
+  }
+  const actions = normalizeActions(src.actions).slice(0, MAX_ACTIONS);
+  const accent = safeAccent(src.accent) ?? safeAccent(provider.accent);
+  const ttl = typeof src.ttl === 'number' && Number.isFinite(src.ttl)
+    ? Math.max(0, Math.min(24 * 60 * 60_000, src.ttl))
+    : DEFAULT_TTL_MS[status];
+  const card: SurfaceCard = {
+    key,
+    status,
+    since,
+    ttl,
+    importance: clampImportance(src.importance, DEFAULT_STATUS_IMPORTANCE[status]),
+    surfaces: surfaces.length ? surfaces : ['island'],
+    sticky: src.sticky === true,
+    privacy: src.privacy === true,
+    blocks,
+    actions,
+  };
+  if (accent) card.accent = accent;
+  if (src.extensions && typeof src.extensions === 'object') {
+    card.extensions = src.extensions as Record<string, unknown>;
+  }
+  return card;
+}
+
+function normalizeActions(raw: unknown): SurfaceAction[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SurfaceAction[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const a = item as Record<string, unknown>;
+    const id = clampText(a.id, 48);
+    const label = clampText(a.label, 24);
+    if (!id || !label) continue;
+    const style = typeof a.style === 'string' && (ACTION_STYLES as readonly string[]).includes(a.style)
+      ? (a.style as ActionStyle)
+      : 'plain';
+    const action: SurfaceAction = { id, label, style };
+    if (typeof a.icon === 'string') action.icon = clampText(a.icon, 32);
+    if (typeof a.confirm === 'string') action.confirm = clampText(a.confirm, 80);
+    out.push(action);
+  }
+  return out;
+}
+
+/** 未知块降级成 text：老 host 看到新块时唯一的正确姿势 */
+export function normalizeBlock(raw: unknown): SurfaceBlock | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const b = raw as Record<string, unknown>;
+  const type = b.type;
+  if (!isBlockType(type)) {
+    const text = clampText(b.text, 240);
+    return text ? { type: 'text', text, dim: true } : null;
+  }
+  switch (type) {
+    case 'title': {
+      const text = clampText(b.text, 80);
+      if (!text) return null;
+      const out: TitleBlock = { type, text };
+      if (typeof b.sub === 'string') out.sub = clampText(b.sub, 120);
+      return out;
+    }
+    case 'progress': {
+      const value = typeof b.value === 'number' && Number.isFinite(b.value)
+        ? Math.min(1, Math.max(0, b.value))
+        : 0;
+      const out: ProgressBlock = { type, value };
+      if (typeof b.label === 'string') out.label = clampText(b.label, 40);
+      if (b.indeterminate === true) out.indeterminate = true;
+      return out;
+    }
+    case 'timer': {
+      const mode = b.mode === 'down' ? 'down' : 'up';
+      const out: TimerBlock = { type, mode };
+      if (typeof b.since === 'number' && Number.isFinite(b.since)) out.since = b.since;
+      if (typeof b.seconds === 'number' && Number.isFinite(b.seconds)) {
+        out.seconds = Math.max(0, Math.round(b.seconds));
+      }
+      if (b.running === true) out.running = true;
+      if (typeof b.label === 'string') out.label = clampText(b.label, 40);
+      return out;
+    }
+    case 'rows': {
+      const items = Array.isArray(b.items) ? b.items.slice(0, 8) : [];
+      const rows = items
+        .map((it) => {
+          const o = (it ?? {}) as Record<string, unknown>;
+          return {
+            k: clampText(o.k, 32),
+            v: clampText(o.v, 64),
+            ...(o.mono === true ? { mono: true } : {}),
+          };
+        })
+        .filter((it) => it.k || it.v);
+      return rows.length ? { type, items: rows } : null;
+    }
+    case 'controls': {
+      const actions = normalizeActions(b.actions).slice(0, MAX_ACTIONS);
+      return actions.length ? { type, actions } : null;
+    }
+    case 'form': {
+      const fields = Array.isArray(b.fields) ? b.fields.slice(0, 4) : [];
+      const norm = fields
+        .map((f) => {
+          const o = (f ?? {}) as Record<string, unknown>;
+          const id = clampText(o.id, 32);
+          const label = clampText(o.label, 40);
+          if (!id || !label) return null;
+          const field: FormField = { id, label };
+          if (typeof o.value === 'string') field.value = clampText(o.value, 200);
+          if (typeof o.placeholder === 'string') field.placeholder = clampText(o.placeholder, 80);
+          if (o.multiline === true) field.multiline = true;
+          return field;
+        })
+        .filter((f): f is FormField => !!f);
+      const submit = normalizeActions([b.submit])[0];
+      return norm.length && submit ? { type, fields: norm, submit } : null;
+    }
+    case 'series': {
+      const values = Array.isArray(b.values)
+        ? b.values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 14)
+        : [];
+      if (!values.length) return null;
+      const out: SeriesBlock = { type, values };
+      if (typeof b.label === 'string') out.label = clampText(b.label, 40);
+      if (typeof b.caption === 'string') out.caption = clampText(b.caption, 60);
+      return out;
+    }
+    case 'badge': {
+      const text = clampText(b.text, 32);
+      if (!text) return null;
+      const tone = b.tone === 'ok' || b.tone === 'warn' ? b.tone : 'info';
+      return { type, text, tone };
+    }
+    case 'text': {
+      const text = clampText(b.text, 240);
+      if (!text) return null;
+      return { type, text, ...(b.dim === true ? { dim: true } : {}) };
+    }
+    default:
+      return null;
+  }
+}
+
+/** 卡片是否过期。ttl=0 永不过期；sticky 不自动过期 */
+export function isExpired(card: SurfaceCard, now: number): boolean {
+  if (card.sticky) return false;
+  if (!card.ttl) return false;
+  return now - card.since > card.ttl;
+}
+
+/**
+ * 排序分：status 基准 + 「刚刚变过」的加成 + 粘性微调。
+ * 加成随时间线性衰减，不抢 status 的层级（done 永远压不过 live）。
+ */
+export function cardScore(card: SurfaceCard, now: number): number {
+  const base = clampImportance(card.importance, DEFAULT_STATUS_IMPORTANCE[card.status]);
+  const age = Math.max(0, now - card.since);
+  const recency = Math.max(0, 60_000 - age) / 60_000 * 80;
+  return base + recency + (card.sticky ? 10 : 0);
+}

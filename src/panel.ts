@@ -35,6 +35,9 @@ export interface PanelTimelineItem {
 
 export type QuickKind = 'new' | 'search' | 'settings';
 
+/** 头行形态：周历（按天筛时间线）/ 日期牌 / 无头（并进入口标题行） */
+export type HeadStyle = 'week' | 'plate' | 'none';
+
 /** 行尾徽章的状态色：warn = 未安装（琥珀），off = 已停用（灰） */
 export type BadgeKind = 'warn' | 'off' | undefined;
 
@@ -85,6 +88,8 @@ export interface PanelApi {
   quick?(kind: QuickKind): void;
   /** 副本名（形态菜单头部展示） */
   copyName?: string;
+  /** 头行形态（设置页可切）：周历 / 日期牌 / 无头 */
+  headStyle?(): HeadStyle;
   /** 形态下拉：直接切到另一种宿主 */
   place?(kind: string): void;
 }
@@ -253,10 +258,8 @@ export class Panel {
   private tlKeys = new Set<string>();
   /** 两栏比例：0.2–0.8，默认 46% */
   private split = initialSplit();
-  /** 周历选中的日期 key（YYYY-MM-DD）；null = 今天（不过滤） */
+  /** 周历选中的日期 key（YYYY-MM-DD）；null = 全部日期 */
   private selectedDay: string | null = null;
-  /** 入口列本地过滤词 */
-  private entryQuery = '';
   /** 不可见期间被标脏：下次显示时整份重画 */
   private dirty = false;
 
@@ -357,6 +360,7 @@ export class Panel {
     // 先把后台采集踢起来，再画时间线：这一帧就能显示「正在汇入…」而不是先闪一下空态
     this.api.timelineKick?.();
     this.dirty = false;
+    this.renderHead();
     this.renderEntries();
     this.renderTimeline();
     this.renderMeta();
@@ -371,8 +375,7 @@ export class Panel {
     // 以当前可视滚动位置为准：滚动事件可能还没回写 listScroll，不能拿 0 去顶掉用户位置
     const prevScroll = list.scrollTop;
     const all = this.api.entries();
-    const q = this.entryQuery.trim().toLowerCase();
-    const visible = q ? all.filter((e) => e.name.toLowerCase().includes(q)) : all;
+    const visible = all;
 
     if (!visible.length) {
       list.replaceChildren();
@@ -438,8 +441,7 @@ export class Panel {
       } else if (pending && !raw.length) {
         cnt.textContent = t('汇入中');
       } else {
-        const todayCount = raw.filter((x) => !x.day || x.day === t('今天')).length;
-        cnt.textContent = tn(todayCount, '今天 {n} 件', '{n} action today', '{n} actions today');
+        cnt.textContent = tn(raw.length, '全部 {n} 件', '{n} total', '{n} total');
       }
     }
     const level = root.querySelector<HTMLElement>('[data-tl-level]');
@@ -530,12 +532,59 @@ export class Panel {
     });
     const dateEl = root.querySelector<HTMLElement>('.bzhm-date');
     if (dateEl) dateEl.innerHTML = this.dateText();
+    const plate = root.querySelector<HTMLElement>('.bzhm-plate');
+    if (plate) plate.outerHTML = this.plateHtml();
+    const colDate = root.querySelector<HTMLElement>('[data-col-date]');
+    if (colDate) colDate.textContent = this.shortDate();
     root.querySelector<HTMLElement>('.bzhm-week')?.setAttribute('aria-label', t('近七天'));
     const entriesLbl = root.querySelector<HTMLElement>('.bzhm-entries-col .bzhm-lbl');
     if (entriesLbl) entriesLbl.textContent = t('入口');
     const tlLbl = root.querySelector<HTMLElement>('.bzhm-tl-head .bzhm-lbl');
     if (tlLbl) tlLbl.textContent = t('时间线');
     root.querySelector<HTMLElement>('.bzhm-entries')?.setAttribute('aria-label', t('入口'));
+  }
+
+  /**
+   * 头行形态（设置页切换）：只调 data-head 与动作组的位置，不重建面板。
+   * 无头时把同一组动作搬进「入口」列头，事件走根上的委托，搬动不丢监听。
+   */
+  renderHead(): void {
+    const panel = this.panelEl();
+    if (!panel) return;
+    const style = this.headStyle();
+    panel.dataset.head = style;
+    const head = panel.querySelector<HTMLElement>('.bzhm-head');
+    const acts = panel.querySelector<HTMLElement>('.bzhm-head-acts');
+    const colActs = panel.querySelector<HTMLElement>('.bzhm-col-acts');
+    if (head && acts && colActs) {
+      if (style === 'none') {
+        if (acts.parentElement !== colActs) colActs.appendChild(acts);
+      } else if (acts.parentElement !== head) {
+        head.appendChild(acts);
+      }
+    }
+    /* 周历不在场就没有「按天筛」的入口：清掉旧筛选，免得时间线停在某一天 */
+    if (style !== 'week' && this.selectedDay) {
+      this.selectedDay = null;
+      panel.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((el) => {
+        el.classList.remove('bzhm-wk--sel');
+        el.setAttribute('aria-pressed', 'false');
+      });
+      this.renderTimeline();
+    }
+    this.renderHeadDate();
+  }
+
+  /** 只改头行里的日期文字：周历日期 / 列头小字 / 日期牌（换语言、换日、换筛选） */
+  private renderHeadDate(): void {
+    const root = this.root;
+    if (!root) return;
+    const date = root.querySelector<HTMLElement>('.bzhm-date');
+    if (date) date.innerHTML = this.dateText();
+    const colDate = root.querySelector<HTMLElement>('[data-col-date]');
+    if (colDate) colDate.textContent = this.shortDate();
+    const plate = root.querySelector<HTMLElement>('.bzhm-plate');
+    if (plate) plate.outerHTML = this.plateHtml();
   }
 
   private setLiveDot(el: HTMLElement | null, state: 'on' | 'off' | 'err'): void {
@@ -639,19 +688,21 @@ export class Panel {
   private frameHtml(): string {
     const pct = Math.round(this.split * 100);
     return `
-      <div class="bzhm-panel">
-        <div class="bzhm-grip" role="button" aria-label="${t('拖动切换停靠形态')}" title="${t('拖动：浮窗 / 左栏页 / 右栏页 / 标签页 / 底栏 / 灵动岛')}">
+      <div class="bzhm-panel" data-head="${this.headStyle()}">
+        <div class="bzhm-grip" role="button">
           <span class="bzhm-grip-bar"></span>
+          <span class="bzhm-sr">${t('拖动切换停靠形态')}</span>
         </div>
         <div class="bzhm-head">
           <div class="bzhm-week" role="group" aria-label="${t('近七天')}">${this.weekHtml()}</div>
           <span class="bzhm-head-div"></span>
           <span class="bzhm-date">${this.dateText()}</span>
+          ${this.plateHtml()}
           <div class="bzhm-head-acts">
-            <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="${t('切换形态')}" title="${t('切换形态')}"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
-            <button type="button" class="bzhm-icb bzhm-icb--copy" data-home-copy aria-label="${t('复制面板')}" title="${t('复制面板')}">${icon('copy', 14)}</button>
-            <button type="button" class="bzhm-icb" data-settings-open aria-haspopup="dialog" aria-label="${t('设置')}" title="${t('设置')}">${icon('gear', 14)}</button>
-            <button type="button" class="bzhm-icb" data-home-close aria-label="${t('关闭')}" title="${t('关闭')}">${icon('x', 14)}</button>
+            <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="${t('切换形态')}"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
+            <button type="button" class="bzhm-icb bzhm-icb--copy" data-home-copy aria-label="${t('复制面板')}">${icon('copy', 14)}</button>
+            <button type="button" class="bzhm-icb" data-settings-open aria-haspopup="dialog" aria-label="${t('设置')}">${icon('gear', 14)}</button>
+            <button type="button" class="bzhm-icb" data-home-close aria-label="${t('关闭')}">${icon('x', 14)}</button>
           </div>
         </div>
         <div class="bzhm-upd" data-upd hidden></div>
@@ -660,10 +711,9 @@ export class Panel {
             <div class="bzhm-col-head">
               <span class="bzhm-lbl">${t('入口')}</span>
               <span class="bzhm-cnt" data-count="entries">00</span>
+              <span class="bzhm-col-date" data-col-date>${this.shortDate()}</span>
               <div class="bzhm-col-acts">
-                <button type="button" class="bzhm-icb bzhm-icb-sm" data-search-toggle aria-label="${t('过滤入口')}" title="${t('过滤入口')}">${icon('search', 13)}</button>
-                <input type="text" class="bzhm-search" data-search-input placeholder="${t('过滤入口')}" aria-label="${t('按名称过滤入口')}" hidden>
-                <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="${t('添加入口')}" title="${t('添加入口')}">${icon('plus', 13)}</button>
+                <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="${t('添加入口')}">${icon('plus', 13)}</button>
               </div>
             </div>
             <div class="bzhm-entries bzhm-noscroll" aria-label="${t('入口')}"></div>
@@ -684,16 +734,43 @@ export class Panel {
             </div>
           </div>
         </div>
-        <div class="bzhm-narrow">
-          <button type="button" class="bzhm-nz-sel" data-form-menu aria-haspopup="listbox" aria-expanded="false" title="${t('切换形态')}">
-            <span class="bzhm-lbl">${t('形 态')}</span><b class="bzhm-fname">${escapeHtml(this.hostLabel)}</b>${icon('chevDown', 11)}
-          </button>
-          <div class="bzhm-nz-hint">${t('拖住顶部横杠，可停靠到任意落点')}</div>
-        </div>
       </div>`;
   }
 
-  /** 近 7 天倒排：今天在最左，往右越早（bz 首页同款；今天用墨块标记） */
+  /** 头行形态：无效值回落到日期牌（设置默认档） */
+  private headStyle(): HeadStyle {
+    const style = this.api.headStyle?.();
+    return style === 'week' || style === 'none' ? style : 'plate';
+  }
+
+  /** 日期牌：大号衬线日 + 月份 / 星期，纯展示，不接筛选 */
+  private plateHtml(): string {
+    const d = new Date();
+    const idx = (d.getDay() + 6) % 7;
+    const tag = locale() === 'en' ? 'en-US' : 'zh-CN';
+    let month = `${d.getMonth() + 1} 月`;
+    let week = weekdayShort(idx);
+    try {
+      month = new Intl.DateTimeFormat(tag, { month: 'long' }).format(d);
+      week = new Intl.DateTimeFormat(tag, { weekday: 'short' }).format(d);
+    } catch {
+      /* 老运行环境没有 Intl 时用上面的短名 */
+    }
+    const label = `${t('今天')} ${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} ${weekdayAria(idx)}`;
+    return `<span class="bzhm-plate" role="img" aria-label="${escapeAttr(label)}">`
+      + `<span class="bzhm-plate-num"><small>${t('今天')}</small><b>${pad2(d.getDate())}</b></span>`
+      + `<span class="bzhm-plate-meta"><b>${escapeHtml(month)}</b><span>${escapeHtml(week)}</span></span>`
+      + `</span>`;
+  }
+
+  /** 列头小日期：YY.MM 口径跟随周历选中日，给「无头」用 */
+  private shortDate(): string {
+    const key = this.selectedDay;
+    const d = key ? new Date(`${key}T00:00:00`) : new Date();
+    return `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())}`;
+  }
+
+  /** 近 7 天倒排：今天在最左，往右越早（bz 首页同款；今天用数字下的圆点标记） */
   private weekHtml(): string {
     const now = new Date();
     const out: string[] = [];
@@ -702,9 +779,10 @@ export class Panel {
       const idx = (d.getDay() + 6) % 7;
       const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
       const today = i === 0;
+      const selected = this.selectedDay === key;
       out.push(
-        `<button type="button" class="bzhm-wk${today ? ' bzhm-wk--sel' : ''}"`
-        + ` data-day="${key}" aria-pressed="${today}" aria-label="${today ? t('今天') : weekdayAria(idx)}">`
+        `<button type="button" class="bzhm-wk${today ? ' bzhm-wk--today' : ''}${selected ? ' bzhm-wk--sel' : ''}"`
+        + ` data-day="${key}" aria-pressed="${selected}" aria-label="${today ? t('今天') : weekdayAria(idx)}">`
         + `<span>${weekdayShort(idx)}</span><b>${pad2(d.getDate())}</b></button>`,
       );
     }
@@ -712,9 +790,10 @@ export class Panel {
   }
 
   private dateText(): string {
-    const now = new Date();
-    const idx = (now.getDay() + 6) % 7;
-    return `${now.getFullYear()}.${pad2(now.getMonth() + 1)}.${pad2(now.getDate())} `
+    const key = this.selectedDay;
+    const d = key ? new Date(`${key}T00:00:00`) : new Date();
+    const idx = (d.getDay() + 6) % 7;
+    return `${d.getFullYear()}.${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} `
       + `<span class="bzhm-dim">${weekdayAria(idx)}</span>`;
   }
 
@@ -741,8 +820,6 @@ export class Panel {
     root.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((el) => {
       el.addEventListener('click', () => this.selectDay(el));
     });
-
-    this.bindSearch(root);
 
     root.addEventListener('keydown', (e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-erow');
@@ -793,61 +870,18 @@ export class Panel {
     });
   }
 
-  /* ---------------- 入口本地过滤 ---------------- */
-
-  private bindSearch(root: HTMLElement): void {
-    const toggle = root.querySelector<HTMLElement>('[data-search-toggle]');
-    const input = root.querySelector<HTMLInputElement>('[data-search-input]');
-    if (!toggle || !input) return;
-
-    const showInput = (show: boolean): void => {
-      input.hidden = !show;
-      toggle.classList.toggle('bzhm-is-on', show);
-      if (show) input.focus();
-    };
-
-    toggle.addEventListener('click', () => {
-      if (input.hidden) {
-        showInput(true);
-      } else {
-        this.entryQuery = '';
-        input.value = '';
-        showInput(false);
-        this.renderEntries();
-      }
-    });
-
-    input.addEventListener('input', () => {
-      this.entryQuery = input.value;
-      this.renderEntries();
-    });
-    // 只在输入框内处理按键，不抢 Obsidian 全局快捷键
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.entryQuery = '';
-        input.value = '';
-        this.renderEntries();
-        input.blur();
-      }
-    });
-  }
-
   /* ---------------- 周历筛选 ---------------- */
 
   private selectDay(el: HTMLElement): void {
     const key = el.dataset.day || '';
-    const todayKey = dayKeyOf(Date.now());
-    // 点今天 = 复位到不过滤；点非今天再切/取消选中
-    this.selectedDay = key === todayKey ? null : this.selectedDay === key ? null : key;
+    // 点已选中的那一天 = 取消筛选看全部；其余（含今天）点一下只筛那一天
+    this.selectedDay = this.selectedDay === key ? null : key;
     this.root?.querySelectorAll<HTMLElement>('.bzhm-wk').forEach((x) => {
-      const on = this.selectedDay
-        ? x.dataset.day === this.selectedDay
-        : x.dataset.day === todayKey;
+      const on = !!this.selectedDay && x.dataset.day === this.selectedDay;
       x.classList.toggle('bzhm-wk--sel', on);
       x.setAttribute('aria-pressed', String(on));
     });
+    this.renderHeadDate();
     this.renderTimeline();
   }
 

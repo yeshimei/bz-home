@@ -10,6 +10,7 @@ const SOURCES = [
   "src/styles.css",
   "src/panel-add.css",
   "src/host.css",
+  "src/surface/island.css",
 ];
 
 const HEADER = [
@@ -29,6 +30,6 @@ for (const rel of SOURCES) {
   parts.push(`\n/* ---------- ${rel} ---------- */\n`, fs.readFileSync(file, "utf8"));
 }
 fs.mkdirSync(OUT_DIR, { recursive: true });
-fs.writeFileSync(path.join(ROOT, "styles.css"), parts.join(""));
+fs.writeFileSync(path.join(ROOT, "styles.css"), `${parts.join("").trimEnd()}\n`);
 fs.copyFileSync(path.join(ROOT, "styles.css"), path.join(OUT_DIR, "styles.css"));
 console.log(`[bz-home:css] styles.css -> ${OUT_DIR}`);

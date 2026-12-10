@@ -644,6 +644,7 @@ export class PaperOverlay {
   private settingsHTML(): string {
     const tabs = [
       { id: 'general', n: t('常规'), i: 'float' },
+      { id: 'island', n: t('灵动岛'), i: 'smartphone', c: 'B1' },
       { id: 'entries', n: t('入口'), i: 'grip', c: String(this.plugin.registry.all().length) },
       { id: 'timeline', n: t('时间线'), i: 'graph', c: 'L2' },
       { id: 'about', n: t('关于'), i: 'settings' },
@@ -662,6 +663,7 @@ export class PaperOverlay {
   }
 
   private settingsPaneHTML(): string {
+    if (this.setTab === 'island') return this.islandPaneHTML();
     if (this.setTab === 'entries') return this.entriesPaneHTML();
     if (this.setTab === 'timeline') return this.timelinePaneHTML();
     if (this.setTab === 'about') return this.aboutPaneHTML();
@@ -715,10 +717,13 @@ export class PaperOverlay {
         ], form, t('默认形态')))}
         ${this.setRowHTML(t('缩略形态'), undefined, this.switchHTML('hover-expand', this.plugin.hoverExpand, t('缩略形态')))}
         ${this.setRowHTML(t('恢复上次位置'), undefined, this.switchHTML('restore-float', this.plugin.restoreFloat, t('恢复上次位置')))}
-        ${this.setRowHTML(t('拖动引导'), undefined,
-          `<button type="button" class="bzhm-mdl-link" data-replay-hint>${t('再看一次')}</button>`)}
       </div>
       <div class="bzhm-set-group"><h5>${t('外观')}</h5>
+        ${this.setRowHTML(t('面板头行'), t('周历会按天筛时间线；日期牌与无头不筛'), this.segmentHTML('head', [
+          { v: 'plate', n: t('日期牌') },
+          { v: 'none', n: t('无头') },
+          { v: 'week', n: t('周历') },
+        ], this.plugin.headStyle, t('面板头行')))}
         ${this.setRowHTML(t('动效'), undefined, this.segmentHTML('motion', [
           { v: 'full', n: t('完整') },
           { v: 'lite', n: t('轻') },
@@ -747,6 +752,58 @@ export class PaperOverlay {
       </div>`;
   }
 
+  private islandPaneHTML(): string {
+    const providers = this.plugin.surface.providerStates();
+    const live = this.plugin.surface.snapshot();
+    const rows = providers.map((state) => {
+      const p = state.provider;
+      const status = state.mutedUntil > Date.now()
+        ? `<span class="bzhm-island-state is-warn">${t('已熔断')}</span>`
+        : state.pending
+          ? `<span class="bzhm-island-state is-warn">${t('待授权')}</span>`
+          : state.cards > 0
+            ? `<span class="bzhm-island-state">${t('{n} 张卡', { n: state.cards })}</span>`
+            : `<span class="bzhm-island-state is-dim">${t('在线')}</span>`;
+      const sw = this.switchHTML(`provider:${p.id}`, state.allowed, t('允许 {name} 上岛', { name: p.name }));
+      return `<div class="bzhm-island-prov">
+        <span class="bzhm-island-prov-ic" style="color:${escapeHtml(p.accent || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(p.accent || '#6E56CF')} 12%, transparent)">${iconHtml(p.icon || 'box', 13)}</span>
+        <div class="bzhm-island-prov-main"><b>${escapeHtml(p.name)}</b><span>${escapeHtml(p.id)} · v${escapeHtml(p.version)}</span></div>
+        ${status}${sw}
+      </div>`;
+    }).join('');
+
+    return `<div class="bzhm-set-pane-head"><h4>${t('灵动岛')}</h4></div>
+      <div class="bzhm-island-preview" data-style="${this.plugin.islandStyle}">
+        <span class="bzhm-island-preview-dots"><i></i><i></i><i></i></span>
+        <b>02:34</b><i class="bzhm-island-preview-div"></i>
+        <span>${live.count > 0 ? t('{n} 张卡在岛上', { n: live.count }) : t('今天还没有动静')}</span>
+      </div>
+      <div class="bzhm-set-group"><h5>${t('显示')}</h5>
+        ${this.setRowHTML(t('状态卡上岛'), t('关掉后只留时钟脸；卡不再自动冒出来'), this.switchHTML('island-enabled', this.plugin.islandEnabled, t('状态卡上岛')))}
+        ${this.setRowHTML(t('外观'), undefined, this.segmentHTML('island-style', [
+          { v: 'capsule', n: t('色彩胶囊') },
+          { v: 'paper', n: t('纸感') },
+          { v: 'minimal', n: t('极简') },
+        ], this.plugin.islandStyle, t('灵动岛外观')))}
+        ${this.setRowHTML(t('停留'), t('卡展开后多久自动收起'), this.segmentHTML('island-dwell', [
+          { v: '0', n: t('不收起') },
+          { v: '3', n: '3s' },
+          { v: '6', n: '6s' },
+          { v: '12', n: '12s' },
+        ], String(Math.round(this.plugin.islandDwellMs / 1000)), t('停留时长')))}
+        ${this.setRowHTML(t('隐私'), t('窗口失焦时把书名、章节收起来'), this.switchHTML('island-privacy', this.plugin.islandPrivacy, t('隐私模式')))}
+      </div>
+      <div class="bzhm-set-group"><h5>${t('上岛的状态卡')} <span class="bzhm-set-h5cnt">${providers.length}</span></h5>
+        ${rows || `<p class="bzhm-set-note">${t('还没有插件连上来。bz Reader 会在读书时自动出现。')}</p>`}
+      </div>
+      <div class="bzhm-set-group"><h5>${t('试一下')}</h5>
+        <div class="bzhm-set-actions">
+          <button type="button" class="bzhm-mdl-btn" data-island-demo>${iconHtml('sparkles', 12)}${t('发一张演示卡')}</button>
+        </div>
+        <p class="bzhm-set-note">${t('演示卡走的是和第三方完全相同的协议：握手、限额、仲裁、动作回调。')}</p>
+      </div>`;
+  }
+
   private entriesPaneHTML(): string {
     const all = this.plugin.registry.all();
     const rows = all.map((e) => {
@@ -759,8 +816,20 @@ export class PaperOverlay {
         ${this.switchHTML(`entry:${e.id}`, !hidden, t('显示入口 {name}', { name: e.name }))}
       </div>`;
     }).join('');
+    const bz = all.filter((e) => e.owner === 'bz' || e.owner === 'companion');
+    const bzChips = bz.map((e) => {
+      const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
+      const color = e.color || '#6E56CF';
+      return `<button type="button" class="bzhm-bz-chip${hidden ? ' is-off' : ''}" data-bz-chip="${escapeHtml(e.id)}" aria-pressed="${!hidden}" title="${escapeHtml(hidden ? t('点一下加回入口') : t('点一下从入口列收起'))}">`
+        + `<span class="bzhm-bz-ic" style="color:${escapeHtml(color)};background:color-mix(in srgb, ${escapeHtml(color)} 11%, transparent)">${entryGlyphHtml(e, 15)}</span>`
+        + `<span class="bzhm-bz-n">${escapeHtml(e.name)}</span></button>`;
+    }).join('');
     return `<div class="bzhm-set-pane-head"><h4>${t('入口')}</h4></div>
       <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}${t('添加入口')}</button>
+      <div class="bzhm-set-group"><h5>${t('BZ 专区')} <span class="bzhm-set-h5cnt">${bz.length}</span></h5>
+        ${bz.length ? `<div class="bzhm-bz-grid">${bzChips}</div>` : `<p class="bzhm-set-note">${t('还没有装 BZ 系列插件。装好后它们的主入口会收在这里。')}</p>`}
+      </div>
+      <div class="bzhm-set-sub"><h5>${t('全部入口')}</h5></div>
       <div class="bzhm-set-entries bzhm-noscroll">${rows || `<p class="bzhm-set-note">${t('还没有入口')}</p>`}</div>`;
   }
 
@@ -941,12 +1010,26 @@ export class PaperOverlay {
       this.openAdd('settings', { quiet: true });
       return;
     }
-    if (target.closest('[data-replay-hint]')) {
-      this.replayGripHint();
+    const bzChip = target.closest<HTMLElement>('[data-bz-chip]');
+    if (bzChip) {
+      const id = bzChip.dataset.bzChip || '';
+      if (id) {
+        const hidden = this.plugin.isCopyEntryHidden(this.copyId, id);
+        this.plugin.setCopyEntryHidden(this.copyId, id, !hidden);
+        this.plugin.renderAll();
+        this.renderSettings(true);
+        const again = this.layer?.querySelector<HTMLElement>(`[data-bz-chip="${this.cssEscape(id)}"]`);
+        again?.focus();
+      }
       return;
     }
     if (target.closest('[data-split-reset]')) {
       this.plugin.resetSplit(this.copyId);
+      this.renderSettings(true);
+      return;
+    }
+    if (target.closest('[data-island-demo]')) {
+      this.plugin.pushIslandDemo();
       this.renderSettings(true);
       return;
     }
@@ -965,6 +1048,9 @@ export class PaperOverlay {
       if (key === 'form' && (value === 'float' || value === 'bottom' || value === 'last')) {
         this.plugin.setDefaultForm(value);
         this.renderSettings(true);
+      } else if (key === 'head' && (value === 'plate' || value === 'none' || value === 'week')) {
+        this.plugin.setHeadStyle(value);
+        this.renderSettings(true);
       } else if (key === 'days' && (value === '7' || value === '30' || value === '90')) {
         this.plugin.setTimelineDays(Number(value) as 7 | 30 | 90);
         this.renderSettings(true);
@@ -977,18 +1063,13 @@ export class PaperOverlay {
       } else if (key === 'lang' && (value === 'auto' || value === 'zh' || value === 'en')) {
         this.plugin.setLangPref(value);
         this.renderSettings(true);
+      } else if (key === 'island-style' && (value === 'capsule' || value === 'paper' || value === 'minimal')) {
+        this.plugin.setIslandStyle(value);
+        this.renderSettings(true);
+      } else if (key === 'island-dwell' && /^\d+$/.test(value)) {
+        this.plugin.setIslandDwell(Number(value));
+        this.renderSettings(true);
       }
-    }
-  }
-
-  /** 再看一次拖动引导：宿主侧提供 replayGripHint()；拿不到时留交接，不阻塞设置层 */
-  private replayGripHint(): void {
-    const rt = this.plugin.copies.get(this.copyId);
-    const host = rt?.host as unknown as { replayGripHint?: () => void } | undefined;
-    if (typeof host?.replayGripHint === 'function') {
-      host.replayGripHint();
-    } else {
-      new Notice(t('拖动引导待宿主侧接入 replayGripHint()'));
     }
   }
 
@@ -1019,6 +1100,23 @@ export class PaperOverlay {
     }
     if (key === 'record-timeline') {
       this.plugin.setRecordTimeline(input.checked);
+      return;
+    }
+    if (key === 'island-enabled') {
+      this.plugin.setIslandEnabled(input.checked);
+      this.renderSettings(true);
+      return;
+    }
+    if (key === 'island-privacy') {
+      this.plugin.setIslandPrivacy(input.checked);
+      this.renderSettings(true);
+      return;
+    }
+    if (key.startsWith('provider:')) {
+      const id = key.slice('provider:'.length);
+      this.plugin.setProviderAllowed(id, input.checked);
+      this.plugin.surface.registry.setAllowed(id, input.checked);
+      this.renderSettings(true);
       return;
     }
     if (key === 'density') {

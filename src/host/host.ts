@@ -23,6 +23,7 @@ import type { BzHomeEntry } from '../registry';
 import { t } from '../i18n';
 import type { Panel } from '../panel';
 import { brandHtml, entryGlyphHtml, formIconHtml } from '../panel';
+import { IslandView } from '../surface/view';
 import { HomeView } from './view';
 
 /**
@@ -119,6 +120,12 @@ interface HostData {
   gripHintDone?: boolean;
   /** 引导期内已打开次数（前 3 次常显 grip） */
   gripOpens?: number;
+  /** 页眉图标在 view-actions 里的位置（拖拽排序后记住） */
+  headerIndex?: number;
+  /** 状态栏入口在 .status-bar 里的位置 */
+  statusIndex?: number;
+  /** 图标区入口在左侧 ribbon 里的位置 */
+  ribbonIndex?: number;
 }
 
 interface DropZone {
@@ -188,13 +195,37 @@ export class HostManager {
   private gripHintTimer = 0;
   /** 弹层离场动画定时器：先加 --leaving 再摘 DOM */
   private popLeaveTimer = 0;
+  /** 长按面板空白处移动浮窗：按住计时与手势状态 */
+  private moveHoldTimer = 0;
+  private moveArm: {
+    root: HTMLElement;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origin: { x: number; y: number };
+    size: { w: number; h: number };
+    held: boolean;
+    moved: boolean;
+    last: { x: number; y: number };
+  } | null = null;
+  /** 长按图标排序（底栏 / 页眉 / 状态栏）的公共手势 */
+  private sortArm: {
+    el: HTMLElement;
+    parent: HTMLElement;
+    axis: 'x' | 'y';
+    startX: number;
+    startY: number;
+    active: boolean;
+    commit: () => void;
+  } | null = null;
   /** 缩略形态点击兼作拖动：拖完的 click 要吞掉，别又展开浮窗 */
   private suppressClickUntil = 0;
   private bottomEl: HTMLElement | null = null;
   private bottomItemsEl: HTMLElement | null = null;
   private bottomHomeEl: HTMLElement | null = null;
   private islandEl: HTMLElement | null = null;
-  private islandSubEl: HTMLElement | null = null;
+  private islandView: IslandView | null = null;
+  private islandOff: (() => void) | null = null;
   private statusbarLabelEl: HTMLElement | null = null;
   private edgeEl: HTMLElement | null = null;
   private edgeCloseTimer = 0;
@@ -377,14 +408,11 @@ export class HostManager {
     const root = this.panel.ensure();
     const layer = this.ensureFloatLayer();
     layer.appendChild(root);
-    if (!root.querySelector('.bz-home-resize')) {
-      const corner = document.createElement('i');
-      corner.className = 'bz-home-resize';
-      root.appendChild(corner);
-    }
     layer.style.display = '';
     root.classList.add('bz-home-host--float');
     root.classList.remove('bz-home-host--embedded', 'bz-home-host--edge', 'bz-home-host--pop');
+    this.installFloatResize(root);
+    this.installBodyMove(root);
     // 首开也按视口收敛：小视口下标题、关闭/设置钮与右下 resize 把手都必须留在视口内
     this.applyFloatSize(root, this.displayFloatSize());
     // 移动端整屏，桌面留下的坐标不能再用（否则会把面板推出屏幕）
@@ -456,6 +484,186 @@ export class HostManager {
     if (!panel) return;
     panel.style.width = `${Math.round(size.w)}px`;
     panel.style.height = `${Math.round(size.h)}px`;
+  }
+
+  /**
+   * 浮窗缩放：两个隐藏把手（左下 / 右下），悬停才亮出一条折角。
+   * 不再用 CSS resize:both —— 原生角标会画一个灰框，且只能拉右下角。
+   */
+  private installFloatResize(root: HTMLElement): void {
+    const panel = root.querySelector<HTMLElement>('.bzhm-panel');
+    if (!panel) return;
+    panel.querySelectorAll('.bz-home-resize-handle').forEach((n) => n.remove());
+    (['bl', 'br'] as const).forEach((side) => {
+      const h = document.createElement('div');
+      h.className = `bz-home-resize-handle bz-home-resize-handle--${side}`;
+      h.setAttribute('aria-hidden', 'true');
+      h.addEventListener('pointerdown', (e) => this.beginFloatResize(root, panel, side, e));
+      panel.appendChild(h);
+    });
+  }
+
+  private beginFloatResize(
+    root: HTMLElement,
+    panel: HTMLElement,
+    side: 'bl' | 'br',
+    e: PointerEvent,
+  ): void {
+    if (e.button !== 0 || Platform.isMobile) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      (e.currentTarget as Element | null)?.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* 指针已释放：document 监听仍能完成缩放 */
+    }
+    this.markActive();
+    const rect = root.getBoundingClientRect();
+    const start = {
+      x: e.clientX,
+      y: e.clientY,
+      w: panel.offsetWidth,
+      h: panel.offsetHeight,
+      left: rect.left,
+      top: rect.top,
+    };
+    const minW = 300;
+    const minH = 260;
+    let last = { w: start.w, h: start.h, x: start.left, y: start.top };
+    const apply = (ev: PointerEvent): void => {
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      // 只按「当前固定边到视口边」给上限：右下手柄固定左上、左下手柄固定右边缘，
+      // 否则把面板拉出屏幕外，松手后又没有位置收敛可救。
+      const rightEdge = side === 'bl' ? start.left + start.w : window.innerWidth;
+      const maxW = Math.max(minW, side === 'bl' ? rightEdge - 8 : rightEdge - start.left - 8);
+      const maxH = Math.max(minH, window.innerHeight - start.top - 8);
+      const w = Math.min(maxW, Math.max(minW, side === 'br' ? start.w + dx : start.w - dx));
+      const h = Math.min(maxH, Math.max(minH, start.h + dy));
+      const x = side === 'br' ? start.left : Math.max(8, start.left + start.w - w);
+      const y = start.top;
+      last = { w: Math.round(w), h: Math.round(h), x: Math.round(x), y: Math.round(y) };
+      panel.style.width = `${last.w}px`;
+      panel.style.height = `${last.h}px`;
+      if (side === 'bl') this.applyFloatPos(root, { x: last.x, y: last.y });
+    };
+    const move = (ev: PointerEvent): void => apply(ev);
+    const up = (): void => {
+      document.removeEventListener('pointermove', move, true);
+      document.removeEventListener('pointerup', up, true);
+      document.removeEventListener('pointercancel', up, true);
+      root.classList.remove('bz-home-host--resizing');
+      this.floatSize = { w: last.w, h: last.h };
+      if (side === 'bl') this.floatPos = { x: last.x, y: last.y };
+      this.persist();
+    };
+    root.classList.add('bz-home-host--resizing');
+    apply(e);
+    document.addEventListener('pointermove', move, true);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
+  }
+
+  /**
+   * 长按面板（横杠以外的区域）→ 只移动浮窗，不参与换形态；
+   * 移动超过 6px 直接结束，不打扰点击与滚动。松手前没真正拖动就照常当点击。
+   */
+  private installBodyMove(root: HTMLElement): void {
+    if (root.dataset.bzMoveBound === '1') return;
+    root.dataset.bzMoveBound = '1';
+    const clear = (): void => {
+      if (this.moveHoldTimer) {
+        window.clearTimeout(this.moveHoldTimer);
+        this.moveHoldTimer = 0;
+      }
+    };
+    root.addEventListener('pointerdown', (e) => {
+      if (Platform.isMobile || this.kind !== 'float' || e.button !== 0) return;
+      const target = e.target as Element | null;
+      if (!target) return;
+      if (target.closest('button, a, input, textarea, select, .bzhm-grip, .bzhm-p-split, .bz-home-resize-handle, .bzhm-fmenu')) return;
+      clear();
+      const rect = root.getBoundingClientRect();
+      const st: NonNullable<HostManager['moveArm']> = {
+        root,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origin: { x: rect.left, y: rect.top },
+        size: { w: rect.width, h: rect.height },
+        held: false,
+        moved: false,
+        last: { x: rect.left, y: rect.top },
+      };
+      this.moveArm = st;
+      const move = (ev: PointerEvent): void => this.onBodyMove(ev);
+      const up = (ev: PointerEvent): void => {
+        document.removeEventListener('pointermove', move, true);
+        document.removeEventListener('pointerup', up, true);
+        document.removeEventListener('pointercancel', up, true);
+        clear();
+        if (this.moveArm !== st) return;
+        this.moveArm = null;
+        root.classList.remove('bz-home-host--move-ready', 'bz-home-host--moving');
+        if (st.moved) {
+          this.floatPos = { x: st.last.x, y: st.last.y };
+          this.persist();
+          this.suppressClickUntil = Date.now() + 350;
+        }
+        void ev;
+      };
+      document.addEventListener('pointermove', move, true);
+      document.addEventListener('pointerup', up, true);
+      document.addEventListener('pointercancel', up, true);
+      this.moveHoldTimer = window.setTimeout(() => {
+        this.moveHoldTimer = 0;
+        if (this.moveArm !== st) return;
+        st.held = true;
+        root.classList.add('bz-home-host--move-ready');
+      }, 360);
+    });
+    // 长按拖动结束后补上来的 click 要吞掉，别顺手打开入口
+    root.addEventListener('click', (e) => {
+      if (Date.now() < this.suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  private onBodyMove(e: PointerEvent): void {
+    const st = this.moveArm;
+    if (!st) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (!st.held) {
+      if (Math.hypot(dx, dy) > 6) {
+        this.moveArm = null;
+        if (this.moveHoldTimer) {
+          window.clearTimeout(this.moveHoldTimer);
+          this.moveHoldTimer = 0;
+        }
+        st.root.classList.remove('bz-home-host--move-ready');
+      }
+      return;
+    }
+    if (!st.moved) {
+      if (Math.hypot(dx, dy) < 3) return;
+      st.moved = true;
+      st.root.classList.add('bz-home-host--moving');
+      // 拖出窗口也还能收到 move / up；只在真正开始拖动时抓，避免吞掉长按后的普通点击
+      try {
+        st.root.setPointerCapture?.(st.pointerId);
+      } catch {
+        /* 合成事件 / 指针已释放：document 监听仍能完成这次移动 */
+      }
+    }
+    const maxX = Math.max(8, window.innerWidth - st.size.w - 8);
+    const maxY = Math.max(8, window.innerHeight - st.size.h - 8);
+    const x = Math.round(Math.min(maxX, Math.max(8, st.origin.x + dx)));
+    const y = Math.round(Math.min(maxY, Math.max(8, st.origin.y + dy)));
+    st.last = { x, y };
+    this.applyFloatPos(st.root, { x, y });
   }
 
   /** 用户拖右下角改尺寸后记下来；只在浮窗态且桌面端记，嵌进侧栏/移动端全屏的不算 */
@@ -610,7 +818,6 @@ export class HostManager {
     const grip = document.createElement('button');
     grip.type = 'button';
     grip.className = 'bz-home-bottom-grip';
-    grip.title = t('拖动换形态');
     grip.setAttribute('aria-label', t('拖动换形态'));
     grip.innerHTML = formIconHtml('grip', 14);
     this.bindCompactDrag(grip);
@@ -618,13 +825,12 @@ export class HostManager {
     items.className = 'bz-home-bottom-items';
     const div = document.createElement('i');
     div.className = 'bz-home-bottom-div';
+    // 只留右侧三色小点：它就是打开完整面板的入口，不再重复「⋯」和品牌字
     const home = document.createElement('button');
     home.type = 'button';
     home.className = 'bz-home-bottom-home bz-home-pop-trigger';
-    home.title = t('入口');
     home.setAttribute('aria-label', t('入口'));
-    home.innerHTML = `<span class="bz-home-bottom-brand">${brandHtml(15)}</span><span class="bz-home-bottom-txt">${t('入口')}</span>`
-      + '<span class="bz-home-tdots"><i></i><i></i><i></i></span>';
+    home.innerHTML = '<span class="bz-home-tdots"><i></i><i></i><i></i></span>';
     home.addEventListener('click', (ev) => {
       ev.stopPropagation();
       if (!this.clickAllowed()) return;
@@ -642,7 +848,8 @@ export class HostManager {
 
   /**
    * 底栏入口封顶：可见入口最多 12 个；≤7 用 40px、8–12 用 34px，
-   * 空间不够再 2px 一档往下让，但不低于 28px；第 13 个起全部进末尾「⋯」，点开完整面板。
+   * 空间不够再 2px 一档往下让，但不低于 28px。放不下的入口不再单列「⋯」，
+   * 右侧三色点就是打开完整面板的入口。
    */
   private syncBottomItems(): void {
     const dock = this.bottomEl;
@@ -655,8 +862,8 @@ export class HostManager {
     dock.style.maxWidth = `${maxWidth}px`;
 
     const gripW = 20;
-    const homeW = this.bottomHomeEl?.offsetWidth || 82;
-    const fixed = 18 + 5 * 3 + 9 + gripW + homeW; // padding + dock gap + 分隔线 + 把手 + 入口
+    const homeW = this.bottomHomeEl?.offsetWidth || 28;
+    const fixed = 18 + 5 * 3 + 9 + gripW + homeW; // padding + dock gap + 分隔线 + 把手 + 三色点
     const fitFor = (size: number): number => Math.max(1, Math.floor((maxWidth - fixed + 4) / (size + 4)));
     let size = count <= 7 ? 40 : 34;
     let fit = fitFor(size);
@@ -667,44 +874,43 @@ export class HostManager {
     dock.style.setProperty('--bz-dock-item', `${size}px`);
 
     items.innerHTML = '';
-    for (const e of entries.slice(0, limit)) {
+    const shown = entries.slice(0, Math.min(limit, fit));
+    for (const e of shown) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'bz-home-bottom-item';
       btn.dataset.tip = e.name;
-      btn.setAttribute('aria-label', e.name);
+      btn.dataset.entryId = e.id;
       if (e.color) btn.style.color = e.color;
       btn.innerHTML = entryGlyphHtml(e, Math.max(12, Math.round(size * 0.5)));
+      // 读屏读这一行；不写 aria-label，免得 Obsidian 再叠一条和 data-tip 重复的浮窗
+      const sr = document.createElement('span');
+      sr.className = 'bzhm-sr';
+      sr.textContent = e.name;
+      btn.appendChild(sr);
       this.mountLucide(btn);
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (!this.clickAllowed()) return;
         this.runEntry(e);
       });
+      this.bindIconSort(btn, items, 'x', () => this.commitDockOrder());
       items.appendChild(btn);
     }
-    if (limit < count) {
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'bz-home-bottom-item bz-home-bottom-more';
-      more.dataset.tip = t('还有 {n} 个入口 · 点开完整面板', { n: count - limit });
-      more.setAttribute('aria-label', t('还有 {n} 个入口', { n: count - limit }));
-      more.textContent = '⋯';
-      more.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (!this.clickAllowed()) return;
-        this.showPop('bottom');
-      });
-      items.appendChild(more);
-    }
+  }
+
+  /** 底栏图标顺序回写：只重排当前可见的那些 id，隐藏入口的排位保持不动 */
+  private commitDockOrder(): void {
+    const ids = Array.from(this.bottomItemsEl?.children ?? [])
+      .map((el) => (el as HTMLElement).dataset.entryId || '')
+      .filter(Boolean);
+    if (ids.length > 1) this.plugin.reorderEntries(ids);
   }
 
   /** 入口增删 / 时间线变动后，缩略形态上的计数与底栏排布跟着刷新 */
   refreshChrome(): void {
     if (this.kind === 'bottom') this.syncBottomItems();
-    if (this.kind === 'island' && this.islandSubEl) {
-      const hot = this.plugin.hotCount(this.copyId);
-      this.islandSubEl.textContent = hot > 0 ? t('{n} 个域有动静', { n: hot }) : t('今天还没有动静');
-    }
+    if (this.kind === 'island') this.refreshIsland();
     if (this.kind === 'statusbar' && this.statusbarLabelEl) {
       this.statusbarLabelEl.textContent = t('入口 {n}', { n: this.plugin.entriesFor(this.copyId).length });
     }
@@ -718,34 +924,46 @@ export class HostManager {
     this.clearPeripheral('bottom', 'edge', 'ribbon', 'statusbar', 'header');
     this.hideFloat();
     this.hidePanel();
-    if (this.islandEl?.isConnected) return;
-    const island = document.createElement('div');
-    island.className = 'bz-home-island bz-home-pop-trigger';
-    island.title = t('入口');
-    island.setAttribute('role', 'button');
-    island.setAttribute('aria-label', t('入口'));
-    const dots = document.createElement('span');
-    dots.className = 'bz-home-tdots bz-home-island-dots';
-    for (let i = 0; i < 3; i += 1) dots.appendChild(document.createElement('i'));
-    const time = document.createElement('span');
-    time.className = 'bz-home-island-time';
-    const now = new Date();
-    time.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const sub = document.createElement('span');
-    sub.className = 'bz-home-island-sub';
-    const hot = this.plugin.hotCount(this.copyId);
-    sub.textContent = hot > 0 ? t('{n} 个域有动静', { n: hot }) : t('今天还没有动静');
-    island.append(dots, time, sub);
-    this.islandSubEl = sub;
-    island.addEventListener('click', () => {
-      if (!this.clickAllowed()) return;
-      this.togglePop('island');
+    if (this.islandView) return;
+
+    const view = new IslandView({
+      idleText: () => {
+        const hot = this.plugin.hotCount(this.copyId);
+        return {
+          text: hot > 0 ? t('{n} 个域有动静', { n: hot }) : t('今天还没有动静'),
+          hot,
+        };
+      },
+      onActivate: () => this.togglePop('island'),
+      onOpenPanel: () => {
+        view.collapse(false);
+        this.togglePop('island');
+      },
+      onAction: (entry, action, payload) => this.plugin.surface.act(entry, action.id, payload),
+      onInteract: () => this.plugin.surface.interacted(),
+      onCollapse: () => undefined,
+      isFocused: () => document.hasFocus(),
+      privacy: () => this.plugin.islandPrivacy,
+      motion: () => this.plugin.effectiveMotion,
+      style: () => this.plugin.islandStyle,
+      dwellMs: () => this.plugin.islandDwellMs,
+      onShown: (entry) => this.plugin.surface.registry.markShown(entry.provider.id),
     });
-    this.bindCompactDrag(island);
-    document.body.appendChild(island);
-    this.islandEl = island;
+
+    this.bindCompactDrag(view.el);
+    document.body.appendChild(view.el);
+    this.islandView = view;
+    this.islandEl = view.el;
+    this.islandOff = this.plugin.surface.subscribe(() => this.refreshIsland());
     this.kind = 'island';
+    this.refreshIsland();
     this.persist();
+  }
+
+  /** 卡的仲裁结果变了 / 设置改了：只重画岛，不动面板 */
+  private refreshIsland(): void {
+    if (!this.islandView) return;
+    this.islandView.update(this.plugin.surface.snapshot());
   }
 
   /* ==================== 贴边自动显隐 ==================== */
@@ -765,7 +983,6 @@ export class HostManager {
     rail.className = 'bz-home-edge-rail';
     rail.setAttribute('role', 'button');
     rail.setAttribute('aria-label', t('入口（拖动换形态）'));
-    rail.title = t('入口 · 拖动换形态');
     const dots = document.createElement('span');
     dots.className = 'bz-home-edge-dots';
     for (let i = 0; i < 3; i += 1) {
@@ -859,10 +1076,27 @@ export class HostManager {
       });
       this.ribbonEl.classList.add('bz-home-ribbon', 'bz-home-pop-trigger');
       this.ribbonEl.innerHTML = brandHtml(18);
-      this.bindCompactDrag(this.ribbonEl);
+      const parent = this.ribbonEl.parentElement;
+      if (parent) {
+        this.placeAtIndex(this.ribbonEl, parent, this.hintData.ribbonIndex ?? -1);
+        this.bindTriggerGesture(this.ribbonEl, {
+          parent,
+          axis: 'y',
+          commit: () => this.commitRibbonOrder(),
+        });
+      } else {
+        this.bindTriggerGesture(this.ribbonEl);
+      }
     }
     this.kind = 'ribbon';
     this.persist();
+  }
+
+  private commitRibbonOrder(): void {
+    const parent = this.ribbonEl?.parentElement;
+    if (!parent || !this.ribbonEl) return;
+    const index = Array.from(parent.children).indexOf(this.ribbonEl);
+    this.plugin.patchCopy(this.copyId, { ribbonIndex: index } as Partial<CopyData>);
   }
 
   mountStatusbarEntry(): void {
@@ -878,16 +1112,39 @@ export class HostManager {
       ic.innerHTML = brandHtml(13);
       const label = el.createSpan({ text: t('入口 {n}', { n: this.plugin.entriesFor(this.copyId).length }), cls: 'bz-home-statusbar-label' });
       this.statusbarLabelEl = label;
-      el.title = t('入口（拖动换形态）');
+      el.setAttribute('aria-label', t('入口（拖动换形态）'));
       el.addEventListener('click', () => {
         if (!this.clickAllowed()) return;
         this.togglePop('statusbar');
       });
       this.statusbarEl = el;
-      this.bindCompactDrag(el);
+      const parent = el.parentElement;
+      if (parent) {
+        this.placeAtIndex(el, parent, this.hintData.statusIndex ?? -1);
+        this.bindTriggerGesture(el, { parent, axis: 'x', commit: () => this.commitStatusOrder() });
+      } else {
+        this.bindTriggerGesture(el);
+      }
     }
     this.kind = 'statusbar';
     this.persist();
+  }
+
+  /** 把元素放到父容器的第 index 位（负数 / 越界 = 末尾） */
+  private placeAtIndex(el: HTMLElement, parent: HTMLElement, index: number): void {
+    const kids = Array.from(parent.children).filter((n) => n !== el);
+    if (index < 0 || index >= kids.length) {
+      parent.appendChild(el);
+      return;
+    }
+    parent.insertBefore(el, kids[index]);
+  }
+
+  private commitStatusOrder(): void {
+    const parent = this.statusbarEl?.parentElement;
+    if (!parent || !this.statusbarEl) return;
+    const index = Array.from(parent.children).indexOf(this.statusbarEl);
+    this.plugin.patchCopy(this.copyId, { statusIndex: index } as Partial<CopyData>);
   }
 
   mountHeaderEntry(): void {
@@ -916,12 +1173,26 @@ export class HostManager {
     if (el) {
       el.classList.add('bz-home-header-action', 'bz-home-pop-trigger');
       el.innerHTML = brandHtml(18);
-      // 原型 .tact-entry 在最右、… 之后
-      if (el.parentElement) el.parentElement.appendChild(el);
+      // 原型 .tact-entry 在最右、… 之后；老用户拖过的位置从副本数据恢复
+      if (el.parentElement) {
+        const parent = el.parentElement;
+        parent.appendChild(el);
+        this.placeAtIndex(el, parent, this.hintData.headerIndex ?? -1);
+        this.bindTriggerGesture(el, { parent, axis: 'x', commit: () => this.commitHeaderOrder() });
+      } else {
+        this.bindTriggerGesture(el);
+      }
       this.headerActions.push(el);
-      this.bindCompactDrag(el);
-      el.setAttribute('title', t('入口（拖动换形态）'));
+      el.setAttribute('aria-label', t('入口（拖动换形态）'));
     }
+  }
+
+  private commitHeaderOrder(): void {
+    const el = this.headerActions[this.headerActions.length - 1];
+    const parent = el?.parentElement;
+    if (!el || !parent) return;
+    const index = Array.from(parent.children).indexOf(el);
+    this.plugin.patchCopy(this.copyId, { headerIndex: index } as Partial<CopyData>);
   }
 
   /** 主区域最近的 leaf；activeLeaf 可能是侧栏书签/搜索页，页眉图标在那儿看不见 */
@@ -1007,8 +1278,11 @@ export class HostManager {
       if (kind === 'bottom' && this.bottomEl) {
         this.bottomEl.remove();
         this.bottomEl = null;
-      } else if (kind === 'island' && this.islandEl) {
-        this.islandEl.remove();
+      } else if (kind === 'island' && (this.islandView || this.islandEl)) {
+        this.islandOff?.();
+        this.islandOff = null;
+        this.islandView?.destroy();
+        this.islandView = null;
         this.islandEl = null;
       } else if (kind === 'edge' && this.edgeEl) {
         this.edgeEl.remove();
@@ -1126,7 +1400,9 @@ export class HostManager {
     el.dataset.bzCompactDrag = '1';
     el.classList.add('bz-home-draggable');
     el.setAttribute('draggable', 'false');
-    if (!el.getAttribute('title')) el.setAttribute('title', t('入口（拖动换形态）'));
+    // 只用 aria-label：title 会和 Obsidian 自己的提示叠成两条
+    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', t('入口（拖动换形态）'));
+    el.removeAttribute('title');
     // 捕获阶段先拿 pointerdown：页眉图标由 Obsidian 的 addAction 创建，
     // 它自己的点击监听在冒泡阶段，不会影响这里的拖动起手。
     el.addEventListener('pointerdown', (e) => {
@@ -1143,6 +1419,165 @@ export class HostManager {
   /** 拖完缩略形态后，浏览器还会补一个 click；这个窗口内吞掉 */
   private clickAllowed(): boolean {
     return Date.now() >= this.suppressClickUntil;
+  }
+
+  /**
+   * 长按图标 380ms 后进入排序：拖动中按指针位置在兄弟节点间插队。
+   * 底栏、页眉、状态栏、功能区共用；点一下仍然是原来的点击行为。
+   */
+  private bindIconSort(el: HTMLElement, parent: HTMLElement, axis: 'x' | 'y', commit: () => void): void {
+    if (Platform.isMobile || el.dataset.bzSortBound === '1') return;
+    el.dataset.bzSortBound = '1';
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (this.sortArm) return; // 一次只让一枚图标进排序
+      const st = {
+        el,
+        parent,
+        axis,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        commit,
+      };
+      this.sortArm = st;
+      const timer = window.setTimeout(() => {
+        if (this.sortArm !== st) return;
+        st.active = true;
+        el.classList.add('bz-home-sorting');
+        this.suppressClickUntil = Date.now() + 600;
+        try {
+          el.setPointerCapture?.(e.pointerId);
+        } catch {
+          /* 指针已释放：document 监听仍能完成排序 */
+        }
+      }, 380);
+      const move = (ev: PointerEvent): void => {
+        if (this.sortArm !== st) return;
+        if (!st.active) {
+          if (Math.hypot(ev.clientX - st.startX, ev.clientY - st.startY) > 6) {
+            window.clearTimeout(timer);
+            this.sortArm = null;
+          }
+          return;
+        }
+        ev.preventDefault();
+        this.reorderByPointer(st, ev.clientX, ev.clientY);
+      };
+      const up = (): void => {
+        window.clearTimeout(timer);
+        document.removeEventListener('pointermove', move, true);
+        document.removeEventListener('pointerup', up, true);
+        document.removeEventListener('pointercancel', up, true);
+        if (this.sortArm !== st) return;
+        this.sortArm = null;
+        if (!st.active) return;
+        el.classList.remove('bz-home-sorting');
+        this.suppressClickUntil = Date.now() + 350;
+        commit();
+      };
+      document.addEventListener('pointermove', move, true);
+      document.addEventListener('pointerup', up, true);
+      document.addEventListener('pointercancel', up, true);
+    });
+  }
+
+  /**
+   * 缩略入口的组合手势：长按 = 在原生区里换位；直接拖动 = 原来那套换形态。
+   * 两者共用一次 pointerdown，避免互相抢手势。
+   */
+  private bindTriggerGesture(
+    el: HTMLElement,
+    sort?: { parent: HTMLElement; axis: 'x' | 'y'; commit: () => void },
+  ): void {
+    if (el.dataset.bzTriggerBound === '1') return;
+    el.dataset.bzTriggerBound = '1';
+    el.classList.add('bz-home-draggable');
+    el.setAttribute('draggable', 'false');
+    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', t('入口（拖动换形态）'));
+    el.removeAttribute('title');
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (this.sortArm) return; // 一次只让一枚图标进排序，别互抢
+      let sortArm: NonNullable<HostManager['sortArm']> | null = null;
+      let timer = 0;
+      let dragging = false;
+      const detach = (): void => {
+        window.clearTimeout(timer);
+        document.removeEventListener('pointermove', move, true);
+        document.removeEventListener('pointerup', up, true);
+        document.removeEventListener('pointercancel', up, true);
+      };
+      if (sort && !Platform.isMobile) {
+        sortArm = {
+          el, parent: sort.parent, axis: sort.axis, startX: e.clientX, startY: e.clientY,
+          active: false, commit: sort.commit,
+        };
+        this.sortArm = sortArm;
+        timer = window.setTimeout(() => {
+          if (this.sortArm !== sortArm) return;
+          sortArm!.active = true;
+          el.classList.add('bz-home-sorting');
+          this.suppressClickUntil = Date.now() + 600;
+          try {
+            el.setPointerCapture?.(e.pointerId);
+          } catch {
+            /* 指针已释放：排序仍可完成，只是拖出窗口后可能收不到 up */
+          }
+        }, 380);
+      }
+      const move = (ev: PointerEvent): void => {
+        if (dragging) return;
+        if (sortArm?.active) {
+          ev.preventDefault();
+          this.reorderByPointer(sortArm, ev.clientX, ev.clientY);
+          return;
+        }
+        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return;
+        dragging = true;
+        detach();
+        if (this.sortArm === sortArm) this.sortArm = null;
+        try {
+          el.setPointerCapture?.(e.pointerId);
+        } catch {
+          /* 合成事件 / 指针已释放：window 监听仍能完成拖动 */
+        }
+        this.beginDrag(ev, false, true, el);
+      };
+      const up = (): void => {
+        detach();
+        if (sortArm && this.sortArm === sortArm) {
+          this.sortArm = null;
+          if (sortArm.active) {
+            el.classList.remove('bz-home-sorting');
+            this.suppressClickUntil = Date.now() + 350;
+            sortArm.commit();
+          }
+        }
+      };
+      document.addEventListener('pointermove', move, true);
+      document.addEventListener('pointerup', up, true);
+      document.addEventListener('pointercancel', up, true);
+    });
+  }
+
+  private reorderByPointer(st: NonNullable<HostManager['sortArm']>, x: number, y: number): void {
+    const sibs = Array.from(st.parent.children).filter((n) => n !== st.el) as HTMLElement[];
+    let before: HTMLElement | null = null;
+    for (const sib of sibs) {
+      const r = sib.getBoundingClientRect();
+      const mid = st.axis === 'x' ? r.left + r.width / 2 : r.top + r.height / 2;
+      const pos = st.axis === 'x' ? x : y;
+      if (pos < mid) {
+        before = sib;
+        break;
+      }
+    }
+    if (before) {
+      if (st.el.nextElementSibling !== before) st.parent.insertBefore(st.el, before);
+    } else if (st.parent.lastElementChild !== st.el) {
+      st.parent.appendChild(st.el);
+    }
   }
 
   /** 面板图标表之外的入口图标仍用 Obsidian 自带的 Lucide */
@@ -1164,7 +1599,7 @@ export class HostManager {
     this.hideFloat();
     this.detachAllLeaves();
     if (kind === 'bottom' && !this.bottomEl?.isConnected) this.mountBottom();
-    else if (kind === 'island' && !this.islandEl?.isConnected) this.mountIsland();
+    else if (kind === 'island' && !this.islandView) this.mountIsland();
     else if (kind === 'ribbon' && !this.ribbonEl?.isConnected) this.mountRibbonEntry();
     else if (kind === 'statusbar' && !this.statusbarEl?.isConnected) this.mountStatusbarEntry();
     else if (kind === 'header' && this.headerActions.length === 0) this.mountHeaderEntry();
@@ -1290,7 +1725,7 @@ export class HostManager {
   private enterTrigger(kind: HostKind): void {
     let el: HTMLElement | null = null;
     if (kind === 'bottom') el = this.bottomEl;
-    else if (kind === 'island') el = this.islandEl;
+    else if (kind === 'island') el = this.islandView?.el ?? null;
     else if (kind === 'edge-left' || kind === 'edge-right') {
       el = this.edgeEl?.querySelector<HTMLElement>('.bz-home-edge-rail') ?? null;
     } else if (kind === 'ribbon') el = this.ribbonEl;
@@ -1385,21 +1820,7 @@ export class HostManager {
     root?.classList.remove('bz-home-grip-hint', 'bz-home-grip-hint-tip');
   }
 
-  /** 设置页「再看一次引导」入口：重置状态并立刻把提示显示一次 */
-  replayGripHint(): void {
-    this.plugin.patchCopy(this.copyId, { gripHintDone: false, gripOpens: 0 } as Partial<CopyData>);
-    const root = this.panel.get();
-    if (!root || Platform.isMobile) return;
-    this.ensureGripTip(root);
-    root.classList.add('bz-home-grip-hint', 'bz-home-grip-hint-tip');
-    if (this.gripHintTimer) window.clearTimeout(this.gripHintTimer);
-    this.gripHintTimer = window.setTimeout(() => {
-      this.gripHintTimer = 0;
-      root.classList.remove('bz-home-grip-hint-tip');
-    }, 2000);
-  }
-
-  beginDrag(e: PointerEvent, fromTabHeader = false, fromCompact = false): void {
+  beginDrag(e: PointerEvent, fromTabHeader = false, fromCompact = false, sourceEl?: HTMLElement | null): void {
     if (e.button !== 0) return;
     const root = this.panel.ensure();
     if (!root) return;
@@ -1418,8 +1839,8 @@ export class HostManager {
       /* 合成事件/已释放的指针：没有 capture 也能靠 window 监听完成拖动 */
     }
     const rect = root.getBoundingClientRect();
-    const sourceEl = fromCompact ? (e.currentTarget as HTMLElement | null) : null;
-    const sourceRect = sourceEl?.getBoundingClientRect() ?? null;
+    const source = sourceEl ?? (fromCompact ? (e.currentTarget as HTMLElement | null) : null);
+    const sourceRect = source?.getBoundingClientRect() ?? null;
     const fromFloat = !fromCompact && !!root.closest('.bz-home-float-layer');
     this.drag = {
       pointerId: e.pointerId,
