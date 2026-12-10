@@ -1,7 +1,7 @@
 {
   "id": "bz-home",
   "name": "bz home",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "minAppVersion": "1.4.0",
   "description": "A dockable home panel for your vault: notes, files, commands and companion plugins in one page, in 11 dockable forms.",
   "author": "叫我包仔",
