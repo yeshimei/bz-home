@@ -620,13 +620,13 @@ export const HOME_ROADMAP_FALLBACK: RoadmapTheme[] = [
   ] },
   { theme: '更新与反馈', color: '#0f9d8a', order: 9, items: [
     { title: '启动后台查一次新版本，有更新在面板顶部提示，可忽略这一版',
-      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.1', href: '' } },
+      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.0', href: '' } },
     { title: '关于、更新日志、路线图、支持者名单都收进设置页，不再另外弹窗',
-      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.1', href: '' } },
+      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.0', href: '' } },
     { title: '中英双语界面，跟随 Obsidian 语言，也可以手动选',
-      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.1', href: '' } },
+      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.0', href: '' } },
     { title: '新插件发布时在入口面板里提醒一次',
-      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.1', href: '' } },
+      state: 'done', src: 'builtin', plugin: 'home', fb: { kind: 'qq', label: '0.1.0', href: '' } },
   ] },
 ];
 
