@@ -561,7 +561,7 @@ button.bzhm-about-row:focus-visible {
 
 @keyframes bzhm-side-in-l { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
 @keyframes bzhm-side-in-r { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
-@keyframes bzhm-tab-page-in { from { opacity: .35; clip-path: inset(0 0 100% 0 round 0); } to { opacity: 1; clip-path: inset(0 0 0 0 round 0); } }
+@keyframes bzhm-tab-page-in { from { opacity: .35; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @keyframes bzhm-fmenu-in { from { opacity: 0; transform: translateY(5px) scale(.985); } to { opacity: 1; transform: none; } }
 
 /* 系统「减少动态效果」：面板 / 菜单 / 弹窗一并收敛，去掉位移与缩放 */
@@ -1430,7 +1430,7 @@ body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
   text-overflow: ellipsis;
 }
 .bzhm-bz-chip.is-off { opacity: .45; }
-.bzhm-bz-chip.is-off .bzhm-bz-n { text-decoration: line-through; text-decoration-color: var(--dim); }
+.bzhm-bz-chip.is-off .bzhm-bz-n { text-decoration: line-through; }
 .bzhm-set-entries { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 10px; }
 .bzhm-set-entry { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 8px; transition: background var(--bzhm-dur-1); }
 .bzhm-set-entry:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
@@ -3264,24 +3264,24 @@ body.is-mobile .bz-home-resize-handle { display: none; }
 .bz-home-edge-dots i:nth-child(3) { background: var(--amber); }
 .bz-home-edge-cap { display: flex; opacity: .7; margin-top: 2px; color: var(--w-dim); }
 
-/* 贴边面板：宽度固定 400px，不做 width 动画；外层用 clip-path 揭示，关闭时 visibility 收起 */
+/* 贴边面板：宽度固定 400px，不做 width 动画；关闭时整块沿边滑出视野，visibility 同步收起 */
 .bz-home-edge-panel {
   pointer-events: auto;
   width: min(400px, 92vw);
   overflow: hidden;
   visibility: hidden;
-  clip-path: inset(0 100% 0 0);
+  transform: translateX(calc(-100% - 56px));
   transition:
-    clip-path var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
+    transform var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
     visibility 0s linear var(--bzhm-dur-3, 320ms);
   box-shadow: 0 0 50px rgba(20, 15, 5, .18);
 }
-.bz-home-edge--right .bz-home-edge-panel { clip-path: inset(0 0 0 100%); }
+.bz-home-edge--right .bz-home-edge-panel { transform: translateX(calc(100% + 56px)); }
 .bz-home-edge--open .bz-home-edge-panel {
   visibility: visible;
-  clip-path: inset(0 0 0 0);
+  transform: translateX(0);
   transition:
-    clip-path var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
+    transform var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
     visibility 0s;
 }
 

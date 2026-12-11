@@ -325,24 +325,24 @@ body.is-mobile .bz-home-resize-handle { display: none; }
 .bz-home-edge-dots i:nth-child(3) { background: var(--amber); }
 .bz-home-edge-cap { display: flex; opacity: .7; margin-top: 2px; color: var(--w-dim); }
 
-/* 贴边面板：宽度固定 400px，不做 width 动画；外层用 clip-path 揭示，关闭时 visibility 收起 */
+/* 贴边面板：宽度固定 400px，不做 width 动画；关闭时整块沿边滑出视野，visibility 同步收起 */
 .bz-home-edge-panel {
   pointer-events: auto;
   width: min(400px, 92vw);
   overflow: hidden;
   visibility: hidden;
-  clip-path: inset(0 100% 0 0);
+  transform: translateX(calc(-100% - 56px));
   transition:
-    clip-path var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
+    transform var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
     visibility 0s linear var(--bzhm-dur-3, 320ms);
   box-shadow: 0 0 50px rgba(20, 15, 5, .18);
 }
-.bz-home-edge--right .bz-home-edge-panel { clip-path: inset(0 0 0 100%); }
+.bz-home-edge--right .bz-home-edge-panel { transform: translateX(calc(100% + 56px)); }
 .bz-home-edge--open .bz-home-edge-panel {
   visibility: visible;
-  clip-path: inset(0 0 0 0);
+  transform: translateX(0);
   transition:
-    clip-path var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
+    transform var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
     visibility 0s;
 }
 

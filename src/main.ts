@@ -305,7 +305,7 @@ export default class BzHomePlugin extends Plugin {
           this.flushData();
           this.activationGate = null;
           // 让位给 startup() 注册的正式 open 命令，名字相同、行为换成真面板。
-          // 与 reregisterCommands 同一条内部通道：minAppVersion 1.4.0 没有 Plugin.removeCommand。
+          // 与 reregisterCommands 同一条内部通道：Plugin 没有公开的 removeCommand
           const commands = (this.app as unknown as { commands?: { removeCommand?: (id: string) => void } }).commands;
           commands?.removeCommand?.(`${this.manifest.id}:open`);
           void this.startup().then(() => {

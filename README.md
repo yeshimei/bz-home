@@ -4,7 +4,7 @@
   <p><b>一页收拢笔记、文件与命令，可停靠 11 种形态，含灵动岛与时间线。</b></p>
 
   <p>
-    <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.4.0-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.4.0+"></a>
+    <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
     <a href="https://github.com/yeshimei/bz-home/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-home?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
     <a href="https://github.com/yeshimei/bz-home/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-home/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="下载量"></a>
     <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="桌面 + 移动">
@@ -115,7 +115,7 @@ bz home **没有遥测、没有统计上报、没有广告**，库里的内容�
 
 ## 兼容性
 
-- Obsidian 1.4.0 或更新。
+- Obsidian 1.8.7 或更新。
 - 桌面与移动端。桌面专属的缩略形态（底栏、岛、贴边、图标区、状态栏、页眉）在移动端自动隐藏，因为那些原生宿主不存在。
 - 库内脚本入口仅桌面可用，移动端会提示。
 
@@ -211,5 +211,5 @@ release assets for update checks and companion installation, and to the supporte
 endpoints in `src/data/patrons.ts`. All responses are cached locally; offline use falls back
 to built-in data.
 
-Requires Obsidian 1.4.0 or newer, on desktop and mobile. The compact desktop forms are hidden
+Requires Obsidian 1.8.7 or newer, on desktop and mobile. The compact desktop forms are hidden
 on mobile because those native hosts do not exist there; local script entries are desktop-only.

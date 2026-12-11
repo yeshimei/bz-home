@@ -8,8 +8,8 @@ export default {
       true,
       {
         severity: 'warning',
-        // 报告基线：Obsidian 1.4.5
-        browsers: ['electron >= 25'],
+        // 报告基线跟着 manifest.minAppVersion 走：Obsidian 1.8.7 ≈ Electron 33
+        browsers: ['electron >= 33'],
         ignore: ['css-nesting', 'css-cascade-layers'],
       },
     ],

@@ -39,7 +39,7 @@ export function normalizeLocale(code: string | null | undefined): Locale {
 }
 
 function hostLanguageCode(): string {
-  // getLanguage() 要 1.8.7+；minAppVersion 1.4.0 上退回 Obsidian 的语言配置键
+  // getLanguage() 要 1.8.7+；minAppVersion 已对齐 1.8.7，仍留 requireApiVersion 兜底
   if (!requireApiVersion('1.8.7')) return '';
   try {
     return String(getLanguage() ?? '');
