@@ -1,8 +1,7 @@
 <div align="center">
   <img src="docs/images/mark.svg" width="76" height="76" alt="">
   <h1>bz home</h1>
-  <p><b>超级首页：一页装下你常开的一切。</b><br>
-  <sub>笔记、文件、图片、视频、音频、链接、脚本、命令和配套插件都能变成入口；面板可停在 11 种形态，多份副本各存各的形态、位置与入口显隐。</sub></p>
+  <p><b>一页收拢笔记、文件与命令，可停靠 11 种形态，含灵动岛与时间线。</b></p>
 
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.4.0-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.4.0+"></a>

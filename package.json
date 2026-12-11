@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A dockable home panel for your vault: notes, files, commands and companion plugins in one page, in 11 dockable forms.",
+  "description": "一页收拢笔记、文件与命令，可停靠 11 种形态，含灵动岛与时间线。",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "once": "node scripts/check-secrets.mjs && node esbuild.config.mjs once",
