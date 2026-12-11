@@ -937,11 +937,14 @@ export class HostManager {
           hot,
         };
       },
+      idleSummary: () => this.plugin.islandIdleSummary(this.copyId),
       onActivate: () => {
-        /* 有卡时点岛只展开卡；空岛不再弹完整入口面板，直接进灵动岛设置 */
+        /* 空闲组件降级后的设置入口：空岛点岛不再进设置，只有底栏这一枚 */
         if (this.plugin.surface.snapshot().active) this.togglePop('island');
         else this.plugin.openIslandSettings();
       },
+      onOpenPanel: () => this.togglePop('island'),
+      onOpenDomain: (key) => this.openIslandDomain(key),
       onAction: (entry, action, payload) => this.plugin.surface.act(entry, action.id, payload),
       onInteract: () => this.plugin.surface.interacted(),
       onCollapse: () => undefined,
@@ -976,6 +979,17 @@ export class HostManager {
   /** 进灵动岛设置时先收回展开卡，设置页预览和身后实物保持同一收起态 */
   collapseIsland(): void {
     this.islandView?.collapse(false);
+  }
+
+  /** 空闲小组件的域卡：打开对应入口（读书 / 复习 / 记账） */
+  private openIslandDomain(id: string): void {
+    if (!id) return;
+    const entry = this.plugin.registry.list().find((e) => e.id === id);
+    if (!entry) {
+      new Notice(t('这个入口还没装好，先去设置里添加'));
+      return;
+    }
+    void this.plugin.runEntry(entry, this.copyId);
   }
 
   /* ==================== 贴边自动显隐 ==================== */
@@ -1422,7 +1436,7 @@ export class HostManager {
       /* 胶囊里的按钮 / 输入框 / 展开面板不参与拖拽：否则按「暂停」会先被判成拖岛。
          但触发物本身就是按钮时（底栏把手），它的内层图标不能把自己排除掉。 */
       const target = e.target as Element | null;
-      const ctrl = target?.closest('button, a, input, textarea, select, .bzhm-island-panel, [contenteditable="true"]');
+      const ctrl = target?.closest('button, a, input, textarea, select, .bzhm-island-panel, .bzhm-island-widget, [contenteditable="true"]');
       if (ctrl && ctrl !== el) return;
       /* 和浮窗一样等移动超过 8px 才真正起拖：单击要留给「展开卡片」 */
       let started = false;

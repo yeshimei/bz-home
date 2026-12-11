@@ -24,7 +24,7 @@ import { HostManager, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
 import { SurfaceHost } from './surface/host';
-import type { IslandStyle } from './surface/view';
+import type { IslandIdleSummary, IslandStyle } from './surface/view';
 import type { BzSurfaceHostApi, SurfaceBlock, SurfaceCard } from './surface/protocol';
 import type { SurfaceEntry } from './surface/registry';
 import { TimelineStore } from './timeline/store';
@@ -119,6 +119,16 @@ interface DuplicateEntryGroup {
 
 /** 应用内页的分组；只加新组，不改旧键 */
 export type IslandAppGroup = 'moments' | 'content' | 'actions' | 'scenes';
+
+/**
+ * 空闲小组件的三张域卡：与 bz home 内置入口一一对应。
+ * 名字在渲染时过 t()，这里只存中文键与 B1 域色。
+ */
+const ISLAND_IDLE_DOMAINS: ReadonlyArray<{ key: string; name: string; icon: string; color: string }> = [
+  { key: 'bz-reader', name: '阅读', icon: 'book-open', color: '#C9A46B' },
+  { key: 'bz-review', name: '复习', icon: 'list-checks', color: '#9B87E8' },
+  { key: 'bz-bill', name: '记账', icon: 'wallet', color: '#86A77A' },
+];
 
 /**
  * 某个应用的上岛设置。
@@ -1697,6 +1707,65 @@ export default class BzHomePlugin extends Plugin {
     if (this.timeline.hasData) return this.timeline.hotCount();
     if (this.timeline.isPending || !this.timeline.hasRun) return 0;
     return this.entriesFor(copyId || this.activeId).filter((e) => this.hotOf(e)).length;
+  }
+
+  /**
+   * 灵动岛空闲小组件（今天）：只读 bz home 自己的记录——
+   * 入口打开次数（data.recent）与时间线；不读别的插件的私有数据，
+   * 所以域卡给的是「今天从首页打开了几次」+「最近一次什么时候」，
+   * 而不是「读了 3 分钟 / 待复习 8 条」那种业务量。
+   */
+  islandIdleSummary(copyId: string): IslandIdleSummary {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const dayStart = start.getTime();
+    const opens = [...(this.data.recent || [])]
+      .filter((r) => r.at >= dayStart)
+      .sort((a, b) => b.at - a.at);
+    const visible = new Map(this.entriesFor(copyId).map((e) => [e.id, e]));
+
+    const domains = ISLAND_IDLE_DOMAINS.map((d) => {
+      const hits = opens.filter((r) => r.id === d.key);
+      const last = hits[0];
+      return {
+        key: d.key,
+        name: t(d.name),
+        icon: d.icon,
+        color: d.color,
+        meta: hits.length ? t('{n} 次', { n: hits.length }) : '—',
+        sub: last ? t('{time} 打开', { time: this.timelineTime(last.at) }) : t('安静'),
+        live: hits.length > 0,
+      };
+    });
+
+    const dynamic = this.timelineFor(copyId).slice(0, 2);
+    const recent = dynamic.length
+      ? dynamic.map((it) => ({
+          text: it.title,
+          sub: it.name,
+          time: it.time,
+          color: it.color || '#C9A46B',
+        }))
+      : opens.slice(0, 2).map((r) => {
+          const entry = visible.get(r.id);
+          return {
+            text: t('打开 {name}', { name: entry?.name || r.id }),
+            sub: t('入口'),
+            time: this.timelineTime(r.at),
+            color: entry?.color || '#C9A46B',
+          };
+        });
+
+    const hot = this.hotCount(copyId);
+    const now = new Date();
+    const date = `${now.getMonth() + 1}.${now.getDate()} 周${'日一二三四五六'[now.getDay()]}`;
+    return {
+      empty: !domains.some((d) => d.live) && recent.length === 0,
+      date,
+      sub: `${date} · ${hot > 0 ? t('{n} 个域有动静', { n: hot }) : t('还没有动静')}`,
+      domains,
+      recent,
+    };
   }
 
   private runQuick(kind: QuickKind): void {

@@ -19,11 +19,42 @@ import { sceneOfCard, sceneSpec, type IslandScene } from './scene-kit';
 export type IslandStyle = 'capsule' | 'paper' | 'minimal';
 export type { IslandScene } from './scene-kit';
 
+/** 空闲态小组件的一张域卡 */
+export interface IslandIdleDomain {
+  /** 入口 id：bz-reader / bz-review / bz-bill */
+  key: string;
+  name: string;
+  icon: string;
+  color: string;
+  /** 上右角：今日总量 */
+  meta: string;
+  /** 卡片副行：最近一次动作 */
+  sub: string;
+  live: boolean;
+}
+
+/** 空闲态小组件的数据快照；全部由 host 现算，视图不读插件数据 */
+export interface IslandIdleSummary {
+  empty: boolean;
+  /** 12.11 周五 */
+  date: string;
+  /** 1 个域有动静 / 还没有动静 */
+  sub: string;
+  domains: IslandIdleDomain[];
+  recent: Array<{ text: string; sub: string; time: string; color: string }>;
+}
+
 export interface IslandViewOptions {
   /** 静默脸文案：由宿主给（今天几个域有动静） */
   idleText: () => { text: string; hot: number };
-  /** 点静默脸：打开灵动岛设置，不弹完整入口面板 */
+  /** 空闲小组件的数据 */
+  idleSummary: () => IslandIdleSummary;
+  /** 底栏「灵动岛设置」：打开设置，不弹完整入口面板 */
   onActivate: () => void;
+  /** 底栏「打开入口面板」 */
+  onOpenPanel: () => void;
+  /** 点域卡：打开对应入口 */
+  onOpenDomain: (key: string) => void;
   /** 把动作交回 registry，岛内只负责显示结果 */
   onAction: (entry: SurfaceEntry, action: SurfaceAction, payload?: unknown) => Promise<{ ok: boolean; message?: string }>;
   /** 用户开始看岛 / 离开：host 用它暂停自动换卡 */
@@ -48,7 +79,17 @@ interface Feedback {
 
 const COLLAPSED_IDLE = 208;
 const EXPANDED_W = 368;
+/** 空闲小组件展开高度（原型 368×288） */
+const IDLE_WIDGET_H = 288;
 const RING_LEN = 50.3;
+
+function esc(s: unknown): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export class IslandView {
   readonly el: HTMLElement;
@@ -57,6 +98,8 @@ export class IslandView {
   private result: ArbiterResult = { active: null, queue: [], count: 0, masked: false };
   private offset = 0;
   private expanded = false;
+  /** 空闲小组件展开（与 expanded 互斥：那个是有 BSP 卡的面板） */
+  private idleOpen = false;
   /** 用户亲手展开：鼠标移开也不自动收 */
   private pinned = false;
   private feedback: Feedback | null = null;
@@ -140,6 +183,34 @@ export class IslandView {
         <div class="bzhm-island-bar" data-island-bar><i data-island-bar-fill></i></div>
         <div class="bzhm-island-body" data-island-body></div>
         <div class="bzhm-island-foot" data-island-foot></div>
+      </div>
+      <div class="bzhm-island-widget" aria-hidden="true">
+        <div class="bzhm-island-w-head">
+          <span class="bzhm-island-w-glyph" data-w-glyph></span>
+          <span class="bzhm-island-w-copy">
+            <b>${t('今天')}</b>
+            <span class="bzhm-island-w-sub"><i class="bzhm-island-w-live"></i><span data-w-sub></span></span>
+          </span>
+          <button type="button" class="bzhm-island-w-close" data-island-w-close aria-label="${t('收起')}"></button>
+        </div>
+        <div class="bzhm-island-w-domains" data-w-domains></div>
+        <div class="bzhm-island-w-recent" data-w-recent>
+          <div class="bzhm-island-w-sec"><span>${t('最近')}</span></div>
+          <div class="bzhm-island-w-rows" data-w-rows></div>
+        </div>
+        <div class="bzhm-island-w-empty" data-w-empty hidden>
+          <span class="bzhm-island-w-orn" data-w-orn></span>
+          <b>${t('今天还没有记录')}</b>
+          <span>${t('读一本书、记一笔，或者从入口面板开始。这里会留下今天的动静。')}</span>
+        </div>
+        <div class="bzhm-island-w-foot">
+          <button type="button" class="bzhm-island-w-settings" data-island-w-settings>
+            <span data-w-gear></span><span>${t('灵动岛设置')}</span>
+          </button>
+          <button type="button" class="bzhm-island-w-primary" data-island-w-open>
+            <span>${t('打开入口面板')}</span><span data-w-arrow></span>
+          </button>
+        </div>
       </div>`;
 
     this.capsule = this.el.querySelector('.bzhm-island-capsule') as HTMLElement;
@@ -154,12 +225,43 @@ export class IslandView {
     this.liveDot = this.el.querySelector('[data-head-live] i') as HTMLElement;
     const close = this.el.querySelector('[data-island-close]') as HTMLElement;
     setIcon(close, 'x');
+    const wClose = this.el.querySelector('[data-island-w-close]') as HTMLElement;
+    setIcon(wClose, 'x');
+    setIcon(this.el.querySelector('[data-w-glyph]') as HTMLElement, 'layout-grid');
+    setIcon(this.el.querySelector('[data-w-orn]') as HTMLElement, 'moon');
+    setIcon(this.el.querySelector('[data-w-gear]') as HTMLElement, 'settings');
+    setIcon(this.el.querySelector('[data-w-arrow]') as HTMLElement, 'arrow-right');
     this.el.style.width = `${COLLAPSED_IDLE}px`;
   }
 
   private bind(): void {
     this.el.addEventListener('click', (ev) => {
       const target = ev.target as Element | null;
+      /* 空闲小组件内部：按钮各有归属，空白处不当作「点岛」 */
+      if (target?.closest('[data-island-w-close]')) {
+        ev.stopPropagation();
+        this.closeIdle(true);
+        return;
+      }
+      if (target?.closest('[data-island-w-settings]')) {
+        ev.stopPropagation();
+        this.closeIdle(true);
+        this.opts.onActivate();
+        return;
+      }
+      if (target?.closest('[data-island-w-open]')) {
+        ev.stopPropagation();
+        this.closeIdle(true);
+        this.opts.onOpenPanel();
+        return;
+      }
+      const domainEl = target?.closest('[data-island-domain]') as HTMLElement | null;
+      if (domainEl) {
+        ev.stopPropagation();
+        this.opts.onOpenDomain(domainEl.dataset.islandDomain || '');
+        return;
+      }
+      if (target?.closest('.bzhm-island-widget')) return;
       const actionEl = target?.closest('[data-island-action]') as HTMLElement | null;
       if (actionEl) {
         ev.stopPropagation();
@@ -192,7 +294,7 @@ export class IslandView {
       if (target?.closest('input, textarea, button')) return;
       ev.stopPropagation();
       if (!this.result.active) {
-        this.opts.onActivate();
+        this.openIdle();
         return;
       }
       if (this.sceneOf(this.result.active) === 'minimal' && !this.expanded) {
@@ -206,7 +308,7 @@ export class IslandView {
     this.el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        if (!this.result.active) this.opts.onActivate();
+        if (!this.result.active) this.openIdle();
         else if (this.sceneOf(this.result.active) === 'minimal' && !this.expanded) this.opts.onActivate();
         else if (this.expanded) this.collapse(true);
         else this.expand(true);
@@ -224,19 +326,21 @@ export class IslandView {
     });
 
     this.esc = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || !this.expanded) return;
+      if (e.key !== 'Escape' || (!this.expanded && !this.idleOpen)) return;
       e.preventDefault();
       e.stopPropagation();
-      this.collapse(true);
+      if (this.idleOpen) this.closeIdle(true);
+      else this.collapse(true);
     };
     document.addEventListener('keydown', this.esc, true);
 
     this.outside = (e: PointerEvent): void => {
-      if (!this.expanded) return;
+      if (!this.expanded && !this.idleOpen) return;
       const target = e.target as Element | null;
       if (target && this.el.contains(target)) return;
       if (target?.closest('.bzhm-fmenu, .bzhm-mdl-layer')) return;
-      this.collapse(false);
+      if (this.idleOpen) this.closeIdle(false);
+      else this.collapse(false);
     };
     document.addEventListener('pointerdown', this.outside, true);
 
@@ -281,10 +385,18 @@ export class IslandView {
 
     if (!entry) {
       this.renderIdle();
+      if (this.idleOpen) {
+        /* 展开中的小组件不因心跳刷新被收起来；数据变了就地换新 */
+        this.renderIdleWidget();
+        this.setSize(EXPANDED_W, IDLE_WIDGET_H);
+        return;
+      }
       this.setSize(COLLAPSED_IDLE, 40);
       if (this.expanded) this.collapse(false);
       return;
     }
+    /* 有卡了：空闲组件让位给真实 BSP 面板 */
+    if (this.idleOpen) this.closeIdle(false);
 
     this.renderCapsule(entry);
     /* 心跳会每 20 秒重发同一张卡：内容没变就别重画面板，否则按钮会在点击中途被换掉 */
@@ -346,6 +458,83 @@ export class IslandView {
     this.el.dataset.scene = 'idle';
     this.el.dataset.compact = 'card';
     this.el.classList.remove('is-masked');
+  }
+
+  /* ---------------- 空闲小组件（今天） ---------------- */
+
+  private openIdle(): void {
+    if (this.result.active || this.idleOpen) return;
+    this.expanded = false;
+    this.idleOpen = true;
+    this.pinned = true;
+    this.clearDwell();
+    this.renderIdleWidget();
+    this.el.classList.add('is-idle-open');
+    this.el.setAttribute('aria-expanded', 'true');
+    this.el.querySelector('.bzhm-island-widget')?.setAttribute('aria-hidden', 'false');
+    this.setSize(EXPANDED_W, IDLE_WIDGET_H);
+    this.opts.onInteract();
+  }
+
+  /** 收起空闲组件；interactive 时把「用户主动收起」交回 host */
+  private closeIdle(interactive: boolean): void {
+    if (!this.idleOpen) return;
+    this.idleOpen = false;
+    this.pinned = false;
+    this.el.classList.remove('is-idle-open');
+    this.el.classList.remove('is-empty');
+    this.el.setAttribute('aria-expanded', 'false');
+    this.el.querySelector('.bzhm-island-widget')?.setAttribute('aria-hidden', 'true');
+    this.setSize(COLLAPSED_IDLE, 40);
+    if (interactive) this.opts.onCollapse();
+  }
+
+  private renderIdleWidget(): void {
+    const s = this.opts.idleSummary();
+    this.el.classList.toggle('is-empty', s.empty);
+    const sub = this.el.querySelector('[data-w-sub]') as HTMLElement | null;
+    if (sub) sub.textContent = s.sub;
+
+    const box = this.el.querySelector('[data-w-domains]') as HTMLElement | null;
+    if (box) {
+      box.innerHTML = s.domains.map((d, i) => {
+        const cls = `bzhm-island-w-domain${d.live ? ' is-live' : ''}${s.empty ? ' is-quiet' : ''}`;
+        return `<button type="button" class="${cls}" data-island-domain="${esc(d.key)}" aria-label="${esc(d.name)}">
+          <span class="bzhm-island-w-domain-top">
+            <span class="bzhm-island-w-domain-ic"><span data-w-ic="${i}"></span></span>
+            <span class="bzhm-island-w-domain-meta">${esc(d.meta)}</span>
+          </span>
+          <span class="bzhm-island-w-domain-copy">
+            <span class="bzhm-island-w-domain-name">${esc(d.name)}</span>
+            <span class="bzhm-island-w-domain-sub">${esc(d.sub)}</span>
+          </span>
+        </button>`;
+      }).join('');
+      s.domains.forEach((d, i) => {
+        const ic = box.querySelector(`[data-w-ic="${i}"]`) as HTMLElement | null;
+        if (ic) setIcon(ic, d.icon);
+      });
+      for (const btn of Array.from(box.querySelectorAll<HTMLElement>('[data-island-domain]'))) {
+        const d = s.domains.find((x) => x.key === btn.dataset.islandDomain);
+        if (d) btn.style.setProperty('--w-tint', d.color);
+      }
+    }
+
+    const shown = s.recent.slice(0, 2);
+    const rows = this.el.querySelector('[data-w-rows]') as HTMLElement | null;
+    if (rows) {
+      rows.innerHTML = shown.map((r) => `<div class="bzhm-island-w-row">
+        <span class="bzhm-island-w-dot"></span>
+        <span class="bzhm-island-w-row-main"><b>${esc(r.text)}</b><span>${esc(r.sub)}</span></span>
+        <span class="bzhm-island-w-row-time">${esc(r.time)}</span>
+      </div>`).join('');
+      const dots = Array.from(rows.querySelectorAll<HTMLElement>('.bzhm-island-w-dot'));
+      shown.forEach((r, i) => dots[i]?.style.setProperty('--dot', r.color));
+    }
+    const recentBox = this.el.querySelector('[data-w-recent]') as HTMLElement | null;
+    const emptyBox = this.el.querySelector('[data-w-empty]') as HTMLElement | null;
+    if (recentBox) recentBox.hidden = s.empty;
+    if (emptyBox) emptyBox.hidden = !s.empty;
   }
 
   private renderCapsule(entry: SurfaceEntry): void {
@@ -1567,7 +1756,7 @@ export class IslandView {
 
   private expand(byUser: boolean): void {
     if (!this.result.active) {
-      this.opts.onActivate();
+      this.openIdle();
       return;
     }
     this.expanded = true;
@@ -1582,6 +1771,10 @@ export class IslandView {
   }
 
   collapse(interactive: boolean): void {
+    if (this.idleOpen) {
+      this.closeIdle(interactive);
+      return;
+    }
     if (!this.expanded) return;
     this.expanded = false;
     this.pinned = false;

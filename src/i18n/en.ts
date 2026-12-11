@@ -61,6 +61,19 @@ export const EN: Record<string, string> = {
   '公告': 'Announcement',
   '知道了': 'Got it',
   '打开入口面板': 'Open entry panel',
+
+  /* ---------- 灵动岛 · 空闲小组件（今天） ---------- */
+  '灵动岛设置': 'Island settings',
+  '最近': 'Recent',
+  '安静': 'Quiet',
+  '{n} 次': '{n}×',
+  '{time} 打开': 'opened {time}',
+  '打开 {name}': 'Opened {name}',
+  '还没有动静': 'nothing yet',
+  '今天还没有记录': 'Nothing yet today',
+  '读一本书、记一笔，或者从入口面板开始。这里会留下今天的动静。':
+    'Read a book, log an expense, or start from the entry panel. Today’s activity shows up here.',
+  '这个入口还没装好，先去设置里添加': 'That entry isn’t installed yet. Add it in settings first.',
   '停靠：浮窗': 'Dock: float',
   '停靠：左栏页': 'Dock: left pane',
   '停靠：右栏页': 'Dock: right pane',
@@ -226,6 +239,7 @@ export const EN: Record<string, string> = {
   '读书': 'Read',
   '复习': 'Review',
   '记账本': 'Ledger',
+  '记账': 'Ledger',
   'EPUB / PDF · 划线 · 听书': 'EPUB / PDF · highlights · audio',
   '到期卡片队列': 'Due card queue',
   '收支 · 分类 · 分析': 'Income · categories · insights',
