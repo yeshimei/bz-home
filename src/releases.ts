@@ -82,6 +82,13 @@ export const RELEASES: Release[] = [
         },
       },
       {
+        k: { zh: '上岛设置', en: 'Island settings' },
+        t: {
+          zh: '插件在握手时声明自己的设置项，由灵动岛统一渲染；开关与分段两种控件，改动回调给插件自己持久化，第三方接入不用改宿主一行代码。',
+          en: 'Plugins declare their own settings during the handshake and the island renders them; switches and segmented controls both write back to the plugin, which persists its own values.',
+        },
+      },
+      {
         k: { zh: '时间线', en: 'Timeline' },
         t: {
           zh: '只读记录最近打开或运行过的入口，7 / 30 / 90 天三档，可导出 JSON，不复制笔记正文。',
