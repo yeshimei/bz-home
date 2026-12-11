@@ -12,13 +12,20 @@
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
     "test:bsp": "node scripts/test-bsp.mjs",
     "security": "node scripts/check-secrets.mjs && node scripts/check-history.mjs",
-    "hooks": "node scripts/install-git-hooks.mjs"
+    "hooks": "node scripts/install-git-hooks.mjs",
+    "lint": "eslint src --max-warnings 0",
+    "lint:css": "stylelint styles.css --max-warnings 32"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
     "esbuild": "^0.21.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "latest",
-    "typescript": "^5.4.5"
+    "stylelint": "^17.16.0",
+    "stylelint-config-obsidianmd": "^0.1.0",
+    "typescript": "^5.4.5",
+    "typescript-eslint": "^8.75.0"
   },
   "dependencies": {
     "tweetnacl": "^1.0.3"

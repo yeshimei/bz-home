@@ -4,7 +4,7 @@
  * bz home 的全部设置（常规 / 入口 / 时间线 / 关于）都在纸感设置层里；
  * 原生页再平铺一遍会变成两套真相，所以这里只放一个按钮。
  */
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import { App, PluginSettingTab, Setting, type SettingDefinitionItem } from 'obsidian';
 import type BzHomePlugin from './main';
 import { afterHostSettingsClosed } from './host-close';
 import { t } from './i18n';
@@ -16,6 +16,9 @@ export class HomeSettingsTab extends PluginSettingTab {
     super(app, plugin);
     this.plugin = plugin;
   }
+
+  /** 原生页只有一个跳转按钮，没有可声明的设置项；空定义让 1.13+ 设置搜索能索引本页。 */
+  getSettingDefinitions(): SettingDefinitionItem[] { return []; }
 
   display(): void {
     const { containerEl } = this;

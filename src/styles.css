@@ -538,7 +538,7 @@ button.bzhm-about-row:focus-visible {
 /* ---------- 动效 ---------- */
 
 /* 换形态：纸片飞完后，面板按落点方向 6–8px 微移淡入 */
-.bzhm-panel--waiting { opacity: 0 !important; }
+.bzhm-panel--waiting { opacity: 0; }
 .bzhm-panel--reveal { animation: bzhm-panel-reveal var(--bzhm-dur-3) var(--bzhm-ease-out) both; }
 @keyframes bzhm-panel-reveal {
   from { opacity: 0; transform: translate(var(--rx, 0px), var(--ry, 8px)); }
@@ -563,14 +563,14 @@ button.bzhm-about-row:focus-visible {
   .bzhm-fmenu,
   .bzhm-fmenu *,
   .bzhm-mdl-layer,
-  .bzhm-mdl-layer * {
-    animation-duration: .01ms !important;
-    transition-duration: .01ms !important;
+  .bzhm-mdl-layer.bzhm-mdl-layer * {
+    animation-duration: .01ms;
+    transition-duration: .01ms;
   }
   .bzhm-panel--reveal,
   .bz-home-host--enter-left .bzhm-panel,
   .bz-home-host--enter-right .bzhm-panel,
-  .bz-home-host--enter-tab .bzhm-panel { transform: none !important; }
+  .bz-home-host--enter-tab .bzhm-panel.bzhm-panel { transform: none; }
 }
 
 /* 插件内动效开关：off 全关；lite 保留淡入，去掉位移 / 缩放 */
@@ -579,19 +579,19 @@ body[data-bzhm-motion="off"] .bzhm-panel *,
 body[data-bzhm-motion="off"] .bzhm-fmenu,
 body[data-bzhm-motion="off"] .bzhm-fmenu *,
 body[data-bzhm-motion="off"] .bzhm-mdl-layer,
-body[data-bzhm-motion="off"] .bzhm-mdl-layer * {
-  animation: none !important;
-  transition: none !important;
+body[data-bzhm-motion="off"] .bzhm-mdl-layer.bzhm-mdl-layer * {
+  animation: none;
+  transition: none;
 }
 body[data-bzhm-motion="off"] .bzhm-panel--reveal,
 body[data-bzhm-motion="off"] .bz-home-host--enter-left .bzhm-panel,
 body[data-bzhm-motion="off"] .bz-home-host--enter-right .bzhm-panel,
-body[data-bzhm-motion="off"] .bz-home-host--enter-tab .bzhm-panel { transform: none !important; }
+body[data-bzhm-motion="off"] .bz-home-host--enter-tab.bz-home-host--enter-tab .bzhm-panel { transform: none; }
 
 body[data-bzhm-motion="lite"] .bzhm-panel--reveal,
 body[data-bzhm-motion="lite"] .bz-home-host--enter-left .bzhm-panel,
 body[data-bzhm-motion="lite"] .bz-home-host--enter-right .bzhm-panel,
-body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: none !important; }
+body[data-bzhm-motion="lite"] .bz-home-host--enter-tab.bz-home-host--enter-tab .bzhm-panel { transform: none; }
 
 
 /* ---------- 安装小窗（与 bz 首页外部入口安装窗同款） ---------- */
@@ -656,12 +656,12 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 
 .bz-home-settings-desc { font-size: 12px; color: var(--text-muted); }
 .bz-home-settings-list { margin-top: 12px; }
-.bz-home-settings-list .setting-item { border-top: 0 !important; padding-top: 8px; padding-bottom: 8px; }
+.bz-home-settings-list .setting-item.setting-item { border-top: 0; padding-top: 8px; padding-bottom: 8px; }
 .bz-home-settings-list .setting-item:hover { background: var(--background-modifier-hover); border-radius: 6px; }
 
 /* ---------- 添加/配置入口 ---------- */
 
-.bz-home-add-entry .setting-item { border-top: 0 !important; border-bottom: 0 !important; }
+.bz-home-add-entry .setting-item.setting-item { border-top: 0; border-bottom: 0; }
 .bz-home-form-hint { font-size: 12px; color: var(--text-muted); line-height: 1.55; }
 .bz-home-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .bz-home-form-actions button { padding: 5px 14px; border-radius: 7px; }
@@ -677,7 +677,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 .bz-home-entries-search { flex: 1; min-width: 120px; }
 .bz-home-entries-count { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 .bz-home-entries-list { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
-.bz-home-entries-list .setting-item { border-top: 0 !important; border-bottom: 0 !important; padding-top: 7px; padding-bottom: 7px; }
+.bz-home-entries-list .setting-item.setting-item { border-top: 0; border-bottom: 0; padding-top: 7px; padding-bottom: 7px; }
 .bz-home-entries-list .setting-item:hover { background: var(--background-modifier-hover); border-radius: 6px; }
 
 .bz-home-confirm-container { z-index: 1200; }
@@ -750,7 +750,7 @@ body[data-bzhm-motion="lite"] .bz-home-host--enter-tab .bzhm-panel { transform: 
 }
 
 .bzhm-p-body--splitting,
-.bzhm-p-body--splitting * { cursor: col-resize !important; user-select: none !important; }
+.bzhm-p-body--splitting * { cursor: col-resize; user-select: none; }
 /* 拖动中两栏隔离布局与绘制，避免互相触发布局抖动 */
 .bzhm-p-body--splitting .bzhm-p-entries,
 .bzhm-p-body--splitting .bzhm-p-tl { contain: layout paint; }
@@ -2811,3 +2811,8 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
   55% { transform: translateX(4px); }
   80% { transform: translateX(-2px); }
 }
+
+/* ---------- 社区预审：静态样式收敛到类（动态值仍走内联） ---------- */
+.bzhm-copy-buffer { position: fixed; left: -9999px; top: 0; opacity: 0; }
+.bzhm-hidden { display: none; }
+.bzhm-ghost-fading { transition: opacity var(--bzhm-dur-1, 120ms) ease; opacity: 0; }

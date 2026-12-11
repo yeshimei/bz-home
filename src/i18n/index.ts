@@ -10,7 +10,7 @@
  * 两种语言：zh / en。偏好三档：auto（跟随 Obsidian）/ zh / en。
  * 默认 auto；探测不到宿主语言时退回中文（现网中文用户占多数）。
  */
-import { getLanguage } from 'obsidian';
+import { getLanguage, requireApiVersion } from 'obsidian';
 import { EN } from './en';
 
 export type Locale = 'zh' | 'en';
@@ -39,6 +39,8 @@ export function normalizeLocale(code: string | null | undefined): Locale {
 }
 
 function hostLanguageCode(): string {
+  // getLanguage() 要 1.8.7+；minAppVersion 1.4.0 上退回 Obsidian 的语言配置键
+  if (!requireApiVersion('1.8.7')) return '';
   try {
     return String(getLanguage() ?? '');
   } catch {

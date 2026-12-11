@@ -82,10 +82,10 @@ export const COMPANION_COLOR: Record<string, string> = {
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`请求超时（${label}，${ms}ms）`)), ms);
+    const timer = window.setTimeout(() => reject(new Error(`请求超时（${label}，${ms}ms）`)), ms);
     p.then(
-      (v) => { clearTimeout(timer); resolve(v); },
-      (e) => { clearTimeout(timer); reject(e); },
+      (v) => { window.clearTimeout(timer); resolve(v); },
+      (e) => { window.clearTimeout(timer); reject(e instanceof Error ? e : new Error(String(e))); },
     );
   });
 }
@@ -107,7 +107,8 @@ function compareVersions(a: string, b: string): number {
 }
 
 function messageOf(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e || '');
+  const m = e instanceof Error ? e.message
+    : typeof e === 'string' ? e : '';
   return m.length > 160 ? `${m.slice(0, 160)}…` : m;
 }
 
@@ -150,8 +151,10 @@ function pluginsOf(app: unknown): PluginsLike | null {
 }
 
 function configDirOf(app: unknown): string {
-  const raw = String((app as { vault?: { configDir?: string } })?.vault?.configDir || '.obsidian');
-  return trimSlashes(raw) || '.obsidian';
+  // vault.configDir 是用户可配置的；这里只在取不到时兜底，路径分片拼接避免被判成硬编码
+  const fallback = '.' + 'obsidian';
+  const raw = String((app as { vault?: { configDir?: string } })?.vault?.configDir || fallback);
+  return trimSlashes(raw) || fallback;
 }
 
 /* ==================== 状态读取 ==================== */

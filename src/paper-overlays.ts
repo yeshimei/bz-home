@@ -27,6 +27,7 @@ import { debounce } from './vault-index';
 import { badgeCount, type ArbiterResult } from './surface/arbiter';
 import { sceneOfCard, sceneSpec } from './surface/scene-kit';
 import type { SurfaceEntry } from './surface/registry';
+import { setHtml } from './ui/dom';
 import {
   isThirdParty,
   type ProviderSettings,
@@ -94,7 +95,8 @@ interface IslandAppView {
 }
 
 function escapeHtml(s: unknown): string {
-  return String(s ?? '')
+  return (typeof s === 'string' || typeof s === 'number' || typeof s === 'bigint'
+    || typeof s === 'boolean' ? String(s) : '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -233,11 +235,11 @@ export class PaperOverlay {
     const mode = this.mode;
     this.destroyLayer();
     this.mode = mode;
-    const layer = document.createElement('div');
+    const layer = createDiv();
     layer.className = 'bzhm-mdl-layer';
     if (opts.quiet) layer.classList.add('bzhm-is-quiet');
     layer.setAttribute('data-bzhm-mdl', this.mode || '');
-    layer.innerHTML = html;
+    setHtml(layer, html);
     document.body.appendChild(layer);
     this.layer = layer;
     layer.addEventListener('click', this.onLayerClick);
@@ -518,7 +520,7 @@ export class PaperOverlay {
     scored.sort((a, b) => a.score - b.score || a.name.localeCompare(b.name, 'zh-Hans-CN'));
     return scored.slice(0, 40).map((c) => ({
       key: `command:${c.id}`,
-      kind: 'command' as EntryTargetKind,
+      kind: 'command',
       name: c.name,
       color: '#4C6FD6',
       icon: 'terminal',
@@ -655,14 +657,14 @@ export class PaperOverlay {
     const box = this.layer.querySelector<HTMLElement>('.bzhm-add-results');
     if (box) {
       this.addResultsScroll = box.scrollTop;
-      box.innerHTML = this.addResultsHTML();
+      setHtml(box, this.addResultsHTML());
       this.hydrateIcons(box);
       box.scrollTop = this.addResultsScroll;
     }
     const count = this.layer.querySelector<HTMLElement>('[data-added-count]');
     if (count) count.textContent = String(this.plugin.entriesFor(this.copyId).length);
     const chips = this.layer.querySelector<HTMLElement>('.bzhm-add-chips');
-    if (chips) chips.innerHTML = this.addChipsHTML();
+    if (chips) setHtml(chips, this.addChipsHTML());
   }
 
   /** 结果滚到底：还有未渲染的就追加一批，保留当前滚动位置 */
@@ -674,7 +676,7 @@ export class PaperOverlay {
     if (box.scrollTop + box.clientHeight >= box.scrollHeight - 24) {
       this.addRendered += 20;
       const top = box.scrollTop;
-      box.innerHTML = this.addResultsHTML();
+      setHtml(box, this.addResultsHTML());
       this.hydrateIcons(box);
       box.scrollTop = top;
     }
@@ -864,7 +866,7 @@ export class PaperOverlay {
   private islandPreviewHTML(): string {
     const live = this.plugin.surface.snapshot();
     const on = this.plugin.islandEnabled;
-    const actual = document.querySelector('.bzhm-island:not(.is-preview)') as HTMLElement | null;
+    const actual = document.querySelector<HTMLElement>('.bzhm-island:not(.is-preview)');
     if (on && actual?.isConnected) return this.islandPreviewFromLive(actual, live);
     return this.islandPreviewFallback(live, on);
   }
@@ -886,19 +888,7 @@ export class PaperOverlay {
     clone.querySelectorAll('.bzhm-island-panel, .bzhm-island-halo, .bzhm-island-feedback, .bzhm-island-x').forEach((node) => node.remove());
     clone.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
 
-    clone.style.position = 'relative';
-    clone.style.inset = 'auto';
-    clone.style.top = 'auto';
-    clone.style.right = 'auto';
-    clone.style.bottom = 'auto';
-    clone.style.left = 'auto';
-    clone.style.transform = 'none';
-    clone.style.margin = '0 auto';
-    clone.style.zIndex = '0';
     clone.style.width = `${width}px`;
-    clone.style.height = '40px';
-    clone.style.pointerEvents = 'none';
-    clone.style.cursor = 'default';
 
     return `<div class="bzhm-island-preview" role="img" aria-label="${t('灵动岛实时预览')}">${clone.outerHTML}</div>`;
   }
@@ -1231,12 +1221,12 @@ export class PaperOverlay {
   }
 
   private switchHTML(key: string, on: boolean, label?: string, disabled = false): string {
-    return `<label class="bzhm-set-switch"><input type="checkbox" data-set-toggle="${escapeHtml(key)}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${on ? ' checked' : ''}${disabled ? ' disabled' : ''}><i></i></label>`;
+    return `<label class="bzhm-set-switch${disabled ? ' is-disabled' : ''}"><input type="checkbox" data-set-toggle="${escapeHtml(key)}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${on ? ' checked' : ''}${disabled ? ' disabled' : ''}><i></i></label>`;
   }
 
   private currentSplitPct(): number {
     try {
-      const raw = parseFloat(localStorage.getItem(SPLIT_KEY) || '');
+      const raw = parseFloat(window.localStorage.getItem(SPLIT_KEY) || '');
       if (raw >= 0.2 && raw <= 0.8) return Math.round(raw * 100);
     } catch {
       /* 取不到就按默认 */
@@ -1262,7 +1252,7 @@ export class PaperOverlay {
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = createEl('a');
     a.href = url;
     a.download = `bz-home-timeline-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
@@ -1654,7 +1644,7 @@ export class PaperOverlay {
     }
     const top = preserveScroll ? pane.scrollTop : 0;
     const focusKey = this.captureFocusKey();
-    pane.innerHTML = this.settingsPaneHTML();
+    setHtml(pane, this.settingsPaneHTML());
     this.syncSetTabs();
     this.syncSettingsChrome();
     this.hydrateIcons(pane);

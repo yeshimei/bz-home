@@ -13,6 +13,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// 注册表按社区审核要求走 window.setTimeout（不用 globalThis），Node 里补一个最小 window。
+if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+
 const result = await build({
   stdin: {
     contents: `

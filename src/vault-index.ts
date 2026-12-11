@@ -118,7 +118,7 @@ export class VaultIndex {
 
     const files = this.source.getFiles();
     const count = files.length;
-    const entries: IndexEntry[] = new Array(count);
+    const entries: IndexEntry[] = new Array<IndexEntry>(count);
     const nameLower = new Array<string>(count);
     const pathLower = new Array<string>(count);
     const pathDepth = new Array<number>(count);
@@ -226,16 +226,16 @@ export class VaultIndex {
 
 /** 通用防抖；定时器走全局 setTimeout，不绑死 window。 */
 export function debounce<T extends (...args: never[]) => void>(fn: T, ms: number): T & { cancel(): void } {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: number | undefined;
   const clear = () => {
     if (timer !== undefined) {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       timer = undefined;
     }
   };
   const wrapped = ((...args: never[]) => {
     clear();
-    timer = setTimeout(() => {
+    timer = window.setTimeout(() => {
       timer = undefined;
       fn(...args);
     }, ms);

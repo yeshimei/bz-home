@@ -480,7 +480,8 @@ export function isRowState(value: unknown): value is RowState {
 }
 
 export function clampText(value: unknown, max = 240): string {
-  const text = typeof value === 'string' ? value : value == null ? '' : String(value);
+  const text = typeof value === 'string' ? value
+    : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }

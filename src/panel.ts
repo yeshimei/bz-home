@@ -12,6 +12,7 @@
 import { Platform, setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
 import { t, tn, locale } from './i18n';
+import { setHtml, replaceHtml } from './ui/dom';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -196,7 +197,7 @@ const DEFAULT_SPLIT = 0.46;
 
 function initialSplit(): number {
   try {
-    const raw = parseFloat(localStorage.getItem(SPLIT_KEY) || '');
+    const raw = parseFloat(window.localStorage.getItem(SPLIT_KEY) || '');
     if (raw >= 0.2 && raw <= 0.8) return raw;
   } catch {
     /* 隐私模式 / 沙箱里 localStorage 不可用就用默认值 */
@@ -287,9 +288,9 @@ export class Panel {
   /** 建根（幂等）；返回内容根 */
   ensure(): HTMLElement {
     if (this.root?.isConnected) return this.root;
-    const root = document.createElement('div');
+    const root = createDiv();
     root.className = 'bz-home-host';
-    root.innerHTML = this.frameHtml();
+    setHtml(root, this.frameHtml());
     this.root = root;
     this.bind(root);
     this.render();
@@ -333,7 +334,7 @@ export class Panel {
     this.hostKind = kind;
     this.setHostLabel(label);
     const glyph = this.root?.querySelector<HTMLElement>('[data-form-glyph]');
-    if (glyph) glyph.innerHTML = icon(ICONS[kind] ? kind : 'layout', 14);
+    if (glyph) setHtml(glyph, icon(ICONS[kind] ? kind : 'layout', 14));
     if (this.formMenu) this.syncMenuCurrent();
   }
 
@@ -342,7 +343,7 @@ export class Panel {
     this.split = DEFAULT_SPLIT;
     this.applySplit();
     try {
-      localStorage.setItem(SPLIT_KEY, String(this.split));
+      window.localStorage.setItem(SPLIT_KEY, String(this.split));
     } catch {
       /* 不持久也不影响当前会话 */
     }
@@ -385,7 +386,7 @@ export class Panel {
 
     if (!visible.length) {
       list.replaceChildren();
-      list.innerHTML = this.emptyHtml();
+      setHtml(list, this.emptyHtml());
       list.scrollTop = 0;
     } else {
       // 按 id keyed diff：已有的行原地更新，缺的补，多余的删，不再整段 innerHTML
@@ -395,7 +396,7 @@ export class Panel {
         if (id) existing.set(id, row as HTMLElement);
       }
       const used = new Set<string>();
-      const frag = document.createDocumentFragment();
+      const frag = createFragment();
       for (const e of visible) {
         let row = existing.get(e.id);
         if (row) this.updateRow(row, e);
@@ -458,12 +459,12 @@ export class Panel {
       list.classList.add('bzhm-tl-list--empty');
       list.replaceChildren();
       if (pending) {
-        list.innerHTML = `<div class="bzhm-tl-empty bzhm-tl-empty--loading">`
-          + `<span class="bzhm-tl-wait" aria-hidden="true"></span>${t('正在汇入…')}</div>`;
+        setHtml(list, `<div class="bzhm-tl-empty bzhm-tl-empty--loading">`
+          + `<span class="bzhm-tl-wait" aria-hidden="true"></span>${t('正在汇入…')}</div>`);
       } else {
-        list.innerHTML = this.selectedDay
+        setHtml(list, this.selectedDay
           ? `<div class="bzhm-tl-empty">${t('这一天没有记录')}</div>`
-          : `<div class="bzhm-tl-empty">${t('还没有动作')}</div>`;
+          : `<div class="bzhm-tl-empty">${t('还没有动作')}</div>`);
       }
       list.scrollTop = 0;
     } else {
@@ -487,7 +488,7 @@ export class Panel {
       }
       this.tlKeys = nextKeys;
       list.replaceChildren();
-      list.innerHTML = html.join('');
+      setHtml(list, html.join(''));
       list.scrollTop = this.tlScroll;
     }
     this.refreshScrollHint(root.querySelector<HTMLElement>('.bzhm-tl-scroll'));
@@ -537,9 +538,9 @@ export class Panel {
       el.setAttribute('aria-label', key === todayKey ? t('今天') : weekdayAria(idx));
     });
     const dateEl = root.querySelector<HTMLElement>('.bzhm-date');
-    if (dateEl) dateEl.innerHTML = this.dateText();
+    if (dateEl) setHtml(dateEl, this.dateText());
     const plate = root.querySelector<HTMLElement>('.bzhm-plate');
-    if (plate) plate.outerHTML = this.plateHtml();
+    if (plate) replaceHtml(plate, this.plateHtml());
     const colDate = root.querySelector<HTMLElement>('[data-col-date]');
     if (colDate) colDate.textContent = this.shortDate();
     root.querySelector<HTMLElement>('.bzhm-week')?.setAttribute('aria-label', t('近七天'));
@@ -586,11 +587,11 @@ export class Panel {
     const root = this.root;
     if (!root) return;
     const date = root.querySelector<HTMLElement>('.bzhm-date');
-    if (date) date.innerHTML = this.dateText();
+    if (date) setHtml(date, this.dateText());
     const colDate = root.querySelector<HTMLElement>('[data-col-date]');
     if (colDate) colDate.textContent = this.shortDate();
     const plate = root.querySelector<HTMLElement>('.bzhm-plate');
-    if (plate) plate.outerHTML = this.plateHtml();
+    if (plate) replaceHtml(plate, this.plateHtml());
   }
 
   private setLiveDot(el: HTMLElement | null, state: 'on' | 'off' | 'err'): void {
@@ -609,10 +610,10 @@ export class Panel {
       return;
     }
     box.hidden = false;
-    box.innerHTML = `<span class="bzhm-upd-dot" aria-hidden="true"></span>
+    setHtml(box, `<span class="bzhm-upd-dot" aria-hidden="true"></span>
       <span class="bzhm-upd-t">${t('新版本 v{latest} 可用', { latest: escapeHtml(info.latest) })}<span class="bzhm-upd-cur">${t('当前 v{current}', { current: escapeHtml(info.current) })}</span></span>
       <button type="button" class="bzhm-upd-btn" data-upd-notes>${t('看日志')}</button>
-      <button type="button" class="bzhm-upd-ignore" data-upd-ignore>${t('忽略这一版')}</button>`;
+      <button type="button" class="bzhm-upd-ignore" data-upd-ignore>${t('忽略这一版')}</button>`);
   }
 
   private timelineItemHtml(it: PanelTimelineItem, fresh = false): string {
@@ -631,16 +632,15 @@ export class Panel {
   /* ---------------- 入口行 ---------------- */
 
   private buildRow(e: BzHomeEntry): HTMLElement {
-    const row = document.createElement('div');
+    const row = createDiv();
     row.className = 'bzhm-erow';
     row.role = 'button';
     row.tabIndex = 0;
     row.dataset.entryId = e.id;
-    row.innerHTML =
-      '<span class="bzhm-dot" aria-hidden="true"></span>'
+    setHtml(row, '<span class="bzhm-dot" aria-hidden="true"></span>'
       + '<span class="bzhm-eic" aria-hidden="true"></span>'
       + '<span class="bzhm-enm"></span>'
-      + '<span class="bzhm-ect"></span>';
+      + '<span class="bzhm-ect"></span>');
     return row;
   }
 
@@ -661,7 +661,7 @@ export class Panel {
     const eic = row.querySelector<HTMLElement>('.bzhm-eic');
     if (eic) {
       eic.style.color = color;
-      eic.innerHTML = this.entryIcon(e);
+      setHtml(eic, this.entryIcon(e));
     }
     row.querySelector<HTMLElement>('.bzhm-enm')?.replaceChildren(e.name);
 
@@ -672,7 +672,7 @@ export class Panel {
         + (kind === 'off' ? ' bzhm-ect--off' : '');
       const badgeHtml = badge ? `<span class="bzhm-ect-badge">${escapeHtml(badge)}</span>` : '';
       const actHtml = action ? `<span class="bzhm-ect-act">${escapeHtml(action)}</span>` : '';
-      ect.innerHTML = badgeHtml + actHtml;
+      setHtml(ect, badgeHtml + actHtml);
     }
   }
 
@@ -931,7 +931,7 @@ export class Panel {
     if (!this.splitCache) return;
     this.splitCache.x = e.clientX;
     if (this.splitCache.raf) return;
-    this.splitCache.raf = requestAnimationFrame(() => this.applySplitDrag());
+    this.splitCache.raf = window.requestAnimationFrame(() => this.applySplitDrag());
   }
 
   private applySplitDrag(): void {
@@ -951,7 +951,7 @@ export class Panel {
   private endSplitDrag(): void {
     const body = this.splitBody;
     const split = this.root?.querySelector<HTMLElement>('.bzhm-p-split');
-    if (this.splitCache?.raf) cancelAnimationFrame(this.splitCache.raf);
+    if (this.splitCache?.raf) window.cancelAnimationFrame(this.splitCache.raf);
     this.splitCache = null;
     if (body) body.classList.remove('bzhm-p-body--splitting');
     split?.classList.remove('bzhm-p-split--drag');
@@ -960,7 +960,7 @@ export class Panel {
     document.removeEventListener('pointerup', this.onSplitUp);
     document.removeEventListener('pointercancel', this.onSplitUp);
     try {
-      localStorage.setItem(SPLIT_KEY, String(this.split));
+      window.localStorage.setItem(SPLIT_KEY, String(this.split));
     } catch {
       /* 不持久也不影响当前会话 */
     }
@@ -974,7 +974,7 @@ export class Panel {
     this.split = Math.min(0.8, Math.max(0.2, this.split + step));
     this.applySplit();
     try {
-      localStorage.setItem(SPLIT_KEY, String(this.split));
+      window.localStorage.setItem(SPLIT_KEY, String(this.split));
     } catch {
       /* 不持久也不影响当前会话 */
     }
@@ -1005,13 +1005,12 @@ export class Panel {
   private openFormMenu(trigger: HTMLElement): void {
     this.closeFormMenu();
     const shapes = shapesForUi();
-    const menu = document.createElement('div');
+    const menu = createDiv();
     menu.className = 'bzhm-fmenu';
     menu.id = `bzhm-fmenu-${Math.random().toString(36).slice(2, 7)}`;
     menu.setAttribute('role', 'listbox');
     menu.setAttribute('aria-label', t('切换形态'));
-    menu.innerHTML =
-      `<div class="bzhm-fmenu-h"><span class="bzhm-lbl">${t('切换形态')}</span>`
+    setHtml(menu, `<div class="bzhm-fmenu-h"><span class="bzhm-lbl">${t('切换形态')}</span>`
       + `<span class="bzhm-fmenu-copy" title="${escapeHtml(this.copyName)}">${escapeHtml(this.copyName)}</span>`
       + `<span class="bzhm-cnt">${shapes.length}</span>`
       + `<button type="button" class="bzhm-fmenu-x" data-menu-close aria-label="${t('关闭')}">${icon('x', 12)}</button></div>`
@@ -1024,7 +1023,7 @@ export class Panel {
           + `<span class="bzhm-fmi-n">${t(label)}</span>`
           + `<span class="bzhm-fmi-c">${icon('check', 12)}</span></button>`;
       }).join('')
-      + '</div>';
+      + '</div>');
     document.body.appendChild(menu);
     this.formMenu = menu;
     this.formMenuTrigger = trigger;
@@ -1049,7 +1048,7 @@ export class Panel {
     // 别让聚焦把页面滚一下：window scroll 监听会立刻把刚开的菜单关掉（移动端底栏尤其明显）
     curBtn?.focus({ preventScroll: true });
     // 菜单刚插进 DOM 时可能有一次布局滚动；监听放到下一帧，避免自己把自己关掉
-    requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
       if (this.formMenu !== menu) return;
       window.addEventListener('scroll', this.closeFormMenuHandler, { passive: true });
       window.addEventListener('resize', this.closeFormMenuHandler, { passive: true });

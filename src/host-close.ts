@@ -14,12 +14,12 @@ interface HostSettingCloser {
 }
 
 export function closeHostSettings(app: unknown, containerEl: HTMLElement): HTMLElement | null {
-  const host = containerEl.closest('.modal-container') as HTMLElement | null;
+  const host = containerEl.closest<HTMLElement>('.modal-container');
   if (!host) {
     (app as HostSettingCloser | null)?.setting?.close?.();
     return null;
   }
-  const closeBtn = host.querySelector('.modal-close-button') as HTMLElement | null;
+  const closeBtn = host.querySelector<HTMLElement>('.modal-close-button');
   if (closeBtn) closeBtn.click();
   else (app as HostSettingCloser | null)?.setting?.close?.();
   return host;

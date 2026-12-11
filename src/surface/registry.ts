@@ -370,13 +370,13 @@ export class SurfaceRegistry {
       const result = await Promise.race([
         Promise.resolve(run()),
         new Promise<SurfaceActionResult>((resolve) => {
-          timer = globalThis.setTimeout(() => {
+          timer = window.setTimeout(() => {
             timedOut = true;
             resolve({ ok: false, message: '操作超时' });
-          }, ACTION_TIMEOUT_MS) as unknown as number;
+          }, ACTION_TIMEOUT_MS);
         }),
       ]);
-      if (timer) globalThis.clearTimeout(timer);
+      if (timer) window.clearTimeout(timer);
       if (timedOut) return this.fail(slot, '操作超时');
       if (!result || typeof result !== 'object') return this.fail(slot, '动作没有返回结果');
       return {
@@ -385,7 +385,7 @@ export class SurfaceRegistry {
         effects: Array.isArray(result.effects) ? result.effects.slice(0, 4) : undefined,
       };
     } catch (e) {
-      if (timer) globalThis.clearTimeout(timer);
+      if (timer) window.clearTimeout(timer);
       return this.fail(slot, String((e as Error)?.message || e));
     }
   }
@@ -451,7 +451,6 @@ export class SurfaceRegistry {
   }
 
   state(): SurfaceProviderState[] {
-    const now = this.now();
     return [...this.slots.values()].map((slot) => ({
       provider: slot.provider,
       cards: slot.cards.size,
