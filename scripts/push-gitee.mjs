@@ -106,7 +106,7 @@ function pushCode() {
 
 /** 确保 Release 在位，标题/正文与 GitHub 一致 */
 async function ensureRelease(body) {
-  const name = `Review ${tag}`;
+  const name = `bz home ${tag}`;
   const list = await api('GET', `/repos/${SLUG}/releases?per_page=100`);
   let rel = (list || []).find((r) => r.tag_name === tag);
   if (!rel) {
@@ -208,5 +208,6 @@ if (CODE_ONLY) {
     log(`Release ${tag}：本次上传 ${sent} 个资产`);
     log(`https://gitee.com/${SLUG}/releases/tag/${tag}`);
   }
-  pushQuark('review');
+  /* bz home 不做网盘镜像：从 bz review 拷来的脚本原本写死 pushQuark('review')，
+     会把 review 的包传一遍。这里不调用；需要时再单独跑 bz 主仓的 push-quark.mjs。 */
 }
