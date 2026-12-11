@@ -113,10 +113,8 @@ export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
         <button type="button" class="bzhm-pg-exit" data-ext="video" title="${t('视频教程')}" aria-label="${t('视频教程')}">${svg(IC.video, 15)}</button>
         <button type="button" class="bzhm-pg-exit" data-copy-qq title="${t('复制 QQ 群号')}" aria-label="${t('复制 QQ 群号')}">${svg(IC.chat, 15)}</button>
         <button type="button" class="bzhm-pg-exit bzhm-pg-exit--heart" data-abt-go="support" title="${t('支持作者')}" aria-label="${t('支持作者')}">${svg(IC.heart, 15)}</button>
-        <button type="button" class="bzhm-pg-exit bzhm-pg-exit--spark" data-abt-go="log" title="${t('更新日志')}" aria-label="${t('更新日志')}">${svg(IC.spark, 15)}</button>
       </div>
     </div>
-    <p class="bzhm-pg-lead">${t('本身不渲染任何域内容，只把读书、复习、记账和 Obsidian 命令收进一页入口。面板可以停靠到浮窗、侧栏、底栏、图标区、页眉等 11 种形态。')}</p>
     <div class="bzhm-pg-cells">
       <button type="button" class="bzhm-pg-cell" data-abt-go="log">
         <span class="bzhm-pg-cell-ic bzhm-pg-cell-ic--spark">${svg(IC.spark, 16)}</span>
@@ -150,12 +148,6 @@ export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
       <div class="bzhm-set-row"><div class="bzhm-set-l"><b>${t('上次检查')}</b><span>${esc(fmtTime(s.checkedAt))}</span></div>
         <span class="bzhm-set-pill">${t('24 小时一次')}</span></div>
     </div>
-    <div class="bzhm-pg-facts">
-      <span><i></i>${t('11 种形态')}</span>
-      <span><i></i>${t('多副本独立停靠')}</span>
-      <span><i></i>${t('全局命令入口')}</span>
-    </div>
-    <p class="bzhm-pg-foot-note">${t('MIT · 叫我包仔 · 免费插件')}</p>
   </div>`;
 }
 

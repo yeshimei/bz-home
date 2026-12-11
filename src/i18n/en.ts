@@ -442,8 +442,6 @@ export const EN: Record<string, string> = {
   '脸谱': 'People',
   '继续输入缩小范围': 'Keep typing to narrow down',
   '没有找到': 'Nothing found',
-  '仅库内 .js，运行前确认 · 链接限 http(s)/obsidian':
-    'Vault .js only, confirmed before running · links limited to http(s)/obsidian',
 
   /* ---------- 灵动岛 / 状态卡（BSP v1） ---------- */
   '显示': 'Display',
@@ -507,6 +505,8 @@ export const EN: Record<string, string> = {
   '灵动岛：设置': 'Island: settings',
 
   /* ---------- 灵动岛 · 应用权限页 ---------- */
+  '视频还在制作当中，做好后会放到这里。':
+    'The video is still in production and will be posted here.',
   '管理谁可以上岛，以及上岛后露出什么。': 'Choose which apps can land, and what they show.',
   '灵动岛实时预览': 'Live island preview',
   '状态卡已暂停': 'Status cards paused',
@@ -520,7 +520,6 @@ export const EN: Record<string, string> = {
   '第三方插件': 'Third-party plugins',
   '由插件作者提供能力，BZ Home 只负责授权与仲裁':
     'Capabilities come from the plugin author; BZ Home only handles permission and arbitration.',
-  '还没有第三方插件连上来。': 'No third-party plugin has connected yet.',
   '应用总开关只控制“能不能上岛”。点应用这一行进入内页，再决定它在岛上出现什么、能做什么。':
     'The app switch only controls whether it can land. Open the row to decide what it shows and what it can do.',
   '走和第三方完全相同的握手、限额与仲裁。':

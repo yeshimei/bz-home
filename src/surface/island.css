@@ -2571,7 +2571,7 @@ body[data-bzhm-motion="lite"] .bzhm-minimal-orb {
  * ============================================================ */
 
 .bzhm-island-apps { width: 100%; max-width: 760px; margin: 0 auto; }
-.bzhm-island-apps .bzhm-set-pane-head p { margin-bottom: 10px; }
+.bzhm-island-apps .bzhm-set-pane-head { margin-bottom: 10px; }
 
 /* 预览已经复用真实岛 DOM；这里只保留它自己的微光关键帧 */
 @keyframes bzhm-island-sheen {

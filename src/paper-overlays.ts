@@ -426,7 +426,7 @@ export class PaperOverlay {
           </div>
         </section>
       </div>
-      <div class="bzhm-mdl-foot"><span class="bzhm-add-safe">${t('仅库内 .js，运行前确认 · 链接限 http(s)/obsidian')}</span>
+      <div class="bzhm-mdl-foot bzhm-mdl-foot--end">
         <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>${t('完成')}</button></div>
     </div>`;
   }
@@ -1029,7 +1029,7 @@ export class PaperOverlay {
       ? `<div class="bzhm-island-third"><span class="bzhm-island-third-pill">${t('第三方插件')} <b>${third.length}</b></span><span class="bzhm-island-third-note">${t('由插件作者提供能力，BZ Home 只负责授权与仲裁')}</span></div>`
       : `<div class="bzhm-island-group-label">${t('第三方插件')} <span>${third.length}</span></div>`;
     return `<div class="bzhm-island-apps">
-      <div class="bzhm-set-pane-head"><h4>${t('灵动岛')}</h4><p>${t('管理谁可以上岛，以及上岛后露出什么。')}</p></div>
+      <div class="bzhm-set-pane-head"><h4>${t('灵动岛')}</h4></div>
       ${this.islandPreviewHTML()}
       <div class="bzhm-island-master${this.plugin.islandEnabled ? '' : ' is-off'}">
         <span class="bzhm-island-master-ic">${this.islandIcon('smartphone', 15)}</span>
@@ -1045,9 +1045,8 @@ export class PaperOverlay {
         <span class="bzhm-island-filter-note">${t('内置优先 · 第三方靠后')}</span>
       </div>
       ${showBuiltins ? `<div class="bzhm-island-group-label">${t('BZ 内置')} <span>${builtins.length}</span></div>${builtinRows}` : ''}
-      ${showThird ? `${thirdLabel}${thirdRows || `<p class="bzhm-island-empty">${t('还没有第三方插件连上来。')}</p>`}` : ''}
-      <p class="bzhm-set-note">${t('应用总开关只控制“能不能上岛”。点应用这一行进入内页，再决定它在岛上出现什么、能做什么。')}</p>
-      <div class="bzhm-island-demo-row"><button type="button" class="bzhm-mdl-btn" data-island-demo>${this.islandIcon('sparkles', 12)}${t('发一张演示卡')}</button><span>${t('走和第三方完全相同的握手、限额与仲裁。')}</span></div>
+      ${showThird && third.length ? `${thirdLabel}${thirdRows}` : ''}
+      <div class="bzhm-island-demo-row"><button type="button" class="bzhm-mdl-btn" data-island-demo>${this.islandIcon('sparkles', 12)}${t('发一张演示卡')}</button></div>
     </div>`;
   }
 
@@ -1144,7 +1143,6 @@ export class PaperOverlay {
       <div class="bzhm-island-status${app.allowed ? '' : ' is-off'}"><i></i><span>${status.text}</span><i></i><span>${app.cards > 0 ? t('{n} 张卡在岛上', { n: app.cards }) : t('等待开书')}</span><span class="bzhm-island-status-count">${t('{n} 项开启', { n: Object.keys(cfg.moments || {}).filter((k) => cfg.moments?.[k]).length + Object.keys(cfg.content || {}).filter((k) => cfg.content?.[k]).length + Object.keys(cfg.actions || {}).filter((k) => cfg.actions?.[k]).length + Object.keys(cfg.scenes || {}).filter((k) => cfg.scenes?.[k]).length + (cfg.privacy !== false ? 1 : 0) })}${disabled ? ` · ${t('暂不生效')}` : ''}</span></div>
       ${disabled ? `<div class="bzhm-island-off-note">${t('总开关已关闭，下面的细分设置会保留，但暂不生效。')}</div>` : ''}
       <div class="bzhm-island-detail-grid"><div class="bzhm-island-detail-col">${moments}${content}${actions}</div><div class="bzhm-island-detail-col">${scenes}${privacy}</div></div>
-      <p class="bzhm-set-note">${t('所有改动即时生效。关闭设置不会丢失，下一次上岛直接按这套规则走。')}</p>
     </div>`;
   }
 
@@ -1206,7 +1204,6 @@ export class PaperOverlay {
         ], String(days), t('保留范围')))}
         ${this.setRowHTML(t('数据源'), t('本机数据现算 · 由各入口的数据汇入'), `<span class="bzhm-set-pill">${t('只读')}</span>`)}
       </div>
-      <p class="bzhm-set-note">${t('面板先出壳，时间线在后台按域现算，算完一个域就补一段；不抓正文、不写数据，也不补假数据。')}</p>
       <div class="bzhm-set-actions"><button type="button" class="bzhm-mdl-btn" data-timeline-export>${iconHtml('download', 12)}${t('导出 JSON')}</button>
         <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--danger" data-timeline-clear>${iconHtml('trash', 12)}${t('清空记录')}</button></div>`;
   }
@@ -1321,11 +1318,15 @@ export class PaperOverlay {
     if (ext) {
       const links = this.pageLinks();
       const key = ext.dataset.ext || '';
+      // 视频教程还没做完：先给一句提示，不放空链接
+      if (key === 'video') {
+        new Notice(t('视频还在制作当中，做好后会放到这里。'));
+        return;
+      }
       const url = key === 'github' ? links.repo
-        : key === 'video' ? links.video
-          : key === 'sponsor' ? links.sponsor
-            : key === 'releases' ? links.releases
-              : '';
+        : key === 'sponsor' ? links.sponsor
+          : key === 'releases' ? links.releases
+            : '';
       if (url) window.open(url, '_blank', 'noopener');
       return;
     }
