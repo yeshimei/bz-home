@@ -6,7 +6,23 @@ debug.log
 # 未定稿探索稿（对照截图、临时脚本）
 .scratch/
 
+# 非代码产物：原型稿、真机截图与验证报告、录屏，一律不入库
+# 依据 AGENTS.md 安全红线：截图/文档里不得出现激活码与密钥，干脆整目录不跟踪
+/design/
+/qa/
+/video/
+/shots/
+*-shots/
+docs/images/shots/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.gif
+
 # 激活码签发私钥：绝不入库
 patron-signing-key.json
 *-secrets/
-
+*.pem
+beta-code.txt
+patron-codes*.csv
