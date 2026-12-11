@@ -16,15 +16,23 @@ import {
   HOST_CAPS,
   cardBytes,
   cardScore,
+  clampText,
+  coerceSettingsValue,
   isExpired,
   isProviderId,
   normalizeCard,
+  normalizeSettings,
+  normalizeSettingsValues,
   safeAccent,
+  settingsItemByKey,
   type CardStatus,
+  type ProviderSettings,
+  type SettingsValue,
   type SurfaceActionHandler,
   type SurfaceActionResult,
   type SurfaceCard,
   type SurfaceCaps,
+  type SurfaceConfigHandler,
   type SurfaceHelloReply,
   type SurfaceMessage,
   type SurfaceProvider,
@@ -49,11 +57,19 @@ export interface SurfaceProviderState {
   mutedUntil: number;
   violations: number;
   lastSeen: number;
+  /** 声明的设置项（已收口）；没声明是 null */
+  settings: ProviderSettings | null;
+  /** 各设置项当前值，key = `group.item` */
+  values: Record<string, SettingsValue>;
 }
 
 interface ProviderSlot {
   provider: SurfaceProvider;
   handler: SurfaceActionHandler | null;
+  /** 设置改动回传给 provider；没给就不能改 */
+  config: SurfaceConfigHandler | null;
+  settings: ProviderSettings | null;
+  values: Record<string, SettingsValue>;
   cards: Map<string, { card: SurfaceCard; updatedAt: number }>;
   tokens: number;
   tokenAt: number;
@@ -73,6 +89,8 @@ export interface SurfaceRegistryOptions {
   isAllowed?: (providerId: string) => boolean;
   /** 第一次收到未授权 provider 的卡：请 host 弹一张授权卡 */
   onConsentNeeded?: (provider: SurfaceProvider) => void;
+  /** 用户关掉应用总开关（撤销授权）：host 广播给 provider，让它停心跳 */
+  onRevoked?: (providerId: string) => void;
   onChange?: () => void;
 }
 
@@ -94,7 +112,11 @@ export class SurfaceRegistry {
 
   /* ---------------- 准入 ---------------- */
 
-  hello(provider: SurfaceProvider, handler: SurfaceActionHandler | null): SurfaceHelloReply {
+  hello(
+    provider: SurfaceProvider,
+    handler: SurfaceActionHandler | null,
+    config: SurfaceConfigHandler | null = null,
+  ): SurfaceHelloReply {
     const deny = (message: string): SurfaceHelloReply => ({
       ok: false, v: BSP_VERSION, caps: HOST_CAPS, prefix: '', message,
     });
@@ -117,12 +139,21 @@ export class SurfaceRegistry {
     const homepage = typeof provider.homepage === 'string' ? provider.homepage.slice(0, 200) : '';
     if (/^https?:\/\//.test(homepage)) clean.homepage = homepage;
     if (typeof provider.icon === 'string') clean.icon = provider.icon.slice(0, 40);
+    if (typeof provider.sub === 'string' && provider.sub.trim()) clean.sub = clampText(provider.sub, 40);
+    if (typeof provider.order === 'number' && Number.isFinite(provider.order)) {
+      clean.order = Math.round(provider.order);
+    }
     const accent = safeAccent(provider.accent);
     if (accent) clean.accent = accent;
+
+    const settings = normalizeSettings(provider.settings);
 
     const slot: ProviderSlot = existing ?? {
       provider: clean,
       handler: null,
+      config: null,
+      settings: null,
+      values: {},
       cards: new Map(),
       tokens: BURST,
       tokenAt: this.now(),
@@ -135,6 +166,10 @@ export class SurfaceRegistry {
     };
     slot.provider = clean;
     slot.handler = handler;
+    slot.config = config;
+    slot.settings = settings;
+    /* 重新握手时：声明的值优先，没声明的沿用上次的（用户刚改过的那份） */
+    slot.values = normalizeSettingsValues(provider.settingsValues ?? slot.values, settings);
     slot.lastSeen = this.now();
     this.slots.set(clean.id, slot);
     this.emit();
@@ -144,6 +179,12 @@ export class SurfaceRegistry {
       v: BSP_VERSION,
       caps: HOST_CAPS,
       prefix: `${clean.id}:`,
+      settings: settings
+        ? {
+          groups: settings.groups.length,
+          items: settings.groups.reduce((n, group) => n + group.items.length, 0),
+        }
+        : null,
     };
   }
 
@@ -170,6 +211,7 @@ export class SurfaceRegistry {
     if (!this.takeToken(slot)) return this.punish(slot, '发得太快');
 
     if (message.kind === 'event') {
+      this.applyEvent(slot, message);
       this.emit();
       return true;
     }
@@ -203,6 +245,24 @@ export class SurfaceRegistry {
     slot.lastCardAt = now;
     this.emit();
     return true;
+  }
+
+  /** event 里只有 `settings` 有语义：更新声明或值，其余名字忽略（保留给以后） */
+  private applyEvent(slot: ProviderSlot, message: SurfaceMessage): void {
+    if (message.kind !== 'event' || message.name !== 'settings') return;
+    const data = message.data && typeof message.data === 'object'
+      ? (message.data as Record<string, unknown>)
+      : null;
+    if (!data) return;
+    const settings = normalizeSettings(data.schema ?? slot.settings);
+    if (!settings) return;
+    slot.settings = settings;
+    /* values 是覆盖式增量：只改这份里带的 key，其余保持。
+     * 想回默认就显式把默认值传回来，不靠删 key（插件自己的持久化才是权威）。 */
+    const incoming = data.values && typeof data.values === 'object'
+      ? (data.values as Record<string, unknown>)
+      : {};
+    slot.values = normalizeSettingsValues({ ...slot.values, ...incoming }, settings);
   }
 
   private takeToken(slot: ProviderSlot): boolean {
@@ -247,6 +307,8 @@ export class SurfaceRegistry {
     if (!allowed) {
       slot.cards.clear();
       slot.pendingCard = null;
+      /* 撤销 = 停授权：通知 provider 停心跳，别继续空推被丢 */
+      this.opts.onRevoked?.(providerId);
     } else if (slot.pendingCard) {
       const card = slot.pendingCard;
       slot.pendingCard = null;
@@ -273,12 +335,40 @@ export class SurfaceRegistry {
     if (!slot || slot.mutedUntil > this.now()) return { ok: false, message: '提供方已离线' };
     if (!slot.handler) return { ok: false, message: '这张卡不支持操作' };
     if (slot.cards.size === 0) return { ok: false, message: '卡已过期' };
+    return this.withTimeout(slot, () => slot.handler!(action, payload));
+  }
 
+  /**
+   * 用户在设置页改了一项：先按 schema 校验，再交回 provider。
+   * provider 负责持久化与重发卡；成功时宿主先乐观写值，等它回推 settings 再覆盖。
+   */
+  async setConfig(providerId: string, key: string, value: unknown): Promise<SurfaceActionResult> {
+    const slot = this.slots.get(providerId);
+    if (!slot) return { ok: false, message: '提供方未连接' };
+    if (slot.mutedUntil > this.now()) return { ok: false, message: '提供方已离线' };
+    const item = settingsItemByKey(slot.settings, key);
+    if (!item) return this.fail(slot, '没有这个设置项');
+    if (item.disabled) return { ok: false, message: '这一项当前不可改' };
+    const coerced = coerceSettingsValue(item, value);
+    if (coerced === undefined) return this.fail(slot, '设置值不合法');
+    if (!slot.config) return { ok: false, message: '该插件没有接收设置的实现' };
+    const result = await this.withTimeout(slot, () => slot.config!(key, coerced));
+    if (result.ok) {
+      slot.values[key] = coerced;
+      this.emit();
+    }
+    return result;
+  }
+
+  private async withTimeout(
+    slot: ProviderSlot,
+    run: () => SurfaceActionResult | Promise<SurfaceActionResult>,
+  ): Promise<SurfaceActionResult> {
     let timer = 0;
     let timedOut = false;
     try {
       const result = await Promise.race([
-        Promise.resolve(slot.handler(action, payload)),
+        Promise.resolve(run()),
         new Promise<SurfaceActionResult>((resolve) => {
           timer = globalThis.setTimeout(() => {
             timedOut = true;
@@ -370,6 +460,8 @@ export class SurfaceRegistry {
       mutedUntil: slot.mutedUntil,
       violations: slot.violations,
       lastSeen: slot.lastSeen,
+      settings: slot.settings,
+      values: { ...slot.values },
     }));
   }
 

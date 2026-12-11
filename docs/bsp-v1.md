@@ -296,7 +296,77 @@ interface SurfaceAction {
 
 ---
 
-## 7. 握手与晚加载
+## 7. 设置页：provider 声明，宿主渲染
+
+上岛设置由**插件自己声明**，宿主只负责画出来并把改动回传。宿主不认识任何插件的业务字段，
+所以新插件接入时宿主不需要改代码。
+
+在 `hello` 的 provider 里带 `settings`（声明）与 `settingsValues`（当前值），
+在 `handlers` 里带 `config`（接收改动）：
+
+```js
+api.hello(
+  {
+    id: 'my-plugin', name: 'My Plugin', version: '1.0.0', scopes: ['read'],
+    sub: '一句话介绍',   // 可选：应用列表第二行
+    order: 200,          // 可选：列表排序，小的在前
+    settings: {
+      groups: [{
+        id: 'moments',
+        label: '出现时机',
+        items: [
+          { id: 'open', kind: 'switch', label: '打开一本书时', sub: '推一张阅读卡', default: true },
+          { id: 'dwell', kind: 'segment', label: '自动收起', default: '6',
+            options: [{ value: '0', label: '不收起' }, { value: '6', label: '6s' }] },
+        ],
+      }],
+    },
+    settingsValues: { 'moments.open': true, 'moments.dwell': '6' },
+  },
+  {
+    act: async () => ({ ok: true }),
+    config: async (key, value) => {
+      // key 是 `group.item`：自己持久化，然后按新值重发卡
+      this.save({ [key]: value });
+      this.pushCard();
+      return { ok: true };
+    },
+  },
+);
+```
+
+收口与限额（宿主强制，不符合就丢，不抛错）：
+
+| 项 | 约束 |
+|---|---|
+| 组数 | ≤ 6；空组丢弃 |
+| 每组项数 | ≤ 12 |
+| `kind` | 只有 `switch` / `segment`；未知 kind 整项丢弃 |
+| 组 id / 项 id | 小写字母、数字、`_`、`-`，≤ 32；**不含点**（点用于拼 `group.item`） |
+| label / sub | 24 / 60 字符，纯文本（宿主转义） |
+| segment 选项 | 2–6 个；value ≤ 24，label ≤ 16 |
+| 整份 schema | ≤ 8 KiB，超了整个忽略 |
+
+值的语义：
+
+- `hello` 里的 `settingsValues` 是**全量快照**：插件重启后以它为准。
+- `post({ kind:'event', name:'settings', data:{ values } })` 是**覆盖式增量**：只改带上的 key；
+  要回默认就显式传默认值，不靠删 key。也可以只带 `data.schema` 来换声明。
+- 用户改动时宿主调 `config(key, value)`，成功即乐观回显；插件随后可用 event 覆盖成真实状态。
+- 返回 `ok:false` 时宿主回滚并把 `message` 显示在设置页脚注（不弹通知）。
+- 与动作同口径：6 秒超时；连续 3 次异常熔断 5 分钟。
+- `label` / `sub` 由插件按**自己当前的界面语言**声明，宿主原样渲染、不做翻译：
+  切语言后重发 `hello`（或发 event `settings` 带上新 `schema`）就能换文案。
+
+没声明 `settings` 的插件照样能上岛：列表里有总开关与连接信息，内页显示「该插件没有声明可选设置」。
+设置页**不猜字段**——宿主不会根据卡片里的 block 反推配置项。
+
+撤销授权时宿主广播 `bz-surface:revoked`（`detail = { id }`，`document` + `window` 双通道），
+收到就停心跳，别继续空推被丢。
+
+---
+
+## 8. 握手与晚加载
 
 宿主在 `onload` 时：
 
@@ -320,7 +390,7 @@ provider 上线时宿主广播 `bz-surface:provider`（`detail` 是 provider 信
 
 ---
 
-## 8. 生命周期
+## 9. 生命周期
 
 | 时机 | 做什么 |
 |---|---|
@@ -334,7 +404,7 @@ provider 上线时宿主广播 `bz-surface:provider`（`detail` 是 provider 信
 
 ---
 
-## 9. 版本演进规则
+## 10. 版本演进规则
 
 v1 之后只允许：
 
@@ -353,7 +423,7 @@ v1 之后只允许：
 
 ---
 
-## 10. 安全与隐私
+## 11. 安全与隐私
 
 - 协议不提供读 vault、读文件、执行任意脚本的能力；provider 的动作在 provider 自己的进程里跑。
 - host 只渲染 provider 给的文本与数字，不执行 HTML / SVG / JS。
@@ -364,7 +434,7 @@ v1 之后只允许：
 
 ---
 
-## 11. 调试清单
+## 12. 调试清单
 
 1. `window['bz-home:surface']` 是否存在？没有就同时监听 `document` / `window` 的 `bz-surface:host`。
 2. `hello` 返回 `ok:false`？看 `message`：id 非法 / 保留 id / 版本不对。

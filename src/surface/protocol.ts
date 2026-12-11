@@ -68,6 +68,55 @@ export const CARD_LAYOUTS = [
 ] as const;
 export type CardLayout = (typeof CARD_LAYOUTS)[number];
 
+/* ---------------- provider 设置（宿主渲染，插件声明） ----------------
+ *
+ * 设置值不归宿主：provider 在 hello 里声明「有哪些项」，宿主只负责画出来
+ * 并把用户改动回调给 provider。provider 自己持久化，自己决定怎么用。
+ * 这样第三方接入不需要动宿主一行代码。
+ */
+export const SETTINGS_ITEM_KINDS = ['switch', 'segment'] as const;
+export type SettingsItemKind = (typeof SETTINGS_ITEM_KINDS)[number];
+
+/** 设置值只有两种：开关（boolean）与枚举（string） */
+export type SettingsValue = boolean | string;
+
+export interface SettingsOption {
+  value: string;
+  label: string;
+}
+
+export interface SettingsItem {
+  id: string;
+  kind: SettingsItemKind;
+  label: string;
+  /** 第二行说明，可为空 */
+  sub?: string;
+  /** 缺省值；switch 缺省 false，segment 缺省第一个选项 */
+  default?: SettingsValue;
+  /** segment 的选项，1–6 个 */
+  options?: SettingsOption[];
+  /** 该项当前不可改（provider 按运行状态决定），宿主置灰 */
+  disabled?: boolean;
+}
+
+export interface SettingsGroup {
+  id: string;
+  label: string;
+  /** 组下方的说明，可为空 */
+  note?: string;
+  items: SettingsItem[];
+}
+
+export interface ProviderSettings {
+  groups: SettingsGroup[];
+}
+
+/** 限额：够一组真实设置用，又挡得住刷屏 */
+export const MAX_SETTINGS_GROUPS = 6;
+export const MAX_SETTINGS_ITEMS = 12;
+export const MAX_SETTINGS_OPTIONS = 6;
+export const MAX_SETTINGS_BYTES = 8 * 1024;
+
 /** 外部 provider 拿到的说明书。以后加能力只追加，不删旧字段 */
 export interface SurfaceCaps {
   v: typeof BSP_VERSION;
@@ -115,6 +164,14 @@ export interface SurfaceProvider {
   icon?: string;
   /** 域色，十六进制；不给我们用保留色 */
   accent?: string;
+  /** 应用列表里的一句话介绍；缺省由宿主给通用描述 */
+  sub?: string;
+  /** 应用列表排序：小的在前，缺省 100 */
+  order?: number;
+  /** 声明「上岛设置」的分组与项；宿主据此渲染设置页 */
+  settings?: ProviderSettings;
+  /** 各设置项的当前值；缺省走 item.default */
+  settingsValues?: Record<string, SettingsValue>;
 }
 
 /* ---------------- blocks ---------------- */
@@ -328,6 +385,16 @@ export type SurfaceActionHandler = (
   payload?: unknown,
 ) => SurfaceActionResult | Promise<SurfaceActionResult>;
 
+/**
+ * host 把用户在设置页改的值交给 provider。key 是 `group.item`。
+ * provider 负责持久化与重发卡；返回 ok=false 时宿主回滚界面并内联提示。
+ * 与动作同口径：6 秒超时、异常计入违规。
+ */
+export type SurfaceConfigHandler = (
+  key: string,
+  value: SettingsValue,
+) => SurfaceActionResult | Promise<SurfaceActionResult>;
+
 export interface SurfaceHelloReply {
   ok: boolean;
   v: typeof BSP_VERSION;
@@ -335,13 +402,21 @@ export interface SurfaceHelloReply {
   /** host 给的 provider 级 key 前缀（就是 provider.id） */
   prefix: string;
   message?: string;
+  /**
+   * 宿主实际收下了多少设置项；provider 可以拿它和自己声明的数量对账。
+   * 不合法的 id / 未知 kind 会被静默丢弃，这里能看出少了几个。
+   */
+  settings?: { groups: number; items: number } | null;
 }
 
 /** 全局入口对象；第三方在 onload 里拿 window['bz-home:surface'] */
 export interface BzSurfaceHostApi {
   v: typeof BSP_VERSION;
   caps: SurfaceCaps;
-  hello(provider: SurfaceProvider, handlers?: { act?: SurfaceActionHandler }): SurfaceHelloReply;
+  hello(provider: SurfaceProvider, handlers?: {
+    act?: SurfaceActionHandler;
+    config?: SurfaceConfigHandler;
+  }): SurfaceHelloReply;
   /** provider → host：只接受 card / event；其余 kind 一律拒绝并计入违规 */
   post(message: SurfaceMessage): void;
   /** 主动下线自己的全部卡片（禁用插件 / 关书时调；只认自己的 id） */
@@ -353,6 +428,11 @@ export interface BzSurfaceHostApi {
 export const SURFACE_HOST_KEY = 'bz-home:surface';
 export const SURFACE_HOST_EVENT = 'bz-surface:host';
 export const SURFACE_PROVIDER_EVENT = 'bz-surface:provider';
+/**
+ * 用户撤销授权（或关掉应用总开关）时广播 `{ id }`，`document` + `window` 双通道。
+ * provider 收到就停心跳、别再白推卡 —— 单向通知，宿主不接受任何回应。
+ */
+export const SURFACE_REVOKED_EVENT = 'bz-surface:revoked';
 
 /** 保留域：名字与颜色只给 bz 自家域用，第三方不许占 */
 export const RESERVED_PROVIDER_IDS = ['bz-reader', 'bz-review', 'bz-bill', 'bz-home', 'bz-surface'];
@@ -450,6 +530,133 @@ export function isProviderId(value: unknown): value is string {
 
 export function isThirdParty(providerId: string): boolean {
   return !RESERVED_PROVIDER_IDS.includes(providerId);
+}
+
+/* ---------------- 设置收口 ---------------- */
+
+/** 组 id / 项 id：小写、数字、下划线、连字符；不含点（值 key 用点拼接，必须可解析） */
+const SETTINGS_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+/**
+ * 第三方 schema 是不可信输入：组/项/选项都限量，文案截断，认知外的控件整项丢弃。
+ * 返回 null 表示「这份 schema 不能用」，宿主就当它没声明设置。
+ */
+export function normalizeSettings(raw: unknown): ProviderSettings | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const groupsRaw = Array.isArray(src.groups) ? src.groups.slice(0, MAX_SETTINGS_GROUPS) : [];
+  const groups: SettingsGroup[] = [];
+  const seenGroup = new Set<string>();
+  for (const g of groupsRaw) {
+    if (!g || typeof g !== 'object') continue;
+    const go = g as Record<string, unknown>;
+    const id = clampText(go.id, 32);
+    if (!SETTINGS_ID_RE.test(id) || seenGroup.has(id)) continue;
+    const itemsRaw = Array.isArray(go.items) ? go.items.slice(0, MAX_SETTINGS_ITEMS) : [];
+    const items: SettingsItem[] = [];
+    const seenItem = new Set<string>();
+    for (const it of itemsRaw) {
+      const item = normalizeSettingsItem(it, seenItem);
+      if (item) items.push(item);
+    }
+    if (!items.length) continue;
+    seenGroup.add(id);
+    const group: SettingsGroup = { id, label: clampText(go.label, 24) || id, items };
+    if (typeof go.note === 'string' && go.note.trim()) group.note = clampText(go.note, 80);
+    groups.push(group);
+  }
+  if (!groups.length) return null;
+  const out: ProviderSettings = { groups };
+  /* schema 不参与 16KB 卡片限额，单独立一条 */
+  if (utf8Bytes(JSON.stringify(out)) > MAX_SETTINGS_BYTES) return null;
+  return out;
+}
+
+function normalizeSettingsItem(raw: unknown, seen: Set<string>): SettingsItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const id = clampText(o.id, 32);
+  if (!SETTINGS_ID_RE.test(id) || seen.has(id)) return null;
+  const kind = typeof o.kind === 'string' && (SETTINGS_ITEM_KINDS as readonly string[]).includes(o.kind)
+    ? (o.kind as SettingsItemKind)
+    : null;
+  /* 认不出的控件整项丢弃：设置项没法像未知块那样降级成一句话 */
+  if (!kind) return null;
+  const label = clampText(o.label, 24);
+  if (!label) return null;
+  const item: SettingsItem = { id, kind, label };
+  if (typeof o.sub === 'string' && o.sub.trim()) item.sub = clampText(o.sub, 60);
+  if (kind === 'segment') {
+    const optsRaw = Array.isArray(o.options) ? o.options.slice(0, MAX_SETTINGS_OPTIONS) : [];
+    const options: SettingsOption[] = [];
+    const seenValue = new Set<string>();
+    for (const op of optsRaw) {
+      const oo = (op ?? {}) as Record<string, unknown>;
+      const value = clampText(oo.value, 24);
+      const optionLabel = clampText(oo.label, 16);
+      if (!value || !optionLabel || seenValue.has(value)) continue;
+      seenValue.add(value);
+      options.push({ value, label: optionLabel });
+    }
+    /* 一个选项的分段没有意义 */
+    if (options.length < 2) return null;
+    item.options = options;
+    const fallback = options[0].value;
+    item.default = typeof o.default === 'string' && options.some((x) => x.value === o.default)
+      ? o.default
+      : fallback;
+  } else {
+    item.default = o.default === true;
+  }
+  if (o.disabled === true) item.disabled = true;
+  seen.add(id);
+  return item;
+}
+
+/** 按 schema 收口一份值：未知 key 丢掉，类型不对退回默认值 */
+export function normalizeSettingsValues(
+  raw: unknown,
+  settings: ProviderSettings | null,
+): Record<string, SettingsValue> {
+  const out: Record<string, SettingsValue> = {};
+  if (!settings) return out;
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  for (const group of settings.groups) {
+    for (const item of group.items) {
+      const key = `${group.id}.${item.id}`;
+      const value = src[key];
+      if (item.kind === 'switch') {
+        out[key] = typeof value === 'boolean' ? value : item.default === true;
+      } else {
+        const options = item.options ?? [];
+        out[key] = typeof value === 'string' && options.some((o) => o.value === value)
+          ? value
+          : String(item.default ?? options[0]?.value ?? '');
+      }
+    }
+  }
+  return out;
+}
+
+/** 按 `group.item` 找设置项；找不到返回 null */
+export function settingsItemByKey(
+  settings: ProviderSettings | null,
+  key: string,
+): SettingsItem | null {
+  if (!settings || typeof key !== 'string') return null;
+  for (const group of settings.groups) {
+    for (const item of group.items) {
+      if (`${group.id}.${item.id}` === key) return item;
+    }
+  }
+  return null;
+}
+
+/** 把一个改动收口成合法值；非法返回 undefined（调用方计违规） */
+export function coerceSettingsValue(item: SettingsItem, value: unknown): SettingsValue | undefined {
+  if (item.kind === 'switch') return typeof value === 'boolean' ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  return (item.options ?? []).some((o) => o.value === value) ? value : undefined;
 }
 
 /**

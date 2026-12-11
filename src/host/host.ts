@@ -953,10 +953,6 @@ export class HostManager {
       motion: () => this.plugin.effectiveMotion,
       style: () => this.plugin.islandStyle,
       dwellMs: () => this.plugin.islandDwellMs,
-      dwellMsFor: (id) => {
-        const sec = this.plugin.islandAppConfig(id).dwell;
-        return typeof sec === 'number' ? sec * 1000 : undefined;
-      },
       onShown: (entry) => this.plugin.surface.registry.markShown(entry.provider.id),
     });
 

@@ -587,6 +587,25 @@ export const EN: Record<string, string> = {
   '暂不生效': 'paused',
   '总开关已关闭，下面的细分设置会保留，但暂不生效。':
     'The master switch is off. Detail settings are kept but will not apply.',
+  '总开关已关闭，下面的设置会保留，但暂不生效。':
+    'The master switch is off. Settings below are kept but will not apply.',
+  '按插件声明排序': 'Ordered by each plugin',
+  '还没有插件接入 BSP。任何插件握手后都会出现在这里。':
+    'No plugin has joined BSP yet. Any plugin appears here after it says hello.',
+  '还没推卡': 'No card yet',
+  '无设置项': 'No settings',
+  '该插件没有声明可选设置': 'This plugin offers no island settings',
+  '它已经连上 BSP。岛上显示什么、有哪些动作，都由插件自己决定。':
+    'It is connected to BSP. What the island shows and which actions exist are the plugin’s call.',
+  '宿主只负责授权、仲裁与渲染；卡片内容仍由插件自己决定。':
+    'The host only handles permission, arbitration and rendering; card content stays the plugin’s call.',
+  '设置来源': 'Settings source',
+  '插件自己保存': 'Saved by the plugin',
+  '设置没有保存': 'Setting was not saved',
+  '已撤销 {name} 的上岛授权': 'Revoked island permission for {name}',
+  '已重新广播，等插件下一次握手': 'Host re-announced; waiting for the plugin’s next handshake',
+  '撤销后该插件会立即下岛；重新授权即可恢复。':
+    'The plugin leaves the island immediately; re-authorize to bring it back.',
   '所有改动即时生效': 'Changes apply immediately',
   '第三方应用只开放通用权限': 'Third-party apps expose general permission only',
   '第三方内页': 'Third-party detail',
