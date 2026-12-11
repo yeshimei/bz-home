@@ -16,13 +16,13 @@
  * 搬家只移动同一个 DOM 节点，不重建内容。
  */
 import type { App, WorkspaceLeaf } from 'obsidian';
-import { Menu, Notice, Platform, setIcon } from 'obsidian';
+import { Notice, Platform, setIcon } from 'obsidian';
 import type BzHomePlugin from '../main';
 import type { BzHomeEntry } from '../registry';
 import { t } from '../i18n';
 import type { Panel } from '../panel';
 import { brandHtml, entryGlyphHtml, formIconHtml, hasIcon, iconHtml } from '../panel';
-import { IconLinkModal } from '../icon-link-modal';
+import { IconLinkMenu, IconLinkOverlay } from '../icon-link';
 import { IslandView } from '../surface/view';
 import { HomeView } from './view';
 import { setHtml } from '../ui/dom';
@@ -1272,33 +1272,34 @@ export class HostManager {
   }
 
   private openIconMenu(el: HTMLElement, evt?: MouseEvent): void {
+    // 右键只开菜单：这一下不能穿透成点击，否则顺手把首页浮窗打开 / 执行目标
+    this.suppressClickUntil = Date.now() + 400;
     const link = this.plugin.getIconLink(this.copyId);
-    const menu = new Menu();
-    menu.addItem((item) => {
-      item.setTitle(t('更改链接…'));
-      item.setIcon('link');
-      item.onClick(() => this.openIconLinkModal());
-    });
-    if (link) {
-      menu.addItem((item) => {
-        item.setTitle(t('恢复为入口面板'));
-        item.setIcon('layout-grid');
-        item.onClick(() => {
-          this.plugin.setIconLink(this.copyId, null);
-          this.refreshIconTrigger();
-        });
-      });
-    }
+    const resolved = link ? this.plugin.resolveIconLink(link) : null;
+    const menu = new IconLinkMenu(
+      { link, name: resolved?.name || '', icon: resolved?.icon || '' },
+      (choice) => {
+        if (choice === 'panel') {
+          if (link) {
+            this.plugin.setIconLink(this.copyId, null);
+            this.refreshIconTrigger();
+          }
+          return;
+        }
+        this.openIconLinkOverlay();
+      },
+    );
     if (evt) {
-      menu.showAtMouseEvent(evt);
+      menu.showAt(evt.clientX, evt.clientY);
     } else {
+      // 移动端长按没有指针坐标：贴着触发物下沿弹
       const rect = el.getBoundingClientRect();
-      menu.showAtPosition({ x: rect.left, y: rect.bottom });
+      menu.showAt(rect.left, rect.bottom + 6);
     }
   }
 
-  private openIconLinkModal(): void {
-    new IconLinkModal(this.app, this.plugin, this.copyId, () => this.refreshIconTrigger()).open();
+  private openIconLinkOverlay(): void {
+    new IconLinkOverlay(this.app, this.plugin, this.copyId, () => this.refreshIconTrigger()).open();
   }
 
   /** 刷新三枚触发物的图标 / 名称 / 提示文案；没改过的用户仍是品牌图标与「入口」 */
@@ -1589,9 +1590,11 @@ export class HostManager {
           this.openIconMenu(el);
           this.suppressClickUntil = Date.now() + 600;
         }, 500);
-        // 捕获阶段先拦掉长按那次点岛，避免菜单刚弹出又把面板收起
+        // 捕获阶段先拦掉长按那次点岛，避免菜单刚弹出又把面板收起；
+        // 菜单里的点按要放行，否则「链接至首页浮窗 / 链接至其他」会被这层挡掉。
         const blockClick = (ev: MouseEvent): void => {
           document.removeEventListener('click', blockClick, true);
+          if ((ev.target as HTMLElement | null)?.closest('.bzhm-menu')) return;
           if (Date.now() < this.suppressClickUntil) {
             ev.stopPropagation();
             ev.preventDefault();
