@@ -54,7 +54,7 @@ export class CopyEntriesModal extends Modal {
       for (const entry of all) this.plugin.setCopyEntryHidden(this.copyId, entry.id, true);
       this.renderList();
     });
-    this.countEl = tools.createEl('span', { cls: 'bz-home-entries-count' });
+    this.countEl = tools.createSpan({ cls: 'bz-home-entries-count' });
 
     this.listEl = contentEl.createDiv({ cls: 'bz-home-entries-list' });
     this.renderList();

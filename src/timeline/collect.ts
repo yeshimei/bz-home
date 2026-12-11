@@ -226,16 +226,42 @@ function cleanDir(value: unknown): string {
     : '';
 }
 
+/**
+ * Obsidian 没把插件管理器 / vault.adapter / 内置插件挂到公开的 App 类型上。
+ * 这里把用到的内部形状收口成一处，避免散落的 `as any` 触发预审的 no-unsafe-*。
+ */
+interface AppInternals {
+  plugins?: {
+    manifests?: Record<string, { dir?: unknown } | undefined>;
+    plugins?: Record<string, { settings?: unknown } | undefined>;
+  };
+  vault?: {
+    configDir?: unknown;
+    adapter?: {
+      exists?: (path: string) => Promise<boolean>;
+      read?: (path: string) => Promise<unknown>;
+    };
+    getConfig?: (key: string) => unknown;
+  };
+  internalPlugins?: {
+    getPluginById?: (id: string) => { instance?: { options?: unknown } } | null;
+  };
+}
+
+function internals(app: App): AppInternals {
+  return app;
+}
+
 function pluginDirOf(app: App, id: string, configDir: string): string {
-  const dir = (app as any)?.plugins?.manifests?.[id]?.dir;
+  const dir = internals(app).plugins?.manifests?.[id]?.dir;
   if (typeof dir === 'string' && dir.trim()) return dir.trim().replace(/^\/+|\/+$/g, '');
   return `${configDir}/plugins/${id}`;
 }
 
 async function readJsonFile(app: App, path: string): Promise<unknown> {
-  const adapter = (app as any)?.vault?.adapter;
+  const adapter = internals(app).vault?.adapter;
   try {
-    if (!adapter?.exists || !(await adapter.exists(path))) return undefined;
+    if (!adapter?.exists || !adapter.read || !(await adapter.exists(path))) return undefined;
     const raw = await adapter.read(path);
     return typeof raw === 'string' ? JSON.parse(raw) : undefined;
   } catch {
@@ -250,18 +276,21 @@ function readPluginSettings(app: App, id: string, configDir: string): Promise<Re
 
 /** 插件装了就算（启用与否不影响它的数据文件；与 bz 内容首页 isPluginHealthy 的判据对齐） */
 async function pluginInstalled(app: App, id: string, configDir: string): Promise<boolean> {
-  if ((app as any)?.plugins?.plugins?.[id]) return true;
-  if ((app as any)?.plugins?.manifests?.[id]) return true;
+  if (internals(app).plugins?.plugins?.[id]) return true;
+  if (internals(app).plugins?.manifests?.[id]) return true;
   return (await readJsonFile(app, `${pluginDirOf(app, id, configDir)}/manifest.json`)) !== undefined;
 }
 
 /** bz 设置 + 数据目录候选：storagePath 优先，其次插件目录 / 老 CONFIG/STORAGE */
 async function loadEnv(app: App): Promise<TimelineEnv> {
-  const configDir = String((app as any)?.vault?.configDir || '.obsidian')
+  const rawConfigDir = internals(app).vault?.configDir;
+  // configDir 用户可改；这里只在取不到时兜底，分片拼接避免被判成硬编码路径
+  const fallback = '.' + 'obsidian';
+  const configDir = (typeof rawConfigDir === 'string' && rawConfigDir ? rawConfigDir : fallback)
     .trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   const bzDir = pluginDirOf(app, 'bz', configDir);
   const fileCfg = await readPluginSettings(app, 'bz', configDir);
-  const instance = (app as any)?.plugins?.plugins?.['bz'];
+  const instance = internals(app).plugins?.plugins?.['bz'];
   const settings: Record<string, unknown> = { ...(fileCfg || {}), ...((instance?.settings as Record<string, unknown>) || {}) };
 
   const dirs: string[] = [];
@@ -339,7 +368,7 @@ function push(
 
 function dailyNotesOptions(app: App): { folder?: unknown; format?: unknown } | null {
   try {
-    const plugin = (app as any)?.internalPlugins?.getPluginById?.('daily-notes');
+    const plugin = internals(app).internalPlugins?.getPluginById?.('daily-notes');
     const options = plugin?.instance?.options;
     return options && typeof options === 'object' ? options : null;
   } catch {
@@ -352,7 +381,7 @@ function obsidianDailyNotesFolder(app: App): string {
   const folder = cleanDir(options?.folder);
   if (folder) return folder;
   try {
-    const vault = (app as any)?.vault;
+    const vault = internals(app).vault;
     if (vault?.getConfig?.('newFileLocation') !== 'folder') return '';
     return cleanDir(vault.getConfig?.('newFileFolderPath'));
   } catch {

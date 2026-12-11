@@ -218,7 +218,7 @@ export class TimelineStore {
   private emitSoon(): void {
     if (this.emitQueued || this.disposed) return;
     this.emitQueued = true;
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       this.emitQueued = false;
       if (!this.disposed) this.opts.onChange();
     });

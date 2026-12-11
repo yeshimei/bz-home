@@ -10,6 +10,7 @@ import type { App } from 'obsidian';
 import { brandHtml, iconHtml } from './panel';
 import type { BzrAnnouncement, BzrL10n } from './data/bzr-data';
 import { locale, t } from './i18n';
+import { setHtml } from './ui/dom';
 
 export interface AnnouncementOptions {
   app: App;
@@ -18,7 +19,8 @@ export interface AnnouncementOptions {
 }
 
 function esc(s: unknown): string {
-  return String(s ?? '')
+  return (typeof s === 'string' || typeof s === 'number' || typeof s === 'bigint'
+    || typeof s === 'boolean' ? String(s) : '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -59,11 +61,11 @@ function blocksHTML(blocks: BzrAnnouncement['blocks']): string {
 
 export function showAnnouncement(opts: AnnouncementOptions): void {
   const previous = document.activeElement as HTMLElement | null;
-  const layer = document.createElement('div');
+  const layer = createDiv();
   layer.className = 'bzhm-mdl-layer bzhm-ann-layer';
   const title = textOf(opts.data.title) || t('公告');
   const summary = textOf(opts.data.summary);
-  layer.innerHTML = `<div class="bzhm-mdl-card bzhm-ann-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  setHtml(layer, `<div class="bzhm-mdl-card bzhm-ann-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <button type="button" class="bzhm-mdl-x" data-ann-close aria-label="${t('关闭')}">${iconHtml('x', 15)}</button>
     <div class="bzhm-ann-hd">
       <span class="bzhm-ann-logo">${brandHtml(22)}</span>
@@ -77,7 +79,7 @@ export function showAnnouncement(opts: AnnouncementOptions): void {
     <div class="bzhm-mdl-foot">
       <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-ann-close>${t('知道了')}</button>
     </div>
-  </div>`;
+  </div>`);
   document.body.appendChild(layer);
   for (const img of Array.from(layer.querySelectorAll<HTMLImageElement>('img'))) {
     img.addEventListener('error', () => img.classList.add('bzhm-ann-img--broken'), { once: true });

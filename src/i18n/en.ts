@@ -365,6 +365,7 @@ export const EN: Record<string, string> = {
   '脚本入口只执行 .js 文件': 'Script entries only run .js files',
   '只支持 http(s) / obsidian / mailto 链接': 'Only http(s) / obsidian / mailto links are supported',
   '当前环境不支持执行脚本（需要桌面端）': 'Scripts cannot run in this environment (desktop only)',
+  '脚本没有导出可执行的函数：{name}': 'Script did not export a function to run: {name}',
   '脚本已执行：{name}': 'Script ran: {name}',
   '脚本执行失败：{err}': 'Script failed: {err}',
   '找不到脚本：{path}': 'Script not found: {path}',

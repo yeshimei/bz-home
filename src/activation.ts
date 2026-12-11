@@ -12,6 +12,7 @@ import nacl from 'tweetnacl';
 import { brandHtml, iconHtml } from './panel';
 import { t } from './i18n';
 import { VIDEO_URL } from './data/plugin-update';
+import { setHtml } from './ui/dom';
 
 export type ActivationKind = 'beta' | 'patron';
 
@@ -184,9 +185,9 @@ export class ActivationGate {
       return;
     }
     const o = this.opts;
-    const layer = document.createElement('div');
+    const layer = createDiv();
     layer.className = 'bzhm-mdl-layer bzhm-activate-layer';
-    layer.innerHTML = `
+    setHtml(layer, `
       <div class="bzhm-mdl-card bzhm-mdl-card--activate" role="dialog" aria-modal="true" aria-label="${t('bz home 内测激活')}">
         <button type="button" class="bzhm-mdl-x bzhm-activate-x" data-act-close aria-label="${t('关闭')}" title="${t('关闭')}">${iconHtml('x', 16)}</button>
         <div class="bzhm-activate-hero">
@@ -217,7 +218,7 @@ export class ActivationGate {
           </div>
           <p class="bzhm-activate-note">${t('正式版将作为免费插件开放使用。')}</p>
         </div>
-      </div>`;
+      </div>`);
     this.layer = layer;
     const input = layer.querySelector<HTMLInputElement>('[data-act-input]');
     const err = layer.querySelector<HTMLElement>('[data-act-err]');
@@ -280,17 +281,16 @@ export class ActivationGate {
     const qq = layer.querySelector<HTMLButtonElement>('[data-act-qq]');
     const qqCopy = layer.querySelector<HTMLElement>('[data-act-qq-copy]');
     let qqTimer = 0;
-    qq?.addEventListener('click', async () => {
-      try {
-        await copyText(QQ_GROUP);
-        if (qqCopy) qqCopy.textContent = t('已复制');
-      } catch {
-        if (qqCopy) qqCopy.textContent = t('复制失败');
-      }
-      window.clearTimeout(qqTimer);
-      qqTimer = window.setTimeout(() => {
-        if (qqCopy) qqCopy.textContent = t('复制');
-      }, 1400);
+    qq?.addEventListener('click', () => {
+      void copyText(QQ_GROUP).then(
+        () => { if (qqCopy) qqCopy.textContent = t('已复制'); },
+        () => { if (qqCopy) qqCopy.textContent = t('复制失败'); },
+      ).finally(() => {
+        window.clearTimeout(qqTimer);
+        qqTimer = window.setTimeout(() => {
+          if (qqCopy) qqCopy.textContent = t('复制');
+        }, 1400);
+      });
     });
     layer.querySelector('[data-act-learn]')?.addEventListener('click', () => {
       window.open(LEARN_URL, '_blank', 'noopener');
@@ -321,18 +321,17 @@ export class ActivationGate {
 function copyText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
   return new Promise((resolve, reject) => {
-    const ta = document.createElement('textarea');
+    const ta = createEl('textarea');
     ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.left = '-9999px';
-    ta.style.top = '0';
-    ta.style.opacity = '0';
+    ta.className = 'bzhm-copy-buffer';
     document.body.appendChild(ta);
     ta.select();
     try {
-      document.execCommand('copy') ? resolve() : reject(new Error('copy failed'));
+      // navigator.clipboard 不可用时（部分移动端 / 旧版）只能退回 execCommand；它已弃用但仍广泛可用
+      const legacyDoc = document as unknown as { execCommand?: (command: string) => boolean };
+      legacyDoc.execCommand?.('copy') ? resolve() : reject(new Error('copy failed'));
     } catch (e) {
-      reject(e);
+      reject(e instanceof Error ? e : new Error(String(e)));
     } finally {
       ta.remove();
     }

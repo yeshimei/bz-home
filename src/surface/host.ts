@@ -102,36 +102,33 @@ export class SurfaceHost {
   /* ---------------- 安装 / 卸载 ---------------- */
 
   install(): void {
-    const host = this;
     const api: BzSurfaceHostApi = {
       v: BSP_VERSION,
       caps: HOST_CAPS,
-      hello(provider: SurfaceProvider, handlers?: {
+      hello: (provider: SurfaceProvider, handlers?: {
         act?: SurfaceActionHandler;
         config?: SurfaceConfigHandler;
-      }): SurfaceHelloReply {
-        const reply = host.registry.hello(
+      }): SurfaceHelloReply => {
+        const reply = this.registry.hello(
           provider,
           handlers?.act ?? null,
           handlers?.config ?? null,
         );
-        if (reply.ok) host.announceProvider(provider);
+        if (reply.ok) this.announceProvider(provider);
         return reply;
       },
-      post(message: SurfaceMessage): void {
+      post: (message: SurfaceMessage): void => {
         if (!message || typeof message !== 'object') return;
         const from = (message as { from?: unknown }).from;
         if (!isProviderId(from)) return;
-        if (!host.registry.state().some((s) => s.provider.id === from)) return;
-        host.registry.post(from, message);
+        if (!this.registry.state().some((s) => s.provider.id === from)) return;
+        this.registry.post(from, message);
       },
-      leave(providerId: string): void {
+      leave: (providerId: string): void => {
         if (!isProviderId(providerId)) return;
-        host.registry.leave(providerId);
+        this.registry.leave(providerId);
       },
-      ping() {
-        return { ok: true, v: BSP_VERSION, caps: HOST_CAPS };
-      },
+      ping: () => ({ ok: true, v: BSP_VERSION, caps: HOST_CAPS }),
     };
     /* leave 需要知道是谁：用闭包拿不到，改成约定调用 leave(providerId) —— 但
        接口签名是 reason。这里保留兼容：第三方用 post({kind:'event',name:'leave'})

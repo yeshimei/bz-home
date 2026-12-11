@@ -46,7 +46,8 @@ export interface PageLinks {
 }
 
 function esc(s: unknown): string {
-  return String(s ?? '')
+  return (typeof s === 'string' || typeof s === 'number' || typeof s === 'bigint'
+    || typeof s === 'boolean' ? String(s) : '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

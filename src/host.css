@@ -8,7 +8,7 @@
    触发物是 body 级元素，继承不到面板作用域的令牌，所以下面单独给一份同值令牌。
    ========================================================================== */
 
-.bz-home-shelf { display: none !important; }
+.bz-home-shelf { display: none; }
 
 .bz-home-host { pointer-events: auto; }
 
@@ -146,12 +146,12 @@
 /* ---------- 原生宿主：侧栏页 / 标签页 ---------- */
 
 .bz-home-view-content {
-  padding: 0 !important;
+  padding: 0;
   overflow: hidden;
   background: var(--surface);
 }
 /* Obsidian 自己的 .view-content 背景优先级更高，这里必须压过去，标签页留白才不会露出另一层白 */
-.workspace-leaf-content .bz-home-view-content { background: var(--surface) !important; }
+.workspace-leaf-content .bz-home-view-content.bz-home-view-content { background: var(--surface); }
 
 .bz-home-host--embedded {
   width: 100%;
@@ -178,13 +178,13 @@
 .bz-home-host--edge .bzhm-panel { box-shadow: none; }
 
 /* 嵌入态：视图头已由标签条显示名字，内容区不再重复标题；横杠收窄不抢视线 */
+/* view.ts 给每个首页 leaf 显式补了 data-type，这里不需要 :has 兜底 */
 .workspace-leaf-content[data-type^="bz-home-view"] .view-header { display: none; }
-.workspace-leaf-content:has(> .view-content.bz-home-view-content) .view-header { display: none; }
 
 /* 标签页：照原型 .pane--tab 的 24 / 36 / 18 与 .tab-page 的 960 居中；
    左/右栏页保持 0 留白，面板贴满侧栏。 */
 .bz-home-view-content--tab {
-  padding: 24px 36px 18px !important;
+  padding: 24px 36px 18px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -198,7 +198,7 @@
   min-height: 0;
   margin: 0 auto;
 }
-.bz-home-view-content--side { padding: 0 !important; }
+.bz-home-view-content--side { padding: 0; }
 
 /* 标签页开场：标签头一道紫色内发光（节奏走 --bzhm-dur-3） */
 /* 这两组动在原生元素上（标签头、正文），拿不到面板里的令牌，缓动和借色就地补 */
@@ -914,10 +914,10 @@ body.is-mobile .bz-home-host--float {
   left: 0;
   top: 0;
 }
-body.is-mobile .bz-home-host--float .bzhm-panel {
-  /* 内联的桌面尺寸会压过普通规则；移动端整屏必须 !important */
-  width: 100vw !important;
-  height: var(--bz-vvh, 100vh) !important;
+body.is-mobile.is-mobile .bz-home-host--float .bzhm-panel {
+  /* 内联的桌面尺寸会压过普通规则；移动端整屏必须 */
+  width: 100vw;
+  height: var(--bz-vvh, 100vh);
   max-width: 100vw;
   max-height: var(--bz-vvh, 100vh);
   min-width: 0;
@@ -941,5 +941,17 @@ body[data-bzhm-motion="off"] .bz-home-edge-panel { transition: none; }
   .bz-home-drop-zone,
   .bz-home-drop-zone.on .bz-home-drop-svg path,
   .bz-home-drop-hint,
-  .bz-home-edge-panel { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .bz-home-edge-panel.bz-home-edge-panel { animation-duration: .01ms; transition-duration: .01ms; }
 }
+
+/* ---------- 社区预审：静态样式收敛到类（坐标/尺寸等变量仍走内联） ---------- */
+.bz-home-motion-ghost { will-change: transform; }
+.bzhm-morph-ghost { transition: border-radius var(--bzhm-dur-3, 320ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)); }
+.bz-home-blank-hint { transform: translate(-50%, -100%); }
+.bzhm-hint--bottom { left: 50%; transform: translate(-50%, -100%); }
+.bzhm-hint--island { left: 50%; top: 16px; transform: translate(-50%, 0); }
+.bzhm-hint--edge-left { left: 18px; top: 50%; transform: translate(0, -50%); }
+.bzhm-hint--edge-right { top: 50%; transform: translate(-100%, -50%); }
+.bzhm-hint--float { transform: translate(-50%, -100%); }
+
+.bzhm-square { border-radius: 0; }

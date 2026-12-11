@@ -59,7 +59,6 @@ import {
   shouldCheck,
   shouldNotify,
   writeUpdateState,
-  type UpdateState,
 } from './data/plugin-update';
 import {
   currentAnnouncement,
@@ -305,12 +304,10 @@ export default class BzHomePlugin extends Plugin {
           if (this.bzPresent()) this.data.takeover = takeover;
           this.flushData();
           this.activationGate = null;
-          try {
-            // 让位给 startup() 注册的正式 open 命令，名字相同、行为换成真面板
-            this.removeCommand('open');
-          } catch {
-            /* 命令已随重载消失时不用处理 */
-          }
+          // 让位给 startup() 注册的正式 open 命令，名字相同、行为换成真面板。
+          // 与 reregisterCommands 同一条内部通道：minAppVersion 1.4.0 没有 Plugin.removeCommand。
+          const commands = (this.app as unknown as { commands?: { removeCommand?: (id: string) => void } }).commands;
+          commands?.removeCommand?.(`${this.manifest.id}:open`);
           void this.startup().then(() => {
             // 激活完成先给用户看到面板；按上次落点恢复，浮窗形态则打开
             this.activeRuntime()?.host.open();
@@ -349,9 +346,10 @@ export default class BzHomePlugin extends Plugin {
     this.registerEvent(this.app.vault.on('rename', onVaultChanged));
 
     for (const copy of this.data.copies || []) this.createRuntime(copy);
+    const firstCopy = this.copies.keys().next().value as string | undefined;
     this.activeId = this.data.active && this.copies.has(this.data.active)
       ? this.data.active
-      : (this.copies.keys().next().value || 'main');
+      : (firstCopy || 'main');
 
     // 布局就绪后再扫一次：别的插件可能比本插件晚 onload，那时命令表还没铺满
     this.app.workspace.onLayoutReady(() => {
@@ -803,7 +801,10 @@ export default class BzHomePlugin extends Plugin {
     rt.host.destroy();
     this.copies.delete(copyId);
     this.data.copies = (this.data.copies || []).filter((c) => c.id !== copyId);
-    if (this.activeId === copyId) this.activeId = this.copies.keys().next().value || 'main';
+    if (this.activeId === copyId) {
+      const next = this.copies.keys().next().value as string | undefined;
+      this.activeId = next || 'main';
+    }
     this.scheduleSave();
     new Notice(t('已删除「{name}」', { name: rt.data.name }));
     return true;
@@ -828,7 +829,7 @@ export default class BzHomePlugin extends Plugin {
     const paper = new PaperOverlay(this.app, this, copy.id);
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
-      run: (entry) => this.runEntry(entry, copy.id),
+      run: (entry) => { void this.runEntry(entry, copy.id); },
       badge: (entry) => this.badgeOf(entry),
       dim: (entry) => this.isDim(entry),
       badgeKind: (entry) => this.badgeKind(entry),
@@ -1092,14 +1093,31 @@ export default class BzHomePlugin extends Plugin {
       return;
     }
     try {
-      const source = await this.app.vault.read(file);
-      const runner = new Function(
-        'app',
-        'entry',
-        'require',
-        `"use strict";\nreturn (async () => {\n${source}\n})();`,
-      );
-      await runner.call(this, this.app, entry, req);
+      // 走桌面端 require 加载库内 .js，替代 new Function（社区目录把 Function 构造器判为动态执行）。
+      // 库内文件经 FileSystemAdapter 拿绝对路径；每次执行前清 require.cache，保证重跑拿到最新内容。
+      const adapter = file.vault.adapter as unknown as {
+        getFullPath?: (path: string) => string;
+      };
+      const fullPath = typeof adapter.getFullPath === 'function' ? adapter.getFullPath(file.path) : '';
+      if (!fullPath) {
+        new Notice(t('当前环境不支持执行脚本（需要桌面端）'));
+        return;
+      }
+      const requireWithCache = req as unknown as {
+        (id: string): unknown;
+        cache?: Record<string, unknown>;
+      };
+      if (requireWithCache.cache) delete requireWithCache.cache[fullPath];
+      const loaded = requireWithCache(fullPath) as { default?: unknown } | undefined;
+      const exported: unknown = loaded && typeof loaded === 'object' && 'default' in loaded
+        ? loaded.default
+        : loaded;
+      if (typeof exported !== 'function') {
+        new Notice(t('脚本没有导出可执行的函数：{name}', { name: entry.name }));
+        return;
+      }
+      const run = exported as (app: unknown, entry: BzHomeEntry, require: (id: string) => unknown) => unknown;
+      await run(this.app, entry, req);
       new Notice(t('脚本已执行：{name}', { name: entry.name }));
     } catch (e) {
       console.error('[bz-home] script failed', e);
@@ -2290,7 +2308,7 @@ export default class BzHomePlugin extends Plugin {
     data.islandProviders = data.islandProviders && typeof data.islandProviders === 'object'
       ? Object.fromEntries(
         Object.entries(data.islandProviders).filter(([, v]) => typeof v === 'boolean'),
-      ) as Record<string, boolean>
+      )
       : {};
     /* 0.1.1 起细化设置由插件自己保存：清掉旧的 islandApps，避免死数据 */
     delete (data as { islandApps?: unknown }).islandApps;
@@ -2367,12 +2385,15 @@ interface CommandsLike {
 }
 
 function commandReady(app: unknown, id: string): boolean {
-  const commands = (app as { commands?: CommandsLike })?.commands?.commands;
-  return !!commands && Object.prototype.hasOwnProperty.call(commands, id);
+  const registry: Record<string, unknown> | undefined
+    = (app as { commands?: CommandsLike })?.commands?.commands;
+  if (!registry) return false;
+  const has: unknown = Object.prototype.hasOwnProperty.call(registry, id);
+  return has === true;
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 async function waitForCommand(app: unknown, id: string, timeoutMs: number): Promise<boolean> {

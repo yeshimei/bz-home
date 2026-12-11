@@ -15,6 +15,7 @@ import { badgeCount, dwellFor, type ArbiterResult } from './arbiter';
 import type { SurfaceEntry } from './registry';
 import type { RowItem, SurfaceAction, SurfaceBlock, SurfaceCard } from './protocol';
 import { sceneOfCard, sceneSpec, type IslandScene } from './scene-kit';
+import { setHtml } from '../ui/dom';
 
 export type IslandStyle = 'capsule' | 'paper' | 'minimal';
 export type { IslandScene } from './scene-kit';
@@ -84,7 +85,8 @@ const IDLE_WIDGET_H = 288;
 const RING_LEN = 50.3;
 
 function esc(s: unknown): string {
-  return String(s ?? '')
+  return (typeof s === 'string' || typeof s === 'number' || typeof s === 'bigint'
+    || typeof s === 'boolean' ? String(s) : '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -134,7 +136,7 @@ export class IslandView {
   constructor(opts: IslandViewOptions) {
     this.opts = opts;
     this.now = opts.now ?? (() => Date.now());
-    this.el = document.createElement('div');
+    this.el = createDiv();
     this.el.className = 'bzhm-island bz-home-pop-trigger';
     this.el.setAttribute('role', 'button');
     this.el.setAttribute('tabindex', '0');
@@ -147,7 +149,7 @@ export class IslandView {
   /* ---------------- 骨架 ---------------- */
 
   private build(): void {
-    this.el.innerHTML = `
+    setHtml(this.el, `
       <i class="bzhm-island-halo" aria-hidden="true"></i>
       <i class="bzhm-island-tint" aria-hidden="true"></i>
       <i class="bzhm-island-sheen" aria-hidden="true"></i>
@@ -211,7 +213,7 @@ export class IslandView {
             <span>${t('打开入口面板')}</span><span data-w-arrow></span>
           </button>
         </div>
-      </div>`;
+      </div>`);
 
     this.capsule = this.el.querySelector('.bzhm-island-capsule') as HTMLElement;
     this.idleFace = this.el.querySelector('.bzhm-island-idle') as HTMLElement;
@@ -255,14 +257,14 @@ export class IslandView {
         this.opts.onOpenPanel();
         return;
       }
-      const domainEl = target?.closest('[data-island-domain]') as HTMLElement | null;
+      const domainEl = target?.closest<HTMLElement>('[data-island-domain]');
       if (domainEl) {
         ev.stopPropagation();
         this.opts.onOpenDomain(domainEl.dataset.islandDomain || '');
         return;
       }
       if (target?.closest('.bzhm-island-widget')) return;
-      const actionEl = target?.closest('[data-island-action]') as HTMLElement | null;
+      const actionEl = target?.closest<HTMLElement>('[data-island-action]');
       if (actionEl) {
         ev.stopPropagation();
         const entry = this.current();
@@ -271,7 +273,7 @@ export class IslandView {
         if (entry && action) void this.runAction(entry, action);
         return;
       }
-      const jumpEl = target?.closest('[data-island-jump]') as HTMLElement | null;
+      const jumpEl = target?.closest<HTMLElement>('[data-island-jump]');
       if (jumpEl) {
         ev.stopPropagation();
         this.jumpTo(Number(jumpEl.dataset.islandJump || 0));
@@ -492,12 +494,12 @@ export class IslandView {
   private renderIdleWidget(): void {
     const s = this.opts.idleSummary();
     this.el.classList.toggle('is-empty', s.empty);
-    const sub = this.el.querySelector('[data-w-sub]') as HTMLElement | null;
+    const sub = this.el.querySelector<HTMLElement>('[data-w-sub]');
     if (sub) sub.textContent = s.sub;
 
-    const box = this.el.querySelector('[data-w-domains]') as HTMLElement | null;
+    const box = this.el.querySelector<HTMLElement>('[data-w-domains]');
     if (box) {
-      box.innerHTML = s.domains.map((d, i) => {
+      setHtml(box, s.domains.map((d, i) => {
         const cls = `bzhm-island-w-domain${d.live ? ' is-live' : ''}${s.empty ? ' is-quiet' : ''}`;
         return `<button type="button" class="${cls}" data-island-domain="${esc(d.key)}" aria-label="${esc(d.name)}">
           <span class="bzhm-island-w-domain-top">
@@ -509,9 +511,9 @@ export class IslandView {
             <span class="bzhm-island-w-domain-sub">${esc(d.sub)}</span>
           </span>
         </button>`;
-      }).join('');
+      }).join(''));
       s.domains.forEach((d, i) => {
-        const ic = box.querySelector(`[data-w-ic="${i}"]`) as HTMLElement | null;
+        const ic = box.querySelector<HTMLElement>(`[data-w-ic="${i}"]`);
         if (ic) setIcon(ic, d.icon);
       });
       for (const btn of Array.from(box.querySelectorAll<HTMLElement>('[data-island-domain]'))) {
@@ -521,18 +523,18 @@ export class IslandView {
     }
 
     const shown = s.recent.slice(0, 2);
-    const rows = this.el.querySelector('[data-w-rows]') as HTMLElement | null;
+    const rows = this.el.querySelector<HTMLElement>('[data-w-rows]');
     if (rows) {
-      rows.innerHTML = shown.map((r) => `<div class="bzhm-island-w-row">
+      setHtml(rows, shown.map((r) => `<div class="bzhm-island-w-row">
         <span class="bzhm-island-w-dot"></span>
         <span class="bzhm-island-w-row-main"><b>${esc(r.text)}</b><span>${esc(r.sub)}</span></span>
         <span class="bzhm-island-w-row-time">${esc(r.time)}</span>
-      </div>`).join('');
+      </div>`).join(''));
       const dots = Array.from(rows.querySelectorAll<HTMLElement>('.bzhm-island-w-dot'));
       shown.forEach((r, i) => dots[i]?.style.setProperty('--dot', r.color));
     }
-    const recentBox = this.el.querySelector('[data-w-recent]') as HTMLElement | null;
-    const emptyBox = this.el.querySelector('[data-w-empty]') as HTMLElement | null;
+    const recentBox = this.el.querySelector<HTMLElement>('[data-w-recent]');
+    const emptyBox = this.el.querySelector<HTMLElement>('[data-w-empty]');
     if (recentBox) recentBox.hidden = s.empty;
     if (emptyBox) emptyBox.hidden = !s.empty;
   }
@@ -577,14 +579,14 @@ export class IslandView {
     visual.hidden = !customVisual;
     if (customVisual) visual.appendChild(customVisual);
     if (customVisual) {
-      ringWrap.style.display = 'none';
+      ringWrap.classList.add('bzhm-hidden');
       timer.hidden = true;
     } else if (progress !== null) {
-      ringWrap.style.display = '';
+      ringWrap.classList.remove('bzhm-hidden');
       ring.style.strokeDashoffset = String(RING_LEN * (1 - Math.max(0, Math.min(1, progress))));
       timer.hidden = true;
     } else {
-      ringWrap.style.display = 'none';
+      ringWrap.classList.add('bzhm-hidden');
       timer.textContent = value;
       timer.hidden = !value;
     }
@@ -624,7 +626,7 @@ export class IslandView {
   private compactVisualOf(entry: SurfaceEntry, scene: IslandScene): HTMLElement | null {
     const card = entry.card;
     const make = (cls: string): HTMLElement => {
-      const el = document.createElement('span');
+      const el = createSpan();
       el.className = cls;
       return el;
     };
@@ -636,7 +638,7 @@ export class IslandView {
       if (!values.length) values = [18, 34, 22, 48, 28, 42, 20];
       const max = Math.max(1, ...values);
       values.forEach((value, index) => {
-        const bar = document.createElement('i');
+        const bar = createEl('i');
         bar.style.height = `${Math.max(18, Math.round((value / max) * 100))}%`;
         bar.style.animationDelay = `${index * 60}ms`;
         spark.appendChild(bar);
@@ -647,7 +649,7 @@ export class IslandView {
     if (scene === 'voice') {
       const wave = make('bzhm-cv-wave');
       [42, 78, 56, 92, 34].forEach((height, index) => {
-        const bar = document.createElement('i');
+        const bar = createEl('i');
         bar.style.height = `${height}%`;
         bar.style.animationDelay = `${index * 90}ms`;
         wave.appendChild(bar);
@@ -657,7 +659,7 @@ export class IslandView {
 
     if (scene === 'list' || scene === 'review' || scene === 'queue') {
       const count = make('bzhm-cv-count');
-      const num = document.createElement('b');
+      const num = createEl('b');
       if (scene === 'review') {
         const badge = card.blocks.find((b) => b.type === 'badge');
         num.textContent = badge && badge.type === 'badge' ? badge.text : String(this.rowsOf(card).length);
@@ -673,9 +675,9 @@ export class IslandView {
 
     if (scene === 'alert') {
       const alert = make('bzhm-cv-alert');
-      const icon = document.createElement('span');
+      const icon = createSpan();
       setIcon(icon, 'alert-triangle');
-      const num = document.createElement('b');
+      const num = createEl('b');
       num.textContent = String(this.rowsOf(card).length || '!');
       alert.append(icon, num);
       return alert;
@@ -702,7 +704,7 @@ export class IslandView {
     if (scene === 'split') {
       const split = make('bzhm-cv-split');
       [46, 72].forEach((value) => {
-        const bar = document.createElement('i');
+        const bar = createEl('i');
         bar.style.height = `${value}%`;
         split.appendChild(bar);
       });
@@ -730,7 +732,7 @@ export class IslandView {
 
     const glyph = this.el.querySelector('[data-head-glyph]') as HTMLElement;
     glyph.innerHTML = '';
-    const icon = document.createElement('span');
+    const icon = createSpan();
     icon.className = 'bzhm-island-glyph-ic';
     setIcon(icon, entry.provider.icon || 'sparkles');
     glyph.appendChild(icon);
@@ -748,7 +750,7 @@ export class IslandView {
     if (!this.result.masked && progress !== null && scene !== 'focus') {
       const timerBlock = card.blocks.find((b) => b.type === 'timer');
       if (timerBlock && timerBlock.type === 'timer') {
-        const tm = document.createElement('span');
+        const tm = createSpan();
         tm.className = 'bzhm-island-head-timer';
         tm.dataset.timer = timerBlock.mode;
         if (timerBlock.since) tm.dataset.since = String(timerBlock.since);
@@ -774,9 +776,9 @@ export class IslandView {
 
     this.panelBody.innerHTML = '';
     if (this.result.masked) {
-      const lock = document.createElement('div');
+      const lock = createDiv();
       lock.className = 'bzhm-island-lock';
-      const ic = document.createElement('span');
+      const ic = createSpan();
       setIcon(ic, 'eye-off');
       lock.append(ic, document.createTextNode(t('窗口失焦，内容先收起来')));
       this.panelBody.appendChild(lock);
@@ -884,7 +886,7 @@ export class IslandView {
   }
 
   private timerNode(card: SurfaceCard, className = 'bzhm-scene-time'): HTMLElement {
-    const node = document.createElement('b');
+    const node = createEl('b');
     node.className = className;
     const timer = card.blocks.find((b) => b.type === 'timer');
     if (timer && timer.type === 'timer') {
@@ -901,10 +903,10 @@ export class IslandView {
   }
 
   private rowIcon(entry: SurfaceEntry, state?: RowItem['state']): HTMLElement {
-    const box = document.createElement('span');
+    const box = createSpan();
     box.className = 'bzhm-scene-rowic';
     if (state) box.dataset.state = state;
-    const ic = document.createElement('span');
+    const ic = createSpan();
     setIcon(ic, state === 'done' ? 'check' : state === 'warn' ? 'alert-triangle' : state === 'active' ? 'loader' : (entry.provider.icon || 'dot'));
     box.appendChild(ic);
     return box;
@@ -913,10 +915,10 @@ export class IslandView {
   /** 专注模板：大圆环 + 中央倒计时，正文只留这个表盘 */
   private focusHero(entry: SurfaceEntry): HTMLElement {
     const card = entry.card;
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-focus';
 
-    const dial = document.createElement('div');
+    const dial = createDiv();
     dial.className = 'bzhm-scene-dial';
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
@@ -940,12 +942,12 @@ export class IslandView {
     ring.style.strokeDashoffset = String(length * (1 - progress));
     svg.append(track, ring);
 
-    const txt = document.createElement('div');
+    const txt = createDiv();
     txt.className = 'bzhm-scene-dialtxt';
-    const time = document.createElement('b');
+    const time = createEl('b');
     time.textContent = this.timerText(card) || `${Math.round(progress * 100)}%`;
     const timerBlock = card.blocks.find((b) => b.type === 'timer');
-    const caption = document.createElement('span');
+    const caption = createSpan();
     caption.textContent = timerBlock?.type === 'timer' && timerBlock.label
       ? timerBlock.label
       : (timerBlock?.type === 'timer' && timerBlock.mode === 'down' ? t('剩余') : t('本次已读'));
@@ -959,10 +961,9 @@ export class IslandView {
       : timerBlock?.type === 'timer' && timerBlock.running !== false
         ? t('进行中')
         : card.status === 'done' ? t('已完成') : t('待开始');
-    const line = document.createElement('div');
+    const line = createDiv();
     line.className = 'bzhm-scene-focusline';
-    const dot = document.createElement('i');
-    dot.style.background = 'var(--tint)';
+    const dot = createEl('i');
     line.append(dot, document.createTextNode(lineText));
     wrap.appendChild(line);
     return wrap;
@@ -977,33 +978,33 @@ export class IslandView {
     const values = series.values;
     const total = values.reduce((sum, value) => sum + value, 0);
     const max = Math.max(1, ...values);
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-metric';
 
-    const head = document.createElement('div');
+    const head = createDiv();
     head.className = 'bzhm-scene-metric-head';
-    const label = document.createElement('span');
+    const label = createSpan();
     label.textContent = series.label || t('最近 7 天');
-    const note = document.createElement('em');
+    const note = createEl('em');
     const caption = (series.caption || '').trim();
     note.textContent = caption && !caption.includes(String(Math.round(total)))
       ? caption
       : `${values.length} ${t('天')}`;
     head.append(label, note);
 
-    const value = document.createElement('div');
+    const value = createDiv();
     value.className = 'bzhm-scene-metric-value';
-    const num = document.createElement('b');
+    const num = createEl('b');
     num.textContent = String(Math.round(total));
     const unitText = caption.replace(/^[\d.,]+/, '').trim();
-    const unit = document.createElement('span');
+    const unit = createSpan();
     unit.textContent = unitText.length <= 5 ? unitText : '';
     value.append(num, unit);
 
-    const spark = document.createElement('div');
+    const spark = createDiv();
     spark.className = 'bzhm-scene-spark';
     values.forEach((v, index) => {
-      const bar = document.createElement('i');
+      const bar = createEl('i');
       bar.style.height = `${Math.max(6, Math.round((v / max) * 100))}%`;
       if (index === values.length - 1) bar.classList.add('is-last');
       spark.appendChild(bar);
@@ -1015,32 +1016,32 @@ export class IslandView {
   /** 双栏专注：左边是任务，右边是时间。任务卡和倒计时不再上下堆。 */
   private splitHero(entry: SurfaceEntry): HTMLElement {
     const card = entry.card;
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-split';
 
-    const left = document.createElement('div');
+    const left = createDiv();
     left.className = 'bzhm-split-task';
-    const kicker = document.createElement('span');
+    const kicker = createSpan();
     kicker.className = 'bzhm-split-kicker';
     kicker.textContent = t('当前任务');
-    const task = document.createElement('b');
+    const task = createEl('b');
     task.textContent = this.titleOf(card);
-    const detail = document.createElement('p');
+    const detail = createEl('p');
     detail.textContent = this.firstText(card);
     detail.hidden = !detail.textContent;
     left.append(kicker, task, detail);
 
     const row = this.rowsOf(card)[0];
     if (row) {
-      const stat = document.createElement('span');
+      const stat = createSpan();
       stat.className = 'bzhm-split-stat';
       stat.textContent = `${row.v}${row.meta ? ` · ${row.meta}` : ''}`;
       left.appendChild(stat);
     }
 
-    const right = document.createElement('div');
+    const right = createDiv();
     right.className = 'bzhm-split-clock';
-    const cap = document.createElement('span');
+    const cap = createSpan();
     cap.textContent = t('剩余');
     right.append(cap, this.timerNode(card));
 
@@ -1055,36 +1056,36 @@ export class IslandView {
     const card = entry.card;
     const progress = this.progressOf(card) ?? 0;
     const rows = this.rowsOf(card);
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = `bzhm-scene-rail is-${variant}`;
     wrap.style.setProperty('--p', String(progress));
 
-    const head = document.createElement('div');
+    const head = createDiv();
     head.className = 'bzhm-rail-head';
-    const label = document.createElement('span');
+    const label = createSpan();
     label.textContent = variant === 'publish' ? t('发布进度') : t('同步进度');
-    const value = document.createElement('b');
+    const value = createEl('b');
     value.textContent = `${Math.round(progress * 100)}%`;
     head.append(label, value);
 
-    const line = document.createElement('div');
+    const line = createDiv();
     line.className = 'bzhm-rail-line';
-    const fill = document.createElement('i');
+    const fill = createEl('i');
     fill.style.width = `${Math.round(progress * 100)}%`;
     line.appendChild(fill);
     for (let i = 0; i < 5; i += 1) {
-      const node = document.createElement('span');
+      const node = createSpan();
       node.className = 'bzhm-rail-node';
       const at = i / 4;
       node.dataset.state = at < progress - 0.02 ? 'done' : Math.abs(at - progress) <= 0.12 ? 'active' : 'idle';
       line.appendChild(node);
     }
 
-    const meta = document.createElement('div');
+    const meta = createDiv();
     meta.className = 'bzhm-rail-meta';
-    const left = document.createElement('span');
+    const left = createSpan();
     left.textContent = `${rows.length} ${t('个阶段')}`;
-    const right = document.createElement('em');
+    const right = createEl('em');
     right.textContent = t('实时');
     meta.append(left, right);
 
@@ -1098,29 +1099,29 @@ export class IslandView {
     const card = entry.card;
     const values = this.seriesOf(card);
     const progress = this.progressOf(card) ?? 0;
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-pulse';
 
-    const head = document.createElement('div');
+    const head = createDiv();
     head.className = 'bzhm-pulse-head';
-    const num = document.createElement('b');
+    const num = createEl('b');
     num.textContent = `${Math.round(progress * 100)}%`;
-    const cap = document.createElement('span');
+    const cap = createSpan();
     const series = card.blocks.find((b) => b.type === 'series');
     cap.textContent = series && series.type === 'series' ? (series.label || t('索引心跳')) : t('索引心跳');
     head.append(num, cap);
 
-    const spark = document.createElement('div');
+    const spark = createDiv();
     spark.className = 'bzhm-pulse-spark';
     const data = values.length ? values : [12, 28, 18, 44, 24, 38, 16, 52, 30, 22];
     const max = Math.max(1, ...data);
     data.slice(0, 18).forEach((value, index) => {
-      const bar = document.createElement('i');
+      const bar = createEl('i');
       bar.style.height = `${Math.max(8, Math.round((value / max) * 100))}%`;
       bar.style.animationDelay = `${index * 42}ms`;
       spark.appendChild(bar);
     });
-    const beat = document.createElement('i');
+    const beat = createEl('i');
     beat.className = 'bzhm-pulse-beat';
     spark.appendChild(beat);
 
@@ -1134,17 +1135,17 @@ export class IslandView {
   private captureHero(entry: SurfaceEntry): HTMLElement {
     const card = entry.card;
     const rows = this.rowsOf(card);
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-capture';
-    const label = document.createElement('span');
+    const label = createSpan();
     label.className = 'bzhm-capture-label';
     label.textContent = t('存到');
     wrap.appendChild(label);
-    const chips = document.createElement('div');
+    const chips = createDiv();
     chips.className = 'bzhm-capture-chips';
     const items = rows.length ? rows : [{ k: t('收集箱'), v: '', state: 'active' as const }];
     items.slice(0, 4).forEach((row, index) => {
-      const chip = document.createElement('span');
+      const chip = createSpan();
       chip.className = 'bzhm-capture-chip';
       if (index === 0) chip.classList.add('is-active');
       chip.textContent = row.k || row.v;
@@ -1158,18 +1159,18 @@ export class IslandView {
   /** 语音速记：波形 + 计时 + 一行实时转写。 */
   private voiceHero(entry: SurfaceEntry): HTMLElement {
     const card = entry.card;
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-voice';
 
-    const meter = document.createElement('div');
+    const meter = createDiv();
     meter.className = 'bzhm-voice-meter';
-    const wave = document.createElement('div');
+    const wave = createDiv();
     wave.className = 'bzhm-voice-wave';
     const values = this.seriesOf(card);
     const data = values.length ? values : [12, 24, 38, 18, 46, 30, 54, 22, 40, 16, 32, 50, 26, 44, 20, 36, 14, 48, 28, 42];
     const max = Math.max(1, ...data);
     data.slice(0, 24).forEach((value, index) => {
-      const bar = document.createElement('i');
+      const bar = createEl('i');
       bar.style.height = `${Math.max(12, Math.round((value / max) * 100))}%`;
       bar.style.animationDelay = `${index * 55}ms`;
       wave.appendChild(bar);
@@ -1187,30 +1188,30 @@ export class IslandView {
   private agendaHero(entry: SurfaceEntry): HTMLElement {
     const card = entry.card;
     const rows = this.rowsOf(card);
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-agenda';
 
-    const next = document.createElement('div');
+    const next = createDiv();
     next.className = 'bzhm-agenda-next';
-    const cap = document.createElement('span');
+    const cap = createSpan();
     cap.textContent = t('下一件事');
-    const event = document.createElement('b');
+    const event = createEl('b');
     event.textContent = rows[0]?.k || this.titleOf(card);
-    const place = document.createElement('em');
+    const place = createEl('em');
     place.textContent = rows[0]?.v || '';
     const clock = this.timerNode(card, 'bzhm-agenda-time');
     next.append(cap, event, place, clock);
 
-    const timeline = document.createElement('div');
+    const timeline = createDiv();
     timeline.className = 'bzhm-agenda-line';
     rows.slice(0, 3).forEach((row, index) => {
-      const item = document.createElement('div');
+      const item = createDiv();
       item.className = 'bzhm-agenda-item';
       if (index === 0) item.classList.add('is-now');
-      const time = document.createElement('span');
+      const time = createSpan();
       time.textContent = row.meta || '';
-      const dot = document.createElement('i');
-      const text = document.createElement('b');
+      const dot = createEl('i');
+      const text = createEl('b');
       text.textContent = row.k;
       item.append(time, dot, text);
       timeline.appendChild(item);
@@ -1230,24 +1231,24 @@ export class IslandView {
     const count = badge && badge.type === 'badge' && /^\d+$/.test(badge.text)
       ? badge.text
       : String(rows.length);
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-review';
 
-    const stat = document.createElement('div');
+    const stat = createDiv();
     stat.className = 'bzhm-review-count';
-    const num = document.createElement('b');
+    const num = createEl('b');
     num.textContent = count;
-    const cap = document.createElement('span');
+    const cap = createSpan();
     cap.textContent = t('张到期');
-    const eta = document.createElement('em');
+    const eta = createEl('em');
     eta.textContent = `${t('预计')} ${Math.max(1, Math.round(Number(count) * 0.5))} ${t('分钟')}`;
     stat.append(num, cap, eta);
 
-    const question = document.createElement('div');
+    const question = createDiv();
     question.className = 'bzhm-review-card';
-    const front = document.createElement('span');
+    const front = createSpan();
     front.textContent = rows[0]?.meta || t('当前卡片');
-    const text = document.createElement('p');
+    const text = createEl('p');
     text.textContent = rows[0]?.k || this.firstText(card) || this.subOf(card);
     question.append(front, text);
 
@@ -1264,22 +1265,22 @@ export class IslandView {
     const rows = this.rowsOf(card);
     const done = rows.filter((row) => row.state === 'done').length;
     const total = rows.length;
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-agent';
 
-    const orb = document.createElement('div');
+    const orb = createDiv();
     orb.className = 'bzhm-agent-orb';
     if (card.status === 'live') orb.classList.add('is-live');
-    const core = document.createElement('i');
-    const count = document.createElement('b');
+    const core = createEl('i');
+    const count = createEl('b');
     count.textContent = total ? `${done}/${total}` : `${Math.round((this.progressOf(card) ?? 0) * 100)}%`;
     orb.append(core, count);
 
-    const copy = document.createElement('div');
+    const copy = createDiv();
     copy.className = 'bzhm-agent-copy';
-    const title = document.createElement('b');
+    const title = createEl('b');
     title.textContent = this.titleOf(card);
-    const sub = document.createElement('span');
+    const sub = createSpan();
     sub.textContent = this.subOf(card) || t('进行中');
     copy.append(title, sub);
 
@@ -1291,15 +1292,15 @@ export class IslandView {
   private alertHero(entry: SurfaceEntry): HTMLElement {
     const card = entry.card;
     const rows = this.rowsOf(card);
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-alert';
-    const icon = document.createElement('span');
+    const icon = createSpan();
     icon.className = 'bzhm-alert-icon';
     setIcon(icon, 'alert-triangle');
-    const copy = document.createElement('div');
-    const title = document.createElement('b');
+    const copy = createDiv();
+    const title = createEl('b');
     title.textContent = rows.length ? `${rows.length} ${t('个冲突')}` : this.titleOf(card);
-    const sub = document.createElement('span');
+    const sub = createSpan();
     sub.textContent = this.firstText(card) || this.subOf(card) || t('请先比对再合并');
     copy.append(title, sub);
     wrap.append(icon, copy);
@@ -1311,7 +1312,7 @@ export class IslandView {
   private queueHero(entry: SurfaceEntry): HTMLElement | null {
     const indexed = this.all().map((item, index) => ({ item, index }));
     const explicit = this.rowsOf(entry.card);
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-queue';
 
     // provider 可以直接给 rows 描述「群岛」；否则用当前所有 entry 自动生成。
@@ -1360,18 +1361,18 @@ export class IslandView {
   }
 
   private queueCap(count: number): HTMLElement {
-    const cap = document.createElement('div');
+    const cap = createDiv();
     cap.className = 'bzhm-queue-cap';
-    const num = document.createElement('b');
+    const num = createEl('b');
     num.textContent = String(count);
-    const label = document.createElement('span');
+    const label = createSpan();
     label.textContent = t('个任务在岛上');
     cap.append(num, label);
     return cap;
   }
 
   private queueNote(): HTMLElement {
-    const note = document.createElement('p');
+    const note = createEl('p');
     note.className = 'bzhm-queue-note';
     note.textContent = t('按重要度排序 · 切换不会打断当前任务');
     return note;
@@ -1387,27 +1388,27 @@ export class IslandView {
     jump?: number;
     current?: boolean;
   }): HTMLButtonElement {
-    const row = document.createElement('button');
+    const row = createEl('button');
     row.type = 'button';
     row.className = 'bzhm-queue-row';
     if (input.state) row.dataset.state = input.state;
     if (input.current) row.classList.add('is-current');
     if (input.jump !== undefined) row.dataset.islandJump = String(input.jump);
-    const glyph = document.createElement('span');
+    const glyph = createSpan();
     glyph.className = 'bzhm-queue-glyph';
     glyph.style.color = input.state === 'done' ? '#7DD3A7' : input.state === 'warn' ? '#FF9B88' : input.tint;
     setIcon(glyph, input.state === 'done' ? 'check' : input.icon);
-    const copy = document.createElement('span');
+    const copy = createSpan();
     copy.className = 'bzhm-queue-copy';
-    const title = document.createElement('b');
+    const title = createEl('b');
     title.textContent = input.title;
     copy.appendChild(title);
     if (input.sub) {
-      const sub = document.createElement('em');
+      const sub = createEl('em');
       sub.textContent = input.sub;
       copy.appendChild(sub);
     }
-    const tail = document.createElement('span');
+    const tail = createSpan();
     tail.className = 'bzhm-queue-tail';
     tail.textContent = input.tail;
     row.append(glyph, copy, tail);
@@ -1452,14 +1453,14 @@ export class IslandView {
   /** 极简呼吸：收起只有 44px 的圆点，展开也只留一句话。 */
   private minimalHero(entry: SurfaceEntry): HTMLElement {
     const card = entry.card;
-    const wrap = document.createElement('div');
+    const wrap = createDiv();
     wrap.className = 'bzhm-scene-minimal';
-    const orb = document.createElement('span');
+    const orb = createSpan();
     orb.className = 'bzhm-minimal-orb';
-    const copy = document.createElement('div');
-    const title = document.createElement('b');
+    const copy = createDiv();
+    const title = createEl('b');
     title.textContent = this.titleOf(card);
-    const text = document.createElement('p');
+    const text = createEl('p');
     text.textContent = this.firstText(card) || this.subOf(card);
     copy.append(title, text);
     wrap.append(orb, copy);
@@ -1474,7 +1475,7 @@ export class IslandView {
    */
   private fitExpanded(): void {
     if (!this.expanded) return;
-    const head = this.el.querySelector('.bzhm-island-head') as HTMLElement | null;
+    const head = this.el.querySelector<HTMLElement>('.bzhm-island-head');
     if (!head) return;
     const bar = this.panelBar.hidden ? 0 : this.panelBar.offsetHeight + 13;
     const wanted = 26 + head.offsetHeight + bar + this.panelBody.scrollHeight + this.panelFoot.offsetHeight;
@@ -1500,7 +1501,7 @@ export class IslandView {
       }
     }
     for (const [index, action] of actions.slice(0, 4).entries()) {
-      const btn = document.createElement('button');
+      const btn = createEl('button');
       btn.type = 'button';
       const scene = this.sceneOf(entry);
       const autoPrimary = index === 0 && action.style !== 'danger' && scene !== 'review';
@@ -1508,12 +1509,12 @@ export class IslandView {
       btn.className = `bzhm-island-btn${primary ? ' is-primary' : ''}${action.style === 'danger' ? ' is-danger' : ''}`;
       btn.dataset.islandAction = action.id;
       if (action.icon) {
-        const ic = document.createElement('span');
+        const ic = createSpan();
         ic.className = 'bzhm-island-btn-ic';
         setIcon(ic, action.icon);
         btn.appendChild(ic);
       }
-      const label = document.createElement('span');
+      const label = createSpan();
       label.textContent = this.confirmId === action.id ? (action.confirm || t('再点一次确认')) : action.label;
       btn.appendChild(label);
       if (this.busy === action.id) {
@@ -1524,11 +1525,11 @@ export class IslandView {
     }
 
     if (this.all().length > 1 && this.sceneOf(entry) !== 'queue') {
-      const next = document.createElement('button');
+      const next = createEl('button');
       next.type = 'button';
       next.className = 'bzhm-island-btn is-ghost';
       next.dataset.islandNext = '1';
-      const ic = document.createElement('span');
+      const ic = createSpan();
       ic.className = 'bzhm-island-btn-ic';
       setIcon(ic, 'chevrons-right');
       next.append(ic, document.createTextNode(t('下一张')));
@@ -1580,9 +1581,9 @@ export class IslandView {
   }
 
   private feedbackNode(): HTMLElement {
-    const row = document.createElement('div');
+    const row = createDiv();
     row.className = `bzhm-island-feedback is-${this.feedback?.tone || 'info'}`;
-    const ic = document.createElement('span');
+    const ic = createSpan();
     setIcon(ic, this.feedback?.tone === 'err' ? 'alert-circle' : 'check-circle');
     row.append(ic, document.createTextNode(this.feedback?.text || ''));
     return row;
@@ -1593,21 +1594,21 @@ export class IslandView {
   private blockNode(block: SurfaceBlock, card: SurfaceCard, entry: SurfaceEntry): HTMLElement | null {
     if (block.type === 'title') return null; // 标题在头部，正文不再重复
     if (block.type === 'form') return this.formNode(block, entry);
-    const row = document.createElement('div');
+    const row = createDiv();
     row.className = `bzhm-island-block is-${block.type}`;
     switch (block.type) {
       case 'progress': {
-        const head = document.createElement('div');
+        const head = createDiv();
         head.className = 'bzhm-island-progress-head';
-        const label = document.createElement('span');
+        const label = createSpan();
         label.textContent = block.label || t('进度');
-        const pct = document.createElement('b');
+        const pct = createEl('b');
         pct.textContent = `${Math.round(block.value * 100)}%`;
         head.append(label, pct);
-        const track = document.createElement('div');
+        const track = createDiv();
         track.className = 'bzhm-island-track';
         if (block.indeterminate) track.classList.add('is-indeterminate');
-        const fill = document.createElement('i');
+        const fill = createEl('i');
         fill.style.width = block.indeterminate ? '38%' : `${Math.round(block.value * 100)}%`;
         fill.style.background = this.tintOf(entry);
         track.appendChild(fill);
@@ -1615,10 +1616,10 @@ export class IslandView {
         return row;
       }
       case 'timer': {
-        const label = document.createElement('span');
+        const label = createSpan();
         label.className = 'bzhm-island-timer-label';
         label.textContent = block.label || (block.mode === 'up' ? t('本次') : t('剩余'));
-        const value = document.createElement('b');
+        const value = createEl('b');
         value.className = 'bzhm-island-timer-val';
         value.dataset.timer = block.mode;
         if (block.since) value.dataset.since = String(block.since);
@@ -1631,22 +1632,22 @@ export class IslandView {
       }
       case 'rows': {
         for (const item of block.items) {
-          const line = document.createElement('div');
+          const line = createDiv();
           line.className = 'bzhm-island-row';
           if (item.state) line.dataset.state = item.state;
           const sq = this.rowIcon(entry, item.state);
           sq.classList.add('bzhm-island-row-ic');
-          const main = document.createElement('span');
+          const main = createSpan();
           main.className = 'bzhm-island-row-main';
-          const k = document.createElement('b');
+          const k = createEl('b');
           k.textContent = item.k;
-          const v = document.createElement('span');
+          const v = createSpan();
           v.textContent = item.v;
           if (item.mono) v.classList.add('is-mono');
           main.append(k, v);
           line.append(sq, main);
           if (item.meta) {
-            const tm = document.createElement('span');
+            const tm = createSpan();
             tm.className = 'bzhm-island-row-time';
             tm.textContent = item.meta;
             line.appendChild(tm);
@@ -1657,23 +1658,23 @@ export class IslandView {
       }
       case 'series': {
         const max = Math.max(1, ...block.values);
-        const bars = document.createElement('div');
+        const bars = createDiv();
         bars.className = 'bzhm-island-bars';
         for (const value of block.values) {
-          const bar = document.createElement('i');
+          const bar = createEl('i');
           bar.style.height = `${Math.max(8, Math.round((value / max) * 100))}%`;
           bar.style.background = this.tintOf(entry);
           bars.appendChild(bar);
         }
-        const meta = document.createElement('div');
+        const meta = createDiv();
         meta.className = 'bzhm-island-series-meta';
         if (block.label) {
-          const l = document.createElement('span');
+          const l = createSpan();
           l.textContent = block.label;
           meta.appendChild(l);
         }
         if (block.caption) {
-          const c = document.createElement('b');
+          const c = createEl('b');
           c.textContent = block.caption;
           meta.appendChild(c);
         }
@@ -1681,7 +1682,7 @@ export class IslandView {
         return row;
       }
       case 'badge': {
-        const pill = document.createElement('span');
+        const pill = createSpan();
         pill.className = `bzhm-island-pill is-${block.tone || 'info'}`;
         pill.textContent = block.text;
         row.appendChild(pill);
@@ -1690,7 +1691,7 @@ export class IslandView {
       case 'controls':
         return null;
       case 'text': {
-        const p = document.createElement('p');
+        const p = createEl('p');
         p.textContent = block.text;
         if (block.dim) p.classList.add('is-dim');
         row.appendChild(p);
@@ -1702,16 +1703,16 @@ export class IslandView {
   }
 
   private formNode(block: Extract<SurfaceBlock, { type: 'form' }>, entry: SurfaceEntry): HTMLElement {
-    const form = document.createElement('form');
+    const form = createEl('form');
     form.className = 'bzhm-island-block is-form';
     const inputs: HTMLInputElement[] = [];
     for (const field of block.fields) {
-      const label = document.createElement('label');
-      const span = document.createElement('span');
+      const label = createEl('label');
+      const span = createSpan();
       span.textContent = field.label;
       const input = field.multiline
-        ? document.createElement('textarea')
-        : document.createElement('input');
+        ? createEl('textarea')
+        : createEl('input');
       if (input instanceof HTMLInputElement) input.type = 'text';
       input.value = field.value ?? '';
       if (field.placeholder) input.placeholder = field.placeholder;
@@ -1719,7 +1720,7 @@ export class IslandView {
       label.append(span, input);
       form.appendChild(label);
     }
-    const submit = document.createElement('button');
+    const submit = createEl('button');
     submit.type = 'submit';
     submit.className = 'bzhm-island-btn is-primary';
     submit.dataset.islandSubmit = '1';
@@ -1850,7 +1851,7 @@ export class IslandView {
   }
 
   private tick(): void {
-    const clock = this.el.querySelector('[data-clock]') as HTMLElement | null;
+    const clock = this.el.querySelector<HTMLElement>('[data-clock]');
     if (clock) {
       const d = new Date(this.now());
       clock.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
