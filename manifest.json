@@ -1,7 +1,7 @@
 {
   "id": "bz-home",
   "name": "bz home",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.8.7",
   "description": "一页收拢笔记、文件与命令，可停靠 11 种形态，含灵动岛与时间线.",
   "author": "叫我包仔",
