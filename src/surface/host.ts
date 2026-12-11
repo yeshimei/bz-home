@@ -20,11 +20,14 @@ import {
   SURFACE_HOST_EVENT,
   SURFACE_HOST_KEY,
   SURFACE_PROVIDER_EVENT,
+  SURFACE_REVOKED_EVENT,
   isProviderId,
   type BzSurfaceHostApi,
+  type SettingsValue,
   type SurfaceActionHandler,
   type SurfaceActionResult,
   type SurfaceCard,
+  type SurfaceConfigHandler,
   type SurfaceEffect,
   type SurfaceHelloReply,
   type SurfaceMessage,
@@ -82,6 +85,10 @@ export class SurfaceHost {
         this.consentSeen.add(provider.id);
         this.emit();
       },
+      onRevoked: (providerId) => {
+        this.announceRevoked(providerId);
+        this.emit();
+      },
       onChange: () => this.emit(),
     });
   }
@@ -99,8 +106,15 @@ export class SurfaceHost {
     const api: BzSurfaceHostApi = {
       v: BSP_VERSION,
       caps: HOST_CAPS,
-      hello(provider: SurfaceProvider, handlers?: { act?: SurfaceActionHandler }): SurfaceHelloReply {
-        const reply = host.registry.hello(provider, handlers?.act ?? null);
+      hello(provider: SurfaceProvider, handlers?: {
+        act?: SurfaceActionHandler;
+        config?: SurfaceConfigHandler;
+      }): SurfaceHelloReply {
+        const reply = host.registry.hello(
+          provider,
+          handlers?.act ?? null,
+          handlers?.config ?? null,
+        );
         if (reply.ok) host.announceProvider(provider);
         return reply;
       },
@@ -163,6 +177,19 @@ export class SurfaceHost {
         target.dispatchEvent(new CustomEvent(SURFACE_PROVIDER_EVENT, { detail: provider }));
       } catch {
         /* ignore */
+      }
+    };
+    fire(document);
+    fire(window);
+  }
+
+  /** 撤销授权：单向通知，provider 收到就停心跳 */
+  private announceRevoked(providerId: string): void {
+    const fire = (target: EventTarget): void => {
+      try {
+        target.dispatchEvent(new CustomEvent(SURFACE_REVOKED_EVENT, { detail: { id: providerId } }));
+      } catch {
+        /* 老宿主没有 CustomEvent 构造器时忽略 */
       }
     };
     fire(document);
@@ -290,6 +317,12 @@ export class SurfaceHost {
     return result;
   }
 
+  /** 设置页改一项：交给 registry 校验 + 回调 provider */
+  setConfig(providerId: string, key: string, value: SettingsValue): Promise<SurfaceActionResult> {
+    this.quiet();
+    return this.registry.setConfig(providerId, key, value);
+  }
+
   private applyEffects(effects: SurfaceEffect[]): void {
     for (const effect of effects) {
       if (effect.kind === 'command' && effect.command) {
@@ -320,6 +353,17 @@ export class SurfaceHost {
   /** 手动刷新（设置改了样式 / 隐私 / 开关） */
   refresh(): void {
     this.emit();
+  }
+
+  /** 设置页「重新握手」：再广播一次宿主实例，让晚加载或丢事件的 provider 重连 */
+  reannounce(): void {
+    this.announceHost();
+  }
+
+  /** 重新授权后广播该 provider：provider 收到就恢复心跳与推送 */
+  reannounceProvider(providerId: string): void {
+    const state = this.registry.state().find((s) => s.provider.id === providerId);
+    if (state) this.announceProvider(state.provider);
   }
 
   isEnabled(): boolean {

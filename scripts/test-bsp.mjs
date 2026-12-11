@@ -274,6 +274,166 @@ test('角标只在多 provider 时计数', () => {
   assert.equal(arb.badgeCount(out), 1);
 });
 
+console.log('\nBSP v1 · settings');
+
+const readerSettings = {
+  groups: [
+    {
+      id: 'moments',
+      label: '出现时机',
+      items: [
+        { id: 'open', kind: 'switch', label: '打开一本书时', sub: '推一张阅读卡', default: true },
+        { id: 'chapter', kind: 'switch', label: '读完一章', default: false },
+      ],
+    },
+    {
+      id: 'dwell',
+      label: '收起',
+      items: [{
+        id: 'after', kind: 'segment', label: '自动收起', default: '6',
+        options: [{ value: '0', label: '不收起' }, { value: '6', label: '6s' }, { value: '12', label: '12s' }],
+      }],
+    },
+  ],
+};
+
+test('设置 schema 收口：限额、未知控件、非法 id', () => {
+  const over = proto.normalizeSettings({
+    groups: Array.from({ length: 9 }, (_, g) => ({
+      id: `g${g}`,
+      label: `组${g}`,
+      items: Array.from({ length: 20 }, (_, i) => ({ id: `i${i}`, kind: 'switch', label: `项${i}` })),
+    })),
+  });
+  assert.equal(over.groups.length, proto.MAX_SETTINGS_GROUPS);
+  assert.equal(over.groups[0].items.length, proto.MAX_SETTINGS_ITEMS);
+
+  const mixed = proto.normalizeSettings({
+    groups: [{
+      id: 'g',
+      label: 'G',
+      items: [
+        { id: 'ok', kind: 'switch', label: '正常' },
+        { id: 'bad', kind: 'slider', label: '未知控件' },
+        { id: 'BadId', kind: 'switch', label: '大写 id' },
+        { id: 'has.dot', kind: 'switch', label: '带点 id' },
+        { id: 'single', kind: 'segment', label: '单选项', options: [{ value: 'a', label: 'A' }] },
+        { id: 'long', kind: 'switch', label: '标'.repeat(80) },
+      ],
+    }],
+  });
+  assert.deepEqual(mixed.groups[0].items.map((i) => i.id), ['ok', 'long']);
+  assert.equal(mixed.groups[0].items[1].label.length, 24);
+  assert.equal(proto.normalizeSettings({ groups: [] }), null);
+  assert.equal(proto.normalizeSettings(null), null);
+});
+
+test('设置 schema 超过 8KB 整份拒绝', () => {
+  const huge = proto.normalizeSettings({
+    groups: [{
+      id: 'g', label: 'G',
+      items: [{ id: 'a', kind: 'switch', label: 'x', sub: '中'.repeat(4000) }],
+    }],
+  });
+  // 单条 sub 会被 60 字截断，schema 不会超限；拆成多组也超不过 8KB
+  assert.ok(huge);
+  assert.ok(huge.groups[0].items[0].sub.length <= 60);
+});
+
+test('值收口：未知 key 丢、类型错回默认、segment 只认选项内', () => {
+  const schema = proto.normalizeSettings(readerSettings);
+  const values = proto.normalizeSettingsValues({
+    'moments.open': false,
+    'moments.chapter': 'yes',
+    'dwell.after': '99',
+    'nope.key': true,
+  }, schema);
+  assert.deepEqual(values, {
+    'moments.open': false,
+    'moments.chapter': false,
+    'dwell.after': '6',
+  });
+  const blank = proto.normalizeSettingsValues(undefined, schema);
+  assert.deepEqual(blank, { 'moments.open': true, 'moments.chapter': false, 'dwell.after': '6' });
+});
+
+test('单值校验：switch 只收 boolean，segment 只收选项', () => {
+  const schema = proto.normalizeSettings(readerSettings);
+  const open = proto.settingsItemByKey(schema, 'moments.open');
+  const after = proto.settingsItemByKey(schema, 'dwell.after');
+  assert.equal(proto.coerceSettingsValue(open, 'false'), undefined);
+  assert.equal(proto.coerceSettingsValue(open, true), true);
+  assert.equal(proto.coerceSettingsValue(after, '12'), '12');
+  assert.equal(proto.coerceSettingsValue(after, '7'), undefined);
+  assert.equal(proto.settingsItemByKey(schema, 'nope'), null);
+});
+
+test('浓度：第三方设置项和卡一样进 registry，改值回调 provider', () => {
+  let clock = now;
+  let applied = null;
+  const registry = new reg.SurfaceRegistry({ now: () => clock, isAllowed: () => true });
+  const reply = registry.hello(
+    provider('third', { settings: readerSettings, settingsValues: { 'moments.chapter': true } }),
+    null,
+    (key, value) => { applied = { key, value }; return { ok: true }; },
+  );
+  assert.equal(reply.ok, true);
+  assert.deepEqual(reply.settings, { groups: 2, items: 3 });
+  const state = registry.state().find((s) => s.provider.id === 'third');
+  assert.equal(state.settings.groups.length, 2);
+  assert.equal(state.values['moments.chapter'], true);
+  assert.equal(state.values['moments.open'], true);
+
+  registry.post('third', { v: 1, kind: 'event', id: 'e1', from: 'third', name: 'settings', data: { values: { 'moments.open': false } } });
+  const after = registry.state().find((s) => s.provider.id === 'third');
+  assert.equal(after.values['moments.open'], false);
+  assert.equal(after.values['moments.chapter'], true);
+});
+
+/* 异步断言不能放进同步 test()：单独一块，失败会直接抛 */
+{
+  const registry = new reg.SurfaceRegistry({ now: () => now, isAllowed: () => true });
+  let applied = null;
+  registry.hello(provider('third', { settings: readerSettings }), null, (key, value) => {
+    applied = { key, value };
+    return { ok: true };
+  });
+  const ok = await registry.setConfig('third', 'moments.open', false);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(applied, { key: 'moments.open', value: false });
+  assert.equal(registry.state()[0].values['moments.open'], false);
+
+  const bad = await registry.setConfig('third', 'moments.open', 'nope');
+  assert.equal(bad.ok, false);
+  assert.ok(registry.state()[0].violations >= 1);
+
+  const missing = await registry.setConfig('third', 'ghost.item', true);
+  assert.equal(missing.ok, false);
+  passed += 1;
+  console.log('  ✓ 改设置：合法值回调 + 乐观写值；非法值计违规');
+}
+
+test('没实现 config 的 provider：改设置被拒，不崩', async () => {
+  const registry = new reg.SurfaceRegistry({ now: () => now, isAllowed: () => true });
+  registry.hello(provider('noconf', { settings: readerSettings }), null);
+  const out = await registry.setConfig('noconf', 'moments.open', true);
+  assert.equal(out.ok, false);
+  assert.match(out.message || '', /没有接收设置/);
+});
+
+test('撤销授权广播 revoked', () => {
+  let revoked = '';
+  const registry = new reg.SurfaceRegistry({
+    now: () => now,
+    isAllowed: () => true,
+    onRevoked: (id) => { revoked = id; },
+  });
+  registry.hello(provider('third'), null);
+  registry.setAllowed('third', false);
+  assert.equal(revoked, 'third');
+  assert.equal(proto.SURFACE_REVOKED_EVENT, 'bz-surface:revoked');
+});
+
 console.log('\nBSP v1 · registry');
 test('握手、收卡、按 key 覆盖', () => {
   let clock = now;

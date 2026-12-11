@@ -25,8 +25,13 @@ import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
 import { SurfaceHost } from './surface/host';
 import type { IslandIdleSummary, IslandStyle } from './surface/view';
-import type { BzSurfaceHostApi, SurfaceBlock, SurfaceCard } from './surface/protocol';
-import type { SurfaceEntry } from './surface/registry';
+import type {
+  BzSurfaceHostApi,
+  SettingsValue,
+  SurfaceActionResult,
+  SurfaceCard,
+} from './surface/protocol';
+import { RESERVED_PROVIDER_IDS } from './surface/protocol';
 import { TimelineStore } from './timeline/store';
 import {
   COMPANIONS,
@@ -117,9 +122,6 @@ interface DuplicateEntryGroup {
   dropped: StoredEntry[];
 }
 
-/** 应用内页的分组；只加新组，不改旧键 */
-export type IslandAppGroup = 'moments' | 'content' | 'actions' | 'scenes';
-
 /**
  * 空闲小组件的三张域卡：与 bz home 内置入口一一对应。
  * 名字在渲染时过 t()，这里只存中文键与 B1 域色。
@@ -129,47 +131,6 @@ const ISLAND_IDLE_DOMAINS: ReadonlyArray<{ key: string; name: string; icon: stri
   { key: 'bz-review', name: '复习', icon: 'list-checks', color: '#9B87E8' },
   { key: 'bz-bill', name: '记账', icon: 'wallet', color: '#86A77A' },
 ];
-
-/**
- * 某个应用的上岛设置。
- *
- * `allowed` 是应用总开关；其余分组是该应用声明的细项。第三方应用
- * 目前只用 `allowed`，等它声明 BSP 场景后再长内页；BZ Reader 先用
- * 完整的一套。这里刻意不做成 provider 私有字段——设置页只认这一份。
- */
-export interface IslandAppConfig {
-  allowed?: boolean;
-  moments?: Record<string, boolean>;
-  content?: Record<string, boolean>;
-  actions?: Record<string, boolean>;
-  scenes?: Record<string, boolean>;
-  motion?: 'full' | 'lite' | 'off';
-  dwell?: number;
-  privacy?: boolean;
-}
-
-/** BZ Reader 的默认上岛规则：和原型第一版一致，用户改过就以用户为准 */
-const READER_ISLAND_DEFAULTS: IslandAppConfig = {
-  allowed: true,
-  moments: { open: true, resume: true, chapter: false, blur: true },
-  content: { title: true, chapterName: true, progress: true, today: true, remain: true, stats: false },
-  actions: { pause: true, bookmark: true, focus: false, next: true },
-  scenes: { reader: true, brief: true },
-  motion: 'full',
-  dwell: 6,
-  privacy: true,
-};
-
-function defaultIslandApp(appId: string): IslandAppConfig {
-  if (appId !== 'bz-reader') return { allowed: true };
-  return {
-    ...READER_ISLAND_DEFAULTS,
-    moments: { ...READER_ISLAND_DEFAULTS.moments },
-    content: { ...READER_ISLAND_DEFAULTS.content },
-    actions: { ...READER_ISLAND_DEFAULTS.actions },
-    scenes: { ...READER_ISLAND_DEFAULTS.scenes },
-  };
-}
 
 export interface PluginData {
   copies?: CopyData[];
@@ -223,10 +184,11 @@ export interface PluginData {
   islandDwell?: number;
   /** 隐私模式：窗口失焦时把正文收起来 */
   islandPrivacy?: boolean;
-  /** 第三方 provider 的授权结果（bz 自家域不经过这里） */
+  /**
+   * provider 授权结果。自家域（bz-*）缺省允许、第三方缺省待授权；
+   * 这里只存用户显式改过的值，细化设置由插件自己保存。
+   */
   islandProviders?: Record<string, boolean>;
-  /** 应用级上岛设置：内置 / 第三方共用这一份；只存用户改过的字段 */
-  islandApps?: Record<string, IslandAppConfig>;
 }
 
 export interface CopyRuntime {
@@ -314,15 +276,9 @@ export default class BzHomePlugin extends Plugin {
         style: () => this.islandStyle,
         dwellMs: () => this.islandDwellMs,
         privacy: () => this.islandPrivacy,
-        privacyFor: (id) => this.islandAppConfig(id).privacy,
-        dwellMsFor: (id) => {
-          const sec = this.islandAppConfig(id).dwell;
-          return typeof sec === 'number' ? sec * 1000 : undefined;
-        },
         isProviderAllowed: (id) => this.isProviderAllowed(id),
         setProviderAllowed: (id, allowed) => this.setProviderAllowed(id, allowed),
       },
-      cardFilter: (entry) => this.islandCardFor(entry),
     });
     this.surface.install();
     this.register(() => this.surface.destroy());
@@ -2064,154 +2020,33 @@ export default class BzHomePlugin extends Plugin {
   }
 
   /**
-   * 应用级设置：只做浅合并 + 分组深合并，返回的是一份可直接改的副本。
-   * 不把 defaults 写回 data，用户没动过的项永远跟随默认值。
+   * 授权口径只有一条：bz 自家域装了就默认允许，第三方必须用户点头。
+   * `RESERVED_PROVIDER_IDS` 是唯一的名单，不掺任何插件的业务字段。
    */
-  islandAppConfig(appId: string): IslandAppConfig {
-    const base = defaultIslandApp(appId);
-    const raw = this.data.islandApps?.[appId];
-    if (!raw || typeof raw !== 'object') return base;
-    const merged: IslandAppConfig = {
-      ...base,
-      ...raw,
-      moments: { ...base.moments, ...(raw.moments || {}) },
-      content: { ...base.content, ...(raw.content || {}) },
-      actions: { ...base.actions, ...(raw.actions || {}) },
-      scenes: { ...base.scenes, ...(raw.scenes || {}) },
-    };
-    merged.allowed = raw.allowed !== false;
-    merged.motion = raw.motion === 'lite' || raw.motion === 'off' ? raw.motion : 'full';
-    merged.dwell = Number.isFinite(raw.dwell)
-      ? Math.min(30, Math.max(0, Math.round(Number(raw.dwell))))
-      : base.dwell;
-    merged.privacy = raw.privacy === undefined ? base.privacy : raw.privacy !== false;
-    return merged;
-  }
-
-  islandAppAllowed(appId: string): boolean {
-    if (appId.startsWith('bz-')) return this.islandAppConfig(appId).allowed !== false;
-    return this.isProviderAllowed(appId);
-  }
-
-  setIslandAppAllowed(appId: string, allowed: boolean): void {
-    if (!appId.startsWith('bz-')) {
-      this.setProviderAllowed(appId, allowed);
-      this.surface?.registry.setAllowed(appId, allowed);
-      this.surface?.refresh();
-      return;
-    }
-    const cfg = this.data.islandApps?.[appId] ?? {};
-    cfg.allowed = allowed;
-    this.data.islandApps = { ...(this.data.islandApps || {}), [appId]: cfg };
-    this.scheduleSave();
-    this.surface?.registry.setAllowed(appId, allowed);
-    this.surface?.refresh();
-  }
-
-  /** 应用内页的单行开关：`group.key` */
-  setIslandAppFlag(appId: string, group: IslandAppGroup, key: string, value: boolean): void {
-    const cfg = this.data.islandApps?.[appId] ?? {};
-    const bucket = { ...(cfg[group] || {}) };
-    bucket[key] = value;
-    cfg[group] = bucket;
-    this.data.islandApps = { ...(this.data.islandApps || {}), [appId]: cfg };
-    this.scheduleSave();
-    this.surface?.refresh();
-  }
-
-  /** 应用内页的动效 / 停留 / 隐私：取值和全局同口径 */
-  setIslandAppOption(appId: string, key: 'motion' | 'dwell' | 'privacy', value: string | number | boolean): void {
-    const cfg = this.data.islandApps?.[appId] ?? {};
-    if (key === 'motion') cfg.motion = value === 'lite' || value === 'off' ? value : 'full';
-    else if (key === 'dwell') cfg.dwell = Math.min(30, Math.max(0, Math.round(Number(value) || 0)));
-    else cfg.privacy = value !== false;
-    this.data.islandApps = { ...(this.data.islandApps || {}), [appId]: cfg };
-    this.scheduleSave();
-    this.surface?.refresh();
-  }
-
-  /**
-   * 按应用设置裁卡：只裁展示，不碰 provider 的原始卡。
-   * 现在先接 BZ Reader；第三方应用还没有声明细项，原样放行。
-   */
-  islandCardFor(entry: SurfaceEntry): SurfaceCard {
-    if (entry.provider.id !== 'bz-reader') return entry.card;
-    const cfg = this.islandAppConfig('bz-reader');
-    const content = cfg.content || {};
-    const moments = cfg.moments || {};
-    const actions = cfg.actions || {};
-    const keepText = (text: string): boolean => {
-      if (content.today === false && /今日|今天/.test(text)) return false;
-      if (content.remain === false && /剩余|预计/.test(text)) return false;
-      if (content.stats === false && /统计|累计|连续/.test(text)) return false;
-      if (moments.resume === false && /上次读到/.test(text)) return false;
-      return true;
-    };
-    const keepAction = (id: string): boolean => {
-      if (id === 'pause' && actions.pause === false) return false;
-      if (id === 'bookmark' && actions.bookmark === false) return false;
-      if (id === 'focus' && actions.focus === false) return false;
-      if (id === 'next' && actions.next === false) return false;
-      return true;
-    };
-    const blocks: SurfaceBlock[] = [];
-    for (const block of entry.card.blocks) {
-      if (block.type === 'title') {
-        if (content.title !== false) blocks.push(block);
-        continue;
-      }
-      if (block.type === 'progress') {
-        if (content.progress === false) continue;
-        blocks.push({
-          ...block,
-          label: content.chapterName === false ? undefined : block.label,
-        });
-        continue;
-      }
-      if (block.type === 'text') {
-        if (keepText(block.text)) blocks.push(block);
-        continue;
-      }
-      if (block.type === 'rows') {
-        const items = block.items.filter((item) => keepText(`${item.k}${item.v}`));
-        if (items.length) blocks.push({ ...block, items });
-        continue;
-      }
-      if (block.type === 'controls') {
-        const next = block.actions.filter((action) => keepAction(action.id));
-        if (next.length) blocks.push({ ...block, actions: next });
-        continue;
-      }
-      blocks.push(block);
-    }
-    if (!blocks.length) blocks.push({ type: 'text', text: t('内容已隐藏'), dim: true });
-    const nextActions = (entry.card.actions || []).filter((action) => keepAction(action.id));
-    let layout = entry.card.layout;
-    if (layout === 'brief' && cfg.scenes?.brief === false && cfg.scenes?.reader !== false) layout = 'reader';
-    else if (layout === 'reader' && cfg.scenes?.reader === false && cfg.scenes?.brief !== false) layout = 'brief';
-    return {
-      ...entry.card,
-      blocks,
-      actions: nextActions.length ? nextActions : undefined,
-      layout,
-    };
-  }
-
-  /** 第三方授权：bz 自家域在 registry 里直接放行，这里只存别人的选择 */
   isProviderAllowed(providerId: string): boolean {
-    if (providerId.startsWith('bz-')) return this.islandAppAllowed(providerId);
-    return this.data.islandProviders?.[providerId] === true;
+    const stored = this.data.islandProviders?.[providerId];
+    if (typeof stored === 'boolean') return stored;
+    return RESERVED_PROVIDER_IDS.includes(providerId);
   }
 
   setProviderAllowed(providerId: string, allowed: boolean): void {
-    if (providerId.startsWith('bz-')) {
-      this.setIslandAppAllowed(providerId, allowed);
-      return;
-    }
     const map = this.data.islandProviders ?? {};
     map[providerId] = allowed;
     this.data.islandProviders = map;
     this.scheduleSave();
+    this.surface?.registry.setAllowed(providerId, allowed);
+    /* 重新授权要让 provider 知道：它会停掉心跳等这件事 */
+    if (allowed) this.surface?.reannounceProvider(providerId);
+    this.surface?.refresh();
+  }
+
+  /** 设置页改一项：值不落在宿主，交给 provider 自己保存并重发卡 */
+  setProviderSetting(
+    providerId: string,
+    key: string,
+    value: SettingsValue,
+  ): Promise<SurfaceActionResult> {
+    return this.surface.setConfig(providerId, key, value);
   }
 
   /** 演示卡：设置页与命令都能叫出来，不依赖 bz Reader */
@@ -2455,13 +2290,8 @@ export default class BzHomePlugin extends Plugin {
         Object.entries(data.islandProviders).filter(([, v]) => typeof v === 'boolean'),
       ) as Record<string, boolean>
       : {};
-    data.islandApps = data.islandApps && typeof data.islandApps === 'object'
-      ? Object.fromEntries(
-        Object.entries(data.islandApps)
-          .filter(([id, v]) => id && v && typeof v === 'object')
-          .map(([id, v]) => [id, { ...(v as IslandAppConfig) }]),
-      ) as Record<string, IslandAppConfig>
-      : {};
+    /* 0.1.1 起细化设置由插件自己保存：清掉旧的 islandApps，避免死数据 */
+    delete (data as { islandApps?: unknown }).islandApps;
     data.density = data.density === 'comfort' ? 'comfort' : 'normal';
     data.headStyle = data.headStyle === 'week' || data.headStyle === 'none' ? data.headStyle : 'plate';
     data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
