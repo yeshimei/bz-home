@@ -35,6 +35,9 @@ export const UPDATE_STATE_KEY = 'bz-home:update-check:v1';
 export const REPO_URL = 'https://github.com/yeshimei/bz-home';
 export const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
+/** 教程与演示视频（B 站）；关于页与内测卡「去了解」共用这一条 */
+export const VIDEO_URL = 'https://www.bilibili.com/video/BV1wkC4zrE7Z';
+
 export interface UpdateState {
   /** 上次成功查到版本的时间，0 = 从没查到过 */
   checkedAt: number;

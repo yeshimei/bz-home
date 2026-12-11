@@ -508,8 +508,6 @@ export const EN: Record<string, string> = {
   '灵动岛：设置': 'Island: settings',
 
   /* ---------- 灵动岛 · 应用权限页 ---------- */
-  '视频还在制作当中，做好后会放到这里。':
-    'The video is still in production and will be posted here.',
   '灵动岛实时预览': 'Live island preview',
   '状态卡已暂停': 'Status cards paused',
   '关掉后所有应用暂停上岛，细化设置保留。':
@@ -654,7 +652,6 @@ export const EN: Record<string, string> = {
   '关掉这个开关，就只启用 bz home，首页保持原样。': 'Turn this off to only enable bz home and keep the home page as it is.',
   '当前只启用 bz home，bz 的首页不会被替换。': "bz home is only enabled; bz's home page stays as it is.",
   '接替 bz 的首页': "Take over bz's home page",
-  '路线图帖还没发，先在群里问一声': 'The roadmap post is not out yet — ask in the group',
   '切换：bz 首页是否交给 bz home': 'Toggle: hand bz home page over to bz home',
   '这个库里没有 bz，不需要切换': 'bz is not installed in this vault',
   'bz 的首页会直接打开 bz home': "bz's home page will open bz home directly",

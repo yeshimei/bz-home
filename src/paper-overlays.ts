@@ -11,7 +11,7 @@ import { entryGlyphHtml, hasIcon, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
 import { aboutPageHTML, type AboutState, type AboutView, type LogView, type PageLinks } from './pages';
 import { t } from './i18n';
-import { REPO_URL, RELEASES_URL } from './data/plugin-update';
+import { REPO_URL, RELEASES_URL, VIDEO_URL } from './data/plugin-update';
 import type { EntryTargetKind } from './registry';
 import {
   TARGET_COLOR,
@@ -730,7 +730,7 @@ export class PaperOverlay {
   private pageLinks(): PageLinks {
     return {
       repo: REPO_URL,
-      video: 'https://www.bilibili.com/video/BV1tK4E6KE1B',
+      video: VIDEO_URL,
       releases: RELEASES_URL,
       sponsor: 'https://wzyp.cn/shop/IFCEI5I3',
       qqGroup: this.plugin.qqGroupNumber(),
@@ -1317,15 +1317,11 @@ export class PaperOverlay {
     if (ext) {
       const links = this.pageLinks();
       const key = ext.dataset.ext || '';
-      // 视频教程还没做完：先给一句提示，不放空链接
-      if (key === 'video') {
-        new Notice(t('视频还在制作当中，做好后会放到这里。'));
-        return;
-      }
       const url = key === 'github' ? links.repo
-        : key === 'sponsor' ? links.sponsor
-          : key === 'releases' ? links.releases
-            : '';
+        : key === 'video' ? links.video
+          : key === 'sponsor' ? links.sponsor
+            : key === 'releases' ? links.releases
+              : '';
       if (url) window.open(url, '_blank', 'noopener');
       return;
     }

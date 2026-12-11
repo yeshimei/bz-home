@@ -9,9 +9,9 @@
  * 多一条提示：激活后 bz 的首页路由直接指向 bz home，右侧开关决定要不要接替。
  * ============================================================ */
 import nacl from 'tweetnacl';
-import { Notice } from 'obsidian';
 import { brandHtml, iconHtml } from './panel';
 import { t } from './i18n';
+import { VIDEO_URL } from './data/plugin-update';
 
 export type ActivationKind = 'beta' | 'patron';
 
@@ -60,10 +60,9 @@ const QQ_GROUP = '1130883117';
 const SPONSOR_URL = 'https://wzyp.cn/shop/IFCEI5I3';
 
 /**
- * QQ 频道 · 路线图里「bz home」那条帖子。
- * 帖子还没发，先留空：点「去了解 bz home」只提一句，不会跳到错地址。
+ * 内测卡「去了解 bz home」的落点：教程与演示视频，和关于页的视频入口同一条。
  */
-export const ROADMAP_POST = '';
+const LEARN_URL = VIDEO_URL;
 
 export function resolveActivationCode(raw: string): ActivationRecord | null {
   const beta = resolveBetaCode(raw);
@@ -294,8 +293,7 @@ export class ActivationGate {
       }, 1400);
     });
     layer.querySelector('[data-act-learn]')?.addEventListener('click', () => {
-      if (ROADMAP_POST) window.open(ROADMAP_POST, '_blank', 'noopener');
-      else new Notice(t('路线图帖还没发，先在群里问一声'));
+      window.open(LEARN_URL, '_blank', 'noopener');
     });
     layer.querySelector('[data-act-sponsor]')?.addEventListener('click', (e) => {
       e.preventDefault();
