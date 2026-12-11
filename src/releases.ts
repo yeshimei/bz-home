@@ -109,13 +109,6 @@ export const RELEASES: Release[] = [
           en: 'Long-press to reorder in the header, status bar and bottom bar while a click still opens; float corners resize within the viewport; the week strip filters by day.',
         },
       },
-      {
-        k: { zh: '更新', en: 'Updates' },
-        t: {
-          zh: '启动后后台检查新版本，24 小时最多一次；有新版本时在入口清单上方显示可关闭的提示条。',
-          en: 'A background version check at most once every 24 hours; a new version shows a dismissible bar above the entry list.',
-        },
-      },
     ],
   },
   {
