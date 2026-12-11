@@ -1756,7 +1756,9 @@ export default class BzHomePlugin extends Plugin {
           };
         });
 
-    const hot = this.hotCount(copyId);
+    /* 头部口径要和卡片一致：卡片有动静但时间线 hotCount 是 0 时，不能写「还没有动静」 */
+    const liveCount = domains.filter((d) => d.live).length;
+    const hot = Math.max(this.hotCount(copyId), liveCount);
     const now = new Date();
     const date = `${now.getMonth() + 1}.${now.getDate()} 周${'日一二三四五六'[now.getDay()]}`;
     return {
