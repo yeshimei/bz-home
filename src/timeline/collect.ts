@@ -407,12 +407,20 @@ function diaryDayFormats(app: App): string[] {
   return out;
 }
 
+/** 本文件只用到 moment 的两个方法；obsidian 的 moment 在部分类型环境里会被推断成 any，先收口再调用。 */
+interface MomentLike {
+  isValid(): boolean;
+  format(fmt: string): string;
+}
+const momentUnknown: unknown = moment;
+const parseMoment = momentUnknown as (input: string, fmt: string, strict: boolean) => MomentLike;
+
 function dayDateFromStamp(stamp: string, formats: string[]): string | null {
   const raw = String(stamp || '').replace(/\\/g, '/').trim();
   if (!raw) return null;
   for (const fmt of formats) {
     try {
-      const m = moment(raw, fmt, true);
+      const m = parseMoment(raw, fmt, true);
       if (m.isValid() && m.format(fmt).trim() === raw) return m.format('YYYY-MM-DD');
     } catch {
       /* 换下一个格式 */

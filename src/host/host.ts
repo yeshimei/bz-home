@@ -419,8 +419,8 @@ export class HostManager {
     if (!Platform.isMobile && this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
     else {
       root.classList.remove('bz-home-host--positioned');
-      root.style.left = '';
-      root.style.top = '';
+      root.style.removeProperty('left');
+      root.style.removeProperty('top');
     }
     this.raiseFloat();
     this.observeFloatResize(root);
@@ -459,8 +459,8 @@ export class HostManager {
   private clearFloatSize(root: HTMLElement): void {
     const panel = root.querySelector<HTMLElement>('.bzhm-panel');
     if (!panel) return;
-    panel.style.width = '';
-    panel.style.height = '';
+    panel.style.removeProperty('width');
+    panel.style.removeProperty('height');
   }
 
   /** 浮窗尺寸按视口收一下：桌面存的是 840×600（与原型一致），手机 390 宽不能照搬；
@@ -758,7 +758,8 @@ export class HostManager {
       existing = undefined;
     }
     const leaf: WorkspaceLeaf = existing ?? this.app.workspace.getLeaf('tab');
-    if (existing) void this.app.workspace.revealLeaf(existing);
+    // setActiveLeaf 自 0.16 起就是 (leaf, {focus}) => void，比 revealLeaf 的 Promise 重载更老更稳
+    if (existing) this.app.workspace.setActiveLeaf(existing, { focus: true });
     else await leaf.setViewState({ type: this.viewType, active: true });
     await this.ensureView(leaf);
     if (leaf.view instanceof HomeView) this.attachToView(leaf.view);
@@ -790,8 +791,8 @@ export class HostManager {
     if (root.parentElement !== view.contentEl) view.contentEl.appendChild(root);
     root.classList.add('bz-home-host--embedded');
     root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--edge', 'bz-home-host--pop');
-    root.style.left = '';
-    root.style.top = '';
+    root.style.removeProperty('left');
+    root.style.removeProperty('top');
     this.clearFloatSize(root);
     this.hideFloat();
     this.installGrip(root);
@@ -1053,8 +1054,8 @@ export class HostManager {
       if (root.parentElement !== panel) {
         root.classList.add('bz-home-host--edge');
         root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--pop');
-        root.style.left = '';
-        root.style.top = '';
+        root.style.removeProperty('left');
+        root.style.removeProperty('top');
         this.clearFloatSize(root);
         panel.appendChild(root);
         this.hideFloat();
@@ -1094,8 +1095,8 @@ export class HostManager {
     if (root.parentElement !== panel) {
       root.classList.add('bz-home-host--edge');
       root.classList.remove('bz-home-host--float', 'bz-home-host--positioned', 'bz-home-host--pop');
-      root.style.left = '';
-      root.style.top = '';
+      root.style.removeProperty('left');
+      root.style.removeProperty('top');
       this.clearFloatSize(root);
       panel.appendChild(root);
       this.installGrip(root);
@@ -1688,8 +1689,8 @@ export class HostManager {
     document.body.appendChild(layer);
     root.classList.add('bz-home-host--pop');
     root.classList.remove('bz-home-host--float', 'bz-home-host--embedded', 'bz-home-host--edge', 'bz-home-host--positioned');
-    root.style.left = '';
-    root.style.top = '';
+    root.style.removeProperty('left');
+    root.style.removeProperty('top');
     this.clearFloatSize(root);
     this.panel.setHost(kind, kindLabel(kind));
     this.kind = kind;
@@ -2472,7 +2473,7 @@ export class HostManager {
     const land = (): void => {
       if (landed || token !== this.morphToken) return;
       landed = true;
-      ghost.style.willChange = '';
+      ghost.style.removeProperty('will-change');
       ghost.remove();
       if (this.morphEl === ghost) this.morphEl = null;
       panel.classList.remove('bzhm-panel--waiting');

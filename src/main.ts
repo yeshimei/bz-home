@@ -346,7 +346,7 @@ export default class BzHomePlugin extends Plugin {
     this.registerEvent(this.app.vault.on('rename', onVaultChanged));
 
     for (const copy of this.data.copies || []) this.createRuntime(copy);
-    const firstCopy = this.copies.keys().next().value as string | undefined;
+    const [firstCopy] = this.copies.keys();
     this.activeId = this.data.active && this.copies.has(this.data.active)
       ? this.data.active
       : (firstCopy || 'main');
@@ -802,7 +802,7 @@ export default class BzHomePlugin extends Plugin {
     this.copies.delete(copyId);
     this.data.copies = (this.data.copies || []).filter((c) => c.id !== copyId);
     if (this.activeId === copyId) {
-      const next = this.copies.keys().next().value as string | undefined;
+      const [next] = this.copies.keys();
       this.activeId = next || 'main';
     }
     this.scheduleSave();
