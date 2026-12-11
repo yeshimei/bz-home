@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="bz home">
+  <title>bz home · 深墨屋形字标</title>
+  <rect x="1" y="1" width="94" height="94" rx="22" fill="#1F1D1A" stroke="#3A3733" stroke-width="1.5"/>
+  <g fill="none" stroke="#E8703F" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M25 48 L48 27 L71 48"/>
+    <path d="M33 44 V73 H63 V44"/>
+    <path d="M42 73 V60 H54 V73"/>
+  </g>
+</svg>
