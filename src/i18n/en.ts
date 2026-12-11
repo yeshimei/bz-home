@@ -166,17 +166,11 @@ export const EN: Record<string, string> = {
 
   /* ---------- 关于 / 更新日志 ---------- */
   'v{version} · 可停靠的入口面板': 'v{version} · a dockable entry panel',
-  '本身不渲染任何域内容，只把读书、复习、记账和 Obsidian 命令收进一页入口。面板可以停靠到浮窗、侧栏、底栏、图标区、页眉等 11 种形态。':
-    'It renders no domain content of its own: reading, review, ledger and Obsidian commands all sit on one page of entries. The panel docks as a float, side pane, bottom bar, ribbon icon, header icon and seven other forms.',
   '按版本看新增、改进与修复；路线图、反馈也在里面':
     'New, improved and fixed by version, plus roadmap and feedback',
   '赞赏码、赞助人入口与支持者名单': 'Tip code, patron link and supporter list',
   '路线图': 'Roadmap',
   '在做、计划和探索中的事，按主题排': 'What is in progress, planned or being explored, grouped by theme',
-  '11 种形态': '11 forms',
-  '多副本独立停靠': 'Independent copies',
-  '全局命令入口': 'Command entries',
-  'MIT · 叫我包仔 · 免费插件': 'MIT · yeshimei · free plugin',
   '更新日志': 'Release notes',
   '新增': 'New',
   '改进': 'Improved',
@@ -313,8 +307,6 @@ export const EN: Record<string, string> = {
   '显示时间线': 'Show timeline',
   '打开面板时把各入口的动作汇进右栏（只读、不动数据）':
     'Collect each entry action into the right column when the panel opens (read-only, nothing is written)',
-  '面板先出壳，时间线在后台按域现算，算完一个域就补一段；不抓正文、不写数据，也不补假数据。':
-    'The panel appears first; the timeline is computed per domain in the background and fills in as each domain finishes. It never reads body text, writes data or pads with fake rows.',
   '导出 JSON': 'Export JSON',
   '清空记录': 'Clear records',
   '清空时间线': 'Clear timeline',
@@ -507,7 +499,6 @@ export const EN: Record<string, string> = {
   /* ---------- 灵动岛 · 应用权限页 ---------- */
   '视频还在制作当中，做好后会放到这里。':
     'The video is still in production and will be posted here.',
-  '管理谁可以上岛，以及上岛后露出什么。': 'Choose which apps can land, and what they show.',
   '灵动岛实时预览': 'Live island preview',
   '状态卡已暂停': 'Status cards paused',
   '关掉后所有应用暂停上岛，细化设置保留。':
@@ -520,10 +511,6 @@ export const EN: Record<string, string> = {
   '第三方插件': 'Third-party plugins',
   '由插件作者提供能力，BZ Home 只负责授权与仲裁':
     'Capabilities come from the plugin author; BZ Home only handles permission and arbitration.',
-  '应用总开关只控制“能不能上岛”。点应用这一行进入内页，再决定它在岛上出现什么、能做什么。':
-    'The app switch only controls whether it can land. Open the row to decide what it shows and what it can do.',
-  '走和第三方完全相同的握手、限额与仲裁。':
-    'Uses the same handshake, quotas, and arbitration as a third party.',
   '打开 {name} 的灵动岛设置': 'Open island settings for {name}',
   '应用筛选': 'App filter',
   '等待接入': 'Waiting for integration',
@@ -592,8 +579,6 @@ export const EN: Record<string, string> = {
   '总开关已关闭，下面的细分设置会保留，但暂不生效。':
     'The master switch is off. Detail settings are kept but will not apply.',
   '所有改动即时生效': 'Changes apply immediately',
-  '所有改动即时生效。关闭设置不会丢失，下一次上岛直接按这套规则走。':
-    'Changes apply immediately. Closing settings does not lose them; the next card follows these rules.',
   '第三方应用只开放通用权限': 'Third-party apps expose general permission only',
   '第三方内页': 'Third-party detail',
   '还没接入灵动岛': 'Not integrated with the island yet',
