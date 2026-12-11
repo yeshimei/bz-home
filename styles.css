@@ -6591,8 +6591,6 @@ body[data-bzhm-motion="lite"] .bzhm-minimal-orb {
 .bzhm-island-app-chev svg { width: 13px; height: 13px; }
 .bzhm-island-back svg { width: 13px; height: 13px; }
 .bzhm-island-app:hover .bzhm-island-app-chev { transform: translateX(2px); opacity: .9; }
-.bzhm-island-demo-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-.bzhm-island-demo-row span { font-size: 9px; color: var(--dim); opacity: .72; }
 
 /* 应用内页 */
 .bzhm-island-back {

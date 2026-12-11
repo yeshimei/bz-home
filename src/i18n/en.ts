@@ -455,9 +455,6 @@ export const EN: Record<string, string> = {
   '还没有插件连上来。bz Reader 会在读书时自动出现。':
     'No plugin has connected yet. bz Reader shows up while you read.',
   '试一下': 'Try it',
-  '发一张演示卡': 'Send a demo card',
-  '演示卡走的是和第三方完全相同的协议：握手、限额、仲裁、动作回调。':
-    'The demo card uses the same protocol as a third party: handshake, quotas, arbitration, action callbacks.',
   '在线': 'Online',
   '待授权': 'Needs permission',
   '已熔断': 'Muted',

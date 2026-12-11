@@ -1046,7 +1046,6 @@ export class PaperOverlay {
       </div>
       ${showBuiltins ? `<div class="bzhm-island-group-label">${t('BZ 内置')} <span>${builtins.length}</span></div>${builtinRows}` : ''}
       ${showThird && third.length ? `${thirdLabel}${thirdRows}` : ''}
-      <div class="bzhm-island-demo-row"><button type="button" class="bzhm-mdl-btn" data-island-demo>${this.islandIcon('sparkles', 12)}${t('发一张演示卡')}</button></div>
     </div>`;
   }
 
@@ -1463,11 +1462,6 @@ export class PaperOverlay {
     }
     if (target.closest('[data-split-reset]')) {
       this.plugin.resetSplit(this.copyId);
-      this.renderSettings(true);
-      return;
-    }
-    if (target.closest('[data-island-demo]')) {
-      this.plugin.pushIslandDemo();
       this.renderSettings(true);
       return;
     }
