@@ -4,6 +4,9 @@
  * 在线数据（bz 主仓的 bzr-data.json）里的 changelog 属于 bz Reader，
  * Home 的版本记录跟着自己的发版节奏走，所以留在包体里；两者都只做
  * 「新增 / 改进 / 修复」三段，与 Reader 的版式一致。
+ *
+ * 0.1.0 是首个公开版本，只写「新增」：介绍插件从诞生起就有的重要功能，
+ * 不列优化与修复。
  */
 
 export interface L10nText {
@@ -30,56 +33,87 @@ export const RELEASES: Release[] = [
     date: '2026-12-11',
     add: [
       {
-        k: { zh: '内测版', en: 'Beta' },
+        k: { zh: '定位', en: 'What it is' },
         t: {
-          zh: 'bz home 首个内测版：功能和界面还在打磨，遇到问题欢迎在设置里反馈。',
-          en: 'The first beta of bz home: features and UI are still being polished; report issues from Settings.',
+          zh: 'bz home 是一个可停靠的「入口清单」，不渲染任何插件的内容，只负责把入口收在一页、按你的习惯停靠。',
+          en: 'bz home is a dockable entry list: it renders no plugin content of its own, it just collects entries on one page and docks the way you want.',
         },
       },
       {
         k: { zh: '形态', en: 'Forms' },
         t: {
-          zh: '一份入口面板可以停在浮窗、左右栏、标签页、底栏、灵动岛、贴边、图标区、状态栏与页眉，共 11 种形态。',
-          en: 'One entry panel can dock as a float window, left/right pane, tab, bottom bar, island, edge strip, ribbon, status bar or header — 11 forms in all.',
+          zh: '一份入口面板可以停在浮窗、左右栏、标签页、底栏、灵动岛、左右贴边、图标区、状态栏与页眉，共 11 种形态；拖动横杠或缩略入口即可换形，同一份面板只搬不重建，滚动位置不丢。',
+          en: 'One entry panel can dock as a float window, left/right pane, tab, bottom bar, island, edge strip, ribbon, status bar or header — 11 forms in all; drag the grip or a compact host to switch, and the same DOM moves so scroll position survives.',
         },
       },
       {
         k: { zh: '入口', en: 'Entries' },
         t: {
-          zh: '笔记、文件、图片、视频、链接、脚本与全部 Obsidian 命令都能收进一页；内置读书、复习、记账三条配套入口，未装时可一键安装。',
-          en: 'Notes, files, images, videos, links, scripts and every Obsidian command can live on one page, with built-in entries for Reader, Review and Bill that can be installed in one click.',
+          zh: '笔记、文件、图片、视频、链接、脚本与全部 Obsidian 命令都能收进一页；文件按类型交给 Reader、预览或系统打开，库内脚本运行前确认。',
+          en: 'Notes, files, images, videos, links, scripts and every command can live on one page; files open in Reader, the preview or the system by type, and vault scripts ask before running.',
+        },
+      },
+      {
+        k: { zh: '配套', en: 'Companions' },
+        t: {
+          zh: '内置读书、复习、记账三条配套入口，未安装时可从入口一键安装，GitHub 主通道、码云备用。',
+          en: 'Built-in entries for Reader, Review and Bill; a missing companion installs from the entry in one click, GitHub first with the Gitee mirror as fallback.',
+        },
+      },
+      {
+        k: { zh: '副本', en: 'Copies' },
+        t: {
+          zh: '支持多份副本，每份独立保存形态、浮窗位置与尺寸、入口显隐；一份停侧栏、一份当浮窗，互不干扰。',
+          en: 'Multiple copies, each keeping its own form, float position and size, and hidden entries; one in the sidebar and one floating never interfere.',
+        },
+      },
+      {
+        k: { zh: '灵动岛', en: 'Island' },
+        t: {
+          zh: '灵动岛既是入口，也是最小的状态面板；空闲时展开「今天」，三个域卡给出今天的打开次数与最近一次动作。',
+          en: 'The island is both an entry and the smallest status surface; at rest it opens Today, with three domain cards showing today’s opens and the most recent action.',
+        },
+      },
+      {
+        k: { zh: '协议', en: 'Protocol' },
+        t: {
+          zh: '内置 BSP v1，任何插件都能向灵动岛推状态卡；授权闸、16 KiB / 3 卡 / 每秒 2 条的限流、动作超时与熔断都在宿主侧完成。',
+          en: 'BSP v1 is built in, so any plugin can push status cards to the island; the trust prompt, 16 KiB / 3 cards / 2 per second limits, action timeout and circuit breaker all live on the host.',
+        },
+      },
+      {
+        k: { zh: '时间线', en: 'Timeline' },
+        t: {
+          zh: '只读记录最近打开或运行过的入口，7 / 30 / 90 天三档，可导出 JSON，不复制笔记正文。',
+          en: 'A read-only record of entries you opened or ran, in 7 / 30 / 90 day ranges, exportable as JSON, never copying note bodies.',
+        },
+      },
+      {
+        k: { zh: '设置', en: 'Settings' },
+        t: {
+          zh: '常规、入口、时间线三页纸感设置层；Obsidian 原生设置页只保留一个「打开 bz home 设置」按钮。',
+          en: 'A paper-styled settings layer with General, Entries and Timeline; the native settings tab keeps a single “Open bz home settings” button.',
         },
       },
       {
         k: { zh: '语言', en: 'Language' },
         t: {
           zh: '界面支持中文与英文，默认跟随 Obsidian 语言，也可以在设置里手动切换。',
-          en: 'The interface supports Chinese and English, follows Obsidian by default, and can be switched manually in Settings.',
+          en: 'English and Chinese interface, following Obsidian by default and switchable in Settings.',
         },
       },
-    ],
-    imp: [
-      {
-        k: { zh: '设置', en: 'Settings' },
-        t: {
-          zh: '关于、更新日志、路线图、功能建议、问题反馈与支持作者都收进设置层；启动后后台查一次新版本，每个版本只提醒一次。',
-          en: 'About, changelog, roadmap, feature requests, bug reports and supporters all live inside the settings layer; a background update check runs once per version.',
-        },
-      },
-      {
-        k: { zh: '面板', en: 'Panel' },
-        t: {
-          zh: '头行三档停靠、页眉 / 状态栏 / 底栏长按排序、灵动岛与底栏精简、周历按天筛选、浮窗双下角缩放，以及设置里的 BZ 专区。',
-          en: 'Three-stop header docking, long-press sorting in the header, status bar and bottom bar, slimmer island and bottom bar, day filtering in the week strip, corner resizing for floats, and the BZ section in Settings.',
-        },
-      },
-    ],
-    fix: [
       {
         k: { zh: '手势', en: 'Gestures' },
         t: {
-          zh: '修复底栏排序挤动隐藏入口、组合手势未清理、缩放手柄可把面板拉出视口、拖动缺指针捕获等问题。',
-          en: 'Fixed bottom-bar sorting disturbing hidden entries, shared gesture cleanup, resize handles pulling the panel out of view, and missing pointer capture while dragging.',
+          zh: '页眉图标、状态栏与底栏长按即可拖动排序，单击仍是打开；浮窗双下角缩放并限制在视口内；周历可按天筛选。',
+          en: 'Long-press to reorder in the header, status bar and bottom bar while a click still opens; float corners resize within the viewport; the week strip filters by day.',
+        },
+      },
+      {
+        k: { zh: '更新', en: 'Updates' },
+        t: {
+          zh: '启动后后台检查新版本，24 小时最多一次；有新版本时在入口清单上方显示可关闭的提示条。',
+          en: 'A background version check at most once every 24 hours; a new version shows a dismissible bar above the entry list.',
         },
       },
     ],
