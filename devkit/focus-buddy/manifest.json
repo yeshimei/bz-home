@@ -1,0 +1,9 @@
+{
+  "id": "focus-buddy",
+  "name": "Focus Buddy",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "一个独立的第三方 BSP v1 provider：把专注计时放到 bz home 灵动岛。",
+  "author": "bz home devkit",
+  "isDesktopOnly": false
+}

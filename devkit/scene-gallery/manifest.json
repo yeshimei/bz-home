@@ -1,0 +1,9 @@
+{
+  "id": "scene-gallery",
+  "name": "Scene Gallery",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Push every bz home SceneKit layout onto the island for demos and visual regression.",
+  "author": "bz home devkit",
+  "isDesktopOnly": false
+}

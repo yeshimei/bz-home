@@ -6,7 +6,8 @@
  */
 import { App, Notice, setIcon } from 'obsidian';
 import type BzHomePlugin from './main';
-import { entryGlyphHtml, iconHtml } from './panel';
+import type { IslandAppGroup } from './main';
+import { entryGlyphHtml, hasIcon, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
 import { aboutPageHTML, type AboutState, type AboutView, type LogView, type PageLinks } from './pages';
 import { t } from './i18n';
@@ -24,6 +25,9 @@ import {
 } from './targets';
 import type { IndexEntry, IndexKind } from './vault-index';
 import { debounce } from './vault-index';
+import { badgeCount, type ArbiterResult } from './surface/arbiter';
+import { sceneOfCard, sceneSpec } from './surface/scene-kit';
+import type { SurfaceEntry } from './surface/registry';
 
 interface AddCandidate {
   key: string;
@@ -60,6 +64,31 @@ const GROUP_ORDER: Array<{ index: IndexKind; kind: EntryTargetKind; n: string; t
 
 const SPLIT_KEY = 'bz-home-panel-split';
 
+/**
+ * 灵动岛应用清单的稳定顺序。内置三项先写死：它们没连上 BSP 时也要在设置里
+ * 有一行，用户才知道「装了但还没接入」；第三方只从运行中的 provider 里长。
+ */
+const BUILTIN_ISLAND_APPS = [
+  { id: 'bz-reader', name: 'BZ Reader', icon: 'book-open', color: '#C9A46B', sub: '读书时把书名、章节和进度送上来' },
+  { id: 'bz-review', name: 'BZ Review', icon: 'repeat', color: '#7C5CD6', sub: '到期复习还没接入灵动岛' },
+  { id: 'bz-bill', name: 'BZ Bill', icon: 'wallet', color: '#5F7F57', sub: '记账与流水还没接入灵动岛' },
+] as const;
+
+interface IslandAppView {
+  id: string;
+  name: string;
+  vendor: 'bz' | 'third';
+  version: string;
+  icon: string;
+  color: string;
+  sub: string;
+  integrated: boolean;
+  allowed: boolean;
+  pending: boolean;
+  cards: number;
+  installed: boolean;
+}
+
 function escapeHtml(s: unknown): string {
   return String(s ?? '')
     .replace(/&/g, '&amp;')
@@ -86,6 +115,11 @@ export class PaperOverlay {
   private returnTo: 'add' | 'settings' | null = null;
   private addQuery = '';
   private setTab = 'general';
+  /** 灵动岛的二级页：空 = 应用列表，否则是某个应用的内页 */
+  private islandAppId = '';
+  private islandFilter: 'all' | 'builtin' | 'third' = 'all';
+  private islandRevokeConfirm = false;
+  private islandFootTimer = 0;
   /** 设置页「关于」的内部二级页 / 更新日志的视图与版本下标 */
   private aboutView: AboutView = 'home';
   private logView: LogView = 'log';
@@ -146,8 +180,11 @@ export class PaperOverlay {
     this.returnTo = back;
     this.mode = 'settings';
     this.setTab = tab;
+    this.islandAppId = '';
+    this.islandRevokeConfirm = false;
     if (tab !== 'about') this.aboutView = 'home';
     this.settingsScroll = 0;
+    if (tab === 'island') this.plugin.copies.get(this.copyId)?.host.collapseIsland();
     this.mount(this.settingsHTML(), opts);
   }
 
@@ -309,7 +346,7 @@ export class PaperOverlay {
     } else if (kind === 'tab') {
       el = this.layer.querySelector(`[data-set-tab="${this.cssEscape(rest)}"]`);
     }
-    el?.focus();
+    el?.focus({ preventScroll: true });
   }
 
   private cssEscape(s: string): string {
@@ -653,11 +690,12 @@ export class PaperOverlay {
       ${this.modalHead(t('设置'))}
       <div class="bzhm-set-shell">
         <nav class="bzhm-set-nav" aria-label="${t('设置分组')}">
-          ${tabs.map((tab) => `<button type="button" class="bzhm-set-tab${this.setTab === tab.id ? ' bzhm-is-on' : ''}" data-set-tab="${tab.id}">${iconHtml(tab.i, 14)}<span>${tab.n}</span>${tab.c ? `<span class="bzhm-set-count">${tab.c}</span>` : ''}</button>`).join('')}
+          ${tabs.map((tab) => `<button type="button" class="bzhm-set-tab${this.setTab === tab.id ? ' bzhm-is-on' : ''}" data-set-tab="${tab.id}">${this.islandIcon(tab.i, 14)}<span>${tab.n}</span>${tab.c ? `<span class="bzhm-set-count">${tab.c}</span>` : ''}</button>`).join('')}
         </nav>
         <div class="bzhm-set-pane bzhm-noscroll">${this.settingsPaneHTML()}</div>
       </div>
       <div class="bzhm-mdl-foot">
+        <span class="bzhm-set-footnote" data-set-footnote>${t('所有改动即时生效')}</span>
         <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>${t('完成')}</button></div>
     </div>`;
   }
@@ -753,55 +791,378 @@ export class PaperOverlay {
   }
 
   private islandPaneHTML(): string {
-    const providers = this.plugin.surface.providerStates();
-    const live = this.plugin.surface.snapshot();
-    const rows = providers.map((state) => {
-      const p = state.provider;
-      const status = state.mutedUntil > Date.now()
-        ? `<span class="bzhm-island-state is-warn">${t('已熔断')}</span>`
-        : state.pending
-          ? `<span class="bzhm-island-state is-warn">${t('待授权')}</span>`
-          : state.cards > 0
-            ? `<span class="bzhm-island-state">${t('{n} 张卡', { n: state.cards })}</span>`
-            : `<span class="bzhm-island-state is-dim">${t('在线')}</span>`;
-      const sw = this.switchHTML(`provider:${p.id}`, state.allowed, t('允许 {name} 上岛', { name: p.name }));
-      return `<div class="bzhm-island-prov">
-        <span class="bzhm-island-prov-ic" style="color:${escapeHtml(p.accent || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(p.accent || '#6E56CF')} 12%, transparent)">${iconHtml(p.icon || 'box', 13)}</span>
-        <div class="bzhm-island-prov-main"><b>${escapeHtml(p.name)}</b><span>${escapeHtml(p.id)} · v${escapeHtml(p.version)}</span></div>
-        ${status}${sw}
-      </div>`;
-    }).join('');
+    if (this.islandAppId) return this.islandAppPaneHTML(this.islandAppId);
+    return this.islandAppListHTML();
+  }
 
-    return `<div class="bzhm-set-pane-head"><h4>${t('灵动岛')}</h4></div>
-      <div class="bzhm-island-preview" data-style="${this.plugin.islandStyle}">
-        <span class="bzhm-island-preview-dots"><i></i><i></i><i></i></span>
-        <b>02:34</b><i class="bzhm-island-preview-div"></i>
-        <span>${live.count > 0 ? t('{n} 张卡在岛上', { n: live.count }) : t('今天还没有动静')}</span>
+  /** 设置页 / 应用内页共用的应用清单：内置固定三项，第三方从运行中的 provider 长出来 */
+  /** 设置层的图标：先走面板同一套 20×20，未知名字交给 Lucide 槽位 */
+  private islandIcon(name: string, size = 14): string {
+    const alias: Record<string, string> = {
+      'book-open': 'book',
+      'chevron-right': 'chevRight',
+      'chevron-left': 'chevLeft',
+      'refresh-cw': 'repeat',
+      sparkles: 'plugin',
+      smartphone: 'phone',
+    };
+    const next = alias[name] || name;
+    if (hasIcon(next)) return iconHtml(next, size);
+    return `<span data-bz-lucide="${escapeHtml(name || 'plugin')}" aria-hidden="true"></span>`;
+  }
+
+  private islandApps(): IslandAppView[] {    const states = this.plugin.surface.providerStates();
+    const providerById = new Map(states.map((state) => [state.provider.id, state]));
+    const manifests = (this.app as unknown as {
+      plugins?: { manifests?: Record<string, { version?: string } | undefined> };
+    }).plugins?.manifests || {};
+    const builtin = BUILTIN_ISLAND_APPS.map((app) => {
+      const state = providerById.get(app.id);
+      const installed = !!manifests[app.id] || !!state;
+      const integrated = app.id === 'bz-reader' && installed;
+      return {
+        id: app.id,
+        name: app.name,
+        vendor: 'bz' as const,
+        version: String(state?.provider.version || manifests[app.id]?.version || ''),
+        icon: app.icon,
+        color: app.color,
+        sub: app.sub,
+        integrated,
+        allowed: this.plugin.islandAppAllowed(app.id),
+        pending: !!state?.pending,
+        cards: state?.cards || 0,
+        installed,
+      };
+    });
+    const third = states
+      .filter((state) => !state.provider.id.startsWith('bz-'))
+      .map((state) => ({
+        id: state.provider.id,
+        name: state.provider.name,
+        vendor: 'third' as const,
+        version: state.provider.version,
+        icon: state.provider.icon || 'box',
+        color: state.provider.accent || '#6E56CF',
+        sub: `第三方 · ${state.cards > 0 ? `${state.cards} 张卡在岛上` : '已连接'}`,
+        integrated: true,
+        allowed: state.allowed,
+        pending: state.pending,
+        cards: state.cards,
+        installed: true,
+      }));
+    return [...builtin, ...third.sort((a, b) => a.name.localeCompare(b.name))];
+  }
+
+  private islandStatus(app: IslandAppView): { text: string; cls: string } {
+    if (!app.installed) return { text: t('未安装'), cls: 'is-soon' };
+    if (!app.integrated) return { text: t('未接入'), cls: 'is-soon' };
+    if (!this.plugin.islandEnabled) return { text: t('已暂停'), cls: 'is-paused' };
+    if (app.pending) return { text: t('待授权'), cls: 'is-warn' };
+    if (!app.allowed) return { text: t('已关闭'), cls: 'is-paused' };
+    if (app.cards > 0) return { text: t('正在使用'), cls: 'is-live' };
+    return { text: t('已授权'), cls: 'is-live' };
+  }
+
+  /**
+   * 设置页预览不是另画一颗胶囊，而是把真实岛当前 DOM 克隆进来。
+   * 这样标题、副标题、角标、进度环、当前时间和三套皮肤都跟岛上同一份，
+   * 不会再出现「预览 02:34，岛上却是另一张卡」的假预览。
+   */
+  private islandPreviewHTML(): string {
+    const live = this.plugin.surface.snapshot();
+    const on = this.plugin.islandEnabled;
+    const actual = document.querySelector('.bzhm-island:not(.is-preview)') as HTMLElement | null;
+    if (on && actual?.isConnected) return this.islandPreviewFromLive(actual, live);
+    return this.islandPreviewFallback(live, on);
+  }
+
+  private islandPreviewFromLive(actual: HTMLElement, live: ArbiterResult): string {
+    const clone = actual.cloneNode(true) as HTMLElement;
+    const active = live.active;
+    const width = active ? sceneSpec(sceneOfCard(active.card)).compactWidth : 208;
+
+    clone.classList.remove('is-expanded', 'is-hover', 'is-wake', 'is-dragging');
+    clone.classList.remove('bz-home-pop-trigger', 'bz-home-draggable', 'bz-home-trigger-enter--island');
+    clone.classList.add('is-preview');
+    clone.removeAttribute('id');
+    clone.removeAttribute('role');
+    clone.removeAttribute('tabindex');
+    clone.removeAttribute('aria-label');
+    clone.removeAttribute('aria-expanded');
+    clone.setAttribute('aria-hidden', 'true');
+    clone.querySelectorAll('.bzhm-island-panel, .bzhm-island-halo, .bzhm-island-feedback, .bzhm-island-x').forEach((node) => node.remove());
+    clone.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+
+    clone.style.position = 'relative';
+    clone.style.inset = 'auto';
+    clone.style.top = 'auto';
+    clone.style.right = 'auto';
+    clone.style.bottom = 'auto';
+    clone.style.left = 'auto';
+    clone.style.transform = 'none';
+    clone.style.margin = '0 auto';
+    clone.style.zIndex = '0';
+    clone.style.width = `${width}px`;
+    clone.style.height = '40px';
+    clone.style.pointerEvents = 'none';
+    clone.style.cursor = 'default';
+
+    return `<div class="bzhm-island-preview" role="img" aria-label="${t('灵动岛实时预览')}">${clone.outerHTML}</div>`;
+  }
+
+  private islandPreviewFallback(live: ArbiterResult, on: boolean): string {
+    const active = live.active;
+    const style = escapeHtml(this.plugin.islandStyle);
+    const isCard = !!active && on;
+    const scene = active ? sceneOfCard(active.card) : 'idle';
+    const width = active ? sceneSpec(sceneOfCard(active.card)).compactWidth : 208;
+    const tint = active?.card.accent || active?.provider.accent || '#C9A46B';
+    const idleText = on ? t('今天还没有动静') : t('状态卡已关');
+    const clock = this.islandClockText();
+    const body = isCard && active
+      ? this.islandCardlineHTML(active, live)
+      : `<div class="bzhm-island-idle">
+          <span class="bzhm-island-dots"><i></i><i></i><i></i></span>
+          <span class="bzhm-island-clock">${clock}</span>
+          <span class="bzhm-island-div"></span>
+          <span class="bzhm-island-sub">${escapeHtml(idleText)}</span>
+        </div>`;
+    return `<div class="bzhm-island-preview" role="img" aria-label="${t('灵动岛实时预览')}">
+      <div class="bzhm-island is-preview ${isCard ? 'is-card' : 'is-idle'}" data-style="${style}" data-scene="${scene}" data-status="${active?.card.status || 'idle'}" aria-hidden="true" style="--tint:${escapeHtml(tint)};width:${width}px;height:40px">
+        <i class="bzhm-island-tint" aria-hidden="true"></i>
+        <i class="bzhm-island-sheen" aria-hidden="true"></i>
+        <div class="bzhm-island-capsule" aria-hidden="true">${body}</div>
       </div>
-      <div class="bzhm-set-group"><h5>${t('显示')}</h5>
-        ${this.setRowHTML(t('状态卡上岛'), t('关掉后只留时钟脸；卡不再自动冒出来'), this.switchHTML('island-enabled', this.plugin.islandEnabled, t('状态卡上岛')))}
-        ${this.setRowHTML(t('外观'), undefined, this.segmentHTML('island-style', [
-          { v: 'capsule', n: t('色彩胶囊') },
-          { v: 'paper', n: t('纸感') },
-          { v: 'minimal', n: t('极简') },
-        ], this.plugin.islandStyle, t('灵动岛外观')))}
-        ${this.setRowHTML(t('停留'), t('卡展开后多久自动收起'), this.segmentHTML('island-dwell', [
-          { v: '0', n: t('不收起') },
-          { v: '3', n: '3s' },
-          { v: '6', n: '6s' },
-          { v: '12', n: '12s' },
-        ], String(Math.round(this.plugin.islandDwellMs / 1000)), t('停留时长')))}
-        ${this.setRowHTML(t('隐私'), t('窗口失焦时把书名、章节收起来'), this.switchHTML('island-privacy', this.plugin.islandPrivacy, t('隐私模式')))}
+    </div>`;
+  }
+
+  private islandCardlineHTML(entry: SurfaceEntry, live: ArbiterResult): string {
+    const card = entry.card;
+    const scene = sceneOfCard(card);
+    let title = entry.provider.name;
+    let sub = '';
+    for (const block of card.blocks) {
+      if (block.type === 'title') {
+        title = block.text;
+        sub = block.sub || '';
+        break;
+      }
+    }
+    if (!sub) {
+      for (const block of card.blocks) {
+        if (block.type === 'badge') {
+          sub = block.text;
+          break;
+        }
+      }
+    }
+
+    let progress: number | null = null;
+    for (const block of card.blocks) {
+      if (block.type === 'progress' && !block.indeterminate) {
+        progress = Math.max(0, Math.min(1, block.value));
+        break;
+      }
+    }
+    const timer = progress === null ? this.islandTimerText(card) : '';
+    const more = badgeCount(live);
+    const hideMore = scene === 'queue' || scene === 'list' || scene === 'review' || scene === 'alert';
+    const ringOffset = progress === null ? 0 : 50.3 * (1 - progress);
+
+    return `<div class="bzhm-island-cardline">
+      <span class="bzhm-island-b1ico">${this.islandIcon(entry.provider.icon || 'sparkles', 15)}</span>
+      <span class="bzhm-island-b1text">
+        <span class="bzhm-island-b1title">${escapeHtml(title)}</span>
+        <span class="bzhm-island-b1sub"${sub ? '' : ' hidden'}>${escapeHtml(sub)}</span>
+      </span>
+      <span class="bzhm-island-more"${more > 0 && !hideMore ? '' : ' hidden'}>${more > 0 ? `+${more}` : ''}</span>
+      <span class="bzhm-island-timer"${timer ? '' : ' hidden'}>${escapeHtml(timer)}</span>
+      <svg class="bzhm-island-ring" viewBox="0 0 20 20" aria-hidden="true"${progress === null ? ' style="display:none"' : ''}>
+        <circle class="bg" cx="10" cy="10" r="8"></circle>
+        <circle class="fg" cx="10" cy="10" r="8" style="stroke-dashoffset:${ringOffset.toFixed(2)}"></circle>
+      </svg>
+    </div>`;
+  }
+
+  private islandClockText(): string {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  private islandTimerText(card: SurfaceEntry['card']): string {
+    for (const block of card.blocks) {
+      if (block.type !== 'timer') continue;
+      let seconds = block.seconds ?? 0;
+      if (block.running !== false && block.since) seconds += Math.max(0, (Date.now() - block.since) / 1000);
+      const total = Math.max(0, Math.round(seconds));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  private islandAppRowHTML(app: IslandAppView, index: number): string {
+    const status = this.islandStatus(app);
+    const disabled = !app.integrated || !this.plugin.islandEnabled;
+    return `<div class="bzhm-island-app${app.allowed && app.integrated ? '' : ' is-off'}" data-island-app="${escapeHtml(app.id)}" role="button" tabindex="0" aria-label="${t('打开 {name} 的灵动岛设置', { name: app.name })}" style="--i:${index}">
+      <span class="bzhm-island-app-ic" style="color:${escapeHtml(app.color)};background:color-mix(in srgb, ${escapeHtml(app.color)} 12%, transparent)">${this.islandIcon(app.icon, 15)}</span>
+      <span class="bzhm-island-app-main"><b>${escapeHtml(app.name)}</b><span>${escapeHtml(app.sub)}</span></span>
+      <span class="bzhm-island-app-state ${status.cls}"><i></i>${status.text}</span>
+      ${this.switchHTML(`island-app:${app.id}:allowed`, app.allowed && app.integrated, t('允许 {name} 上岛', { name: app.name }), disabled)}
+      <span class="bzhm-island-app-chev">${this.islandIcon('chevron-right', 13)}</span>
+    </div>`;
+  }
+
+  private islandAppListHTML(): string {
+    const apps = this.islandApps();
+    const builtins = apps.filter((app) => app.vendor === 'bz');
+    const third = apps.filter((app) => app.vendor === 'third');
+    const showBuiltins = this.islandFilter !== 'third';
+    const showThird = this.islandFilter !== 'builtin';
+    const builtinRows = builtins.map((app, index) => this.islandAppRowHTML(app, index)).join('');
+    const thirdRows = third.map((app, index) => this.islandAppRowHTML(app, index + builtins.length)).join('');
+    const thirdLabel = showBuiltins
+      ? `<div class="bzhm-island-third"><span class="bzhm-island-third-pill">${t('第三方插件')} <b>${third.length}</b></span><span class="bzhm-island-third-note">${t('由插件作者提供能力，BZ Home 只负责授权与仲裁')}</span></div>`
+      : `<div class="bzhm-island-group-label">${t('第三方插件')} <span>${third.length}</span></div>`;
+    return `<div class="bzhm-island-apps">
+      <div class="bzhm-set-pane-head"><h4>${t('灵动岛')}</h4><p>${t('管理谁可以上岛，以及上岛后露出什么。')}</p></div>
+      ${this.islandPreviewHTML()}
+      <div class="bzhm-island-master${this.plugin.islandEnabled ? '' : ' is-off'}">
+        <span class="bzhm-island-master-ic">${this.islandIcon('smartphone', 15)}</span>
+        <span class="bzhm-island-master-copy"><b>${t('状态卡上岛')}</b><span>${t('关掉后所有应用暂停上岛，细化设置保留。')}</span></span>
+        ${this.switchHTML('island-enabled', this.plugin.islandEnabled, t('状态卡上岛总开关'))}
       </div>
-      <div class="bzhm-set-group"><h5>${t('上岛的状态卡')} <span class="bzhm-set-h5cnt">${providers.length}</span></h5>
-        ${rows || `<p class="bzhm-set-note">${t('还没有插件连上来。bz Reader 会在读书时自动出现。')}</p>`}
-      </div>
-      <div class="bzhm-set-group"><h5>${t('试一下')}</h5>
-        <div class="bzhm-set-actions">
-          <button type="button" class="bzhm-mdl-btn" data-island-demo>${iconHtml('sparkles', 12)}${t('发一张演示卡')}</button>
+      <div class="bzhm-island-filter-row">
+        <div class="bzhm-island-filters" role="group" aria-label="${t('应用筛选')}">
+          ${this.islandFilterHTML('all', t('全部'), apps.length)}
+          ${this.islandFilterHTML('builtin', t('BZ 内置'), builtins.length)}
+          ${this.islandFilterHTML('third', t('第三方'), third.length)}
         </div>
-        <p class="bzhm-set-note">${t('演示卡走的是和第三方完全相同的协议：握手、限额、仲裁、动作回调。')}</p>
-      </div>`;
+        <span class="bzhm-island-filter-note">${t('内置优先 · 第三方靠后')}</span>
+      </div>
+      ${showBuiltins ? `<div class="bzhm-island-group-label">${t('BZ 内置')} <span>${builtins.length}</span></div>${builtinRows}` : ''}
+      ${showThird ? `${thirdLabel}${thirdRows || `<p class="bzhm-island-empty">${t('还没有第三方插件连上来。')}</p>`}` : ''}
+      <p class="bzhm-set-note">${t('应用总开关只控制“能不能上岛”。点应用这一行进入内页，再决定它在岛上出现什么、能做什么。')}</p>
+      <div class="bzhm-island-demo-row"><button type="button" class="bzhm-mdl-btn" data-island-demo>${this.islandIcon('sparkles', 12)}${t('发一张演示卡')}</button><span>${t('走和第三方完全相同的握手、限额与仲裁。')}</span></div>
+    </div>`;
+  }
+
+  private islandFilterHTML(filter: 'all' | 'builtin' | 'third', label: string, count: number): string {
+    return `<button type="button" class="bzhm-island-filter${this.islandFilter === filter ? ' is-on' : ''}" data-island-filter="${filter}" aria-pressed="${this.islandFilter === filter ? 'true' : 'false'}">${label} <b>${count}</b></button>`;
+  }
+
+  private islandSettingRow(key: string, title: string, sub: string, on: boolean, disabled: boolean): string {
+    return `<div class="bzhm-set-row${disabled ? ' is-off' : ''}">
+      <div class="bzhm-set-l"><b>${escapeHtml(title)}</b><span>${escapeHtml(sub)}</span></div>
+      ${this.switchHTML(key, on, title, disabled)}
+    </div>`;
+  }
+
+  private islandSceneRow(key: string, title: string, sub: string, mini: string, on: boolean, disabled: boolean): string {
+    return `<div class="bzhm-island-scene${disabled ? ' is-off' : ''}">
+      <span class="bzhm-island-scene-mini">${mini}</span>
+      <div class="bzhm-island-scene-copy"><b>${escapeHtml(title)}</b><span>${escapeHtml(sub)}</span></div>
+      ${this.switchHTML(`island-app:bz-reader:scenes.${key}`, on, title, disabled)}
+    </div>`;
+  }
+
+  private islandGroupHTML(title: string, body: string, count = ''): string {
+    return `<section class="bzhm-island-detail-group">
+      <div class="bzhm-island-detail-head"><h5>${escapeHtml(title)}</h5>${count ? `<span>${count}</span>` : ''}</div>
+      <div class="bzhm-island-detail-body">${body}</div>
+    </section>`;
+  }
+
+  private islandAppPaneHTML(appId: string): string {
+    const app = this.islandApps().find((item) => item.id === appId);
+    if (!app) {
+      this.islandAppId = '';
+      return this.islandAppListHTML();
+    }
+    if (appId !== 'bz-reader' || !app.integrated) return this.islandPlaceholderPaneHTML(app);
+    const cfg = this.plugin.islandAppConfig(appId);
+    const disabled = !this.plugin.islandEnabled || !app.allowed;
+    const status = this.islandStatus(app);
+    const count = (group: IslandAppGroup): number => Object.values(cfg[group] || {}).filter(Boolean).length;
+    const moments = this.islandGroupHTML(t('出现时机'), [
+      this.islandSettingRow(`island-app:${appId}:moments.open`, t('打开一本书时'), t('开始阅读后，推一张阅读卡'), cfg.moments?.open !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:moments.resume`, t('继续上次阅读'), t('打开书时，先给上次停下的位置'), cfg.moments?.resume !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:moments.chapter`, t('读完一章'), t('章节完成时，推一张进度卡'), cfg.moments?.chapter === true, disabled),
+      this.islandSettingRow(`island-app:${appId}:moments.blur`, t('失焦暂停'), t('Obsidian 不在前台时，停止更新卡片'), cfg.moments?.blur !== false, disabled),
+    ].join(''), `${count('moments')} / 4`);
+    const content = this.islandGroupHTML(t('卡片内容'), [
+      this.islandSettingRow(`island-app:${appId}:content.title`, t('书名与作者'), t('卡片第一行显示正在读什么'), cfg.content?.title !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:content.chapterName`, t('章节标题'), t('长章节名会截断，不撑破胶囊'), cfg.content?.chapterName !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:content.progress`, t('本章进度'), t('百分比 + 细进度条'), cfg.content?.progress !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:content.today`, t('今日阅读'), t('今天读了多久，跨天自动归零'), cfg.content?.today !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:content.remain`, t('预计剩余'), t('按当前速度估算读完本章的时间'), cfg.content?.remain !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:content.stats`, t('阅读统计'), t('累计时长、连续天数等长期数据'), cfg.content?.stats === true, disabled),
+    ].join(''), `${count('content')} / 6`);
+    const actions = this.islandGroupHTML(t('岛内动作'), [
+      this.islandSettingRow(`island-app:${appId}:actions.pause`, t('暂停计时'), t('在岛上直接暂停本次阅读计时'), cfg.actions?.pause !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:actions.bookmark`, t('添加书签'), t('把当前位置收进书签，不打断阅读'), cfg.actions?.bookmark !== false, disabled),
+      this.islandSettingRow(`island-app:${appId}:actions.focus`, t('进入专注'), t('拉起专注模式，隐藏其它入口'), cfg.actions?.focus === true, disabled),
+      this.islandSettingRow(`island-app:${appId}:actions.next`, t('下一张卡'), t('把当前卡压回队列，换下一张'), cfg.actions?.next !== false, disabled),
+    ].join(''), `${count('actions')} / 4`);
+    const scenes = this.islandGroupHTML(t('场景与外观'), [
+      this.islandSceneRow('reader', t('阅读中'), t('reader · 展开 280 px'),
+        `<span class="bzhm-island-mini">${this.islandIcon('book-open', 12)}<b>${t('阅读中 · 42%')}</b></span>`, cfg.scenes?.reader !== false, disabled),
+      this.islandSceneRow('brief', t('继续读'), t('brief · 收起 176 px'),
+        `<span class="bzhm-island-mini is-brief">${this.islandIcon('book-open', 12)}<b>${t('第 12 章 · 继续')}</b></span>`, cfg.scenes?.brief !== false, disabled),
+      `<div class="bzhm-set-row${disabled ? ' is-off' : ''}"><div class="bzhm-set-l"><b>${t('展开动效')}</b><span>${t('岛展开、收起时的节奏')}</span></div>${this.segmentHTML(`island-app:${appId}:motion`, [
+        { v: 'full', n: t('完整') }, { v: 'lite', n: t('轻') }, { v: 'off', n: t('关') },
+      ], cfg.motion || 'full', t('展开动效'), disabled)}</div>`,
+      `<div class="bzhm-set-row${disabled ? ' is-off' : ''}"><div class="bzhm-set-l"><b>${t('自动收起')}</b><span>${t('展开后多久回到收起态')}</span></div>${this.segmentHTML(`island-app:${appId}:dwell`, [
+        { v: '0', n: t('不收起') }, { v: '6', n: '6s' }, { v: '12', n: '12s' },
+      ], String(cfg.dwell ?? 6), t('自动收起'), disabled)}</div>`,
+    ].join(''));
+    const privacy = this.islandGroupHTML(t('隐私与连接'), [
+      this.islandSettingRow(`island-app:${appId}:privacy`, t('失焦打码'), t('窗口失焦时把书名、章节收起来'), cfg.privacy !== false, disabled),
+      `<div class="bzhm-island-conn">
+        <span>${t('Provider')}</span><span>${escapeHtml(app.id)}</span>
+        <span>${t('版本')}</span><span>v${escapeHtml(app.version || '—')}</span>
+        <span>${t('授权范围')}</span><span>island.read · island.action</span>
+        <span>${t('最后握手')}</span><span>${app.cards > 0 ? t('刚刚') : t('等待开书')}</span>
+      </div>
+      <div class="bzhm-island-conn-actions">
+        <button type="button" class="bzhm-mdl-btn" data-island-rehandshake>${this.islandIcon('refresh-cw', 12)}${t('重新握手')}</button>
+        <button type="button" class="bzhm-island-danger" data-island-revoke>${t('撤销授权')}</button>
+      </div>
+      ${this.islandRevokeConfirm ? `<div class="bzhm-island-revoke"><p>${t('撤销后 BZ Reader 会立即下岛；下面的细化设置会保留，重新授权后继续生效。')}</p><div class="bzhm-island-revoke-actions"><button type="button" class="bzhm-mdl-btn" data-island-revoke-cancel>${t('取消')}</button><button type="button" class="bzhm-island-danger" data-island-revoke-confirm>${t('确认撤销')}</button></div></div>` : ''}`,
+    ].join(''));
+    return `<div class="bzhm-island-apps">
+      <button type="button" class="bzhm-island-back" data-island-back>${this.islandIcon('chevron-left', 13)}${t('应用')}</button>
+      <div class="bzhm-island-hero">
+        <span class="bzhm-island-app-ic is-hero" style="color:${escapeHtml(app.color)};background:color-mix(in srgb, ${escapeHtml(app.color)} 12%, transparent)">${this.islandIcon(app.icon, 20)}</span>
+        <div class="bzhm-island-hero-main"><span class="bzhm-island-hero-kicker">${t('BZ 内置')} · v${escapeHtml(app.version || '—')}</span><h2>${escapeHtml(app.name)}</h2><p>${escapeHtml(app.sub)}</p></div>
+        ${this.switchHTML(`island-app:${appId}:allowed`, app.allowed, t('允许 {name} 上岛', { name: app.name }), !this.plugin.islandEnabled)}
+      </div>
+      <div class="bzhm-island-status${app.allowed ? '' : ' is-off'}"><i></i><span>${status.text}</span><i></i><span>${app.cards > 0 ? t('{n} 张卡在岛上', { n: app.cards }) : t('等待开书')}</span><span class="bzhm-island-status-count">${t('{n} 项开启', { n: Object.keys(cfg.moments || {}).filter((k) => cfg.moments?.[k]).length + Object.keys(cfg.content || {}).filter((k) => cfg.content?.[k]).length + Object.keys(cfg.actions || {}).filter((k) => cfg.actions?.[k]).length + Object.keys(cfg.scenes || {}).filter((k) => cfg.scenes?.[k]).length + (cfg.privacy !== false ? 1 : 0) })}${disabled ? ` · ${t('暂不生效')}` : ''}</span></div>
+      ${disabled ? `<div class="bzhm-island-off-note">${t('总开关已关闭，下面的细分设置会保留，但暂不生效。')}</div>` : ''}
+      <div class="bzhm-island-detail-grid"><div class="bzhm-island-detail-col">${moments}${content}${actions}</div><div class="bzhm-island-detail-col">${scenes}${privacy}</div></div>
+      <p class="bzhm-set-note">${t('所有改动即时生效。关闭设置不会丢失，下一次上岛直接按这套规则走。')}</p>
+    </div>`;
+  }
+
+  private islandPlaceholderPaneHTML(app: IslandAppView): string {
+    const isThird = app.vendor === 'third';
+    const status = this.islandStatus(app);
+    return `<div class="bzhm-island-apps">
+      <button type="button" class="bzhm-island-back" data-island-back>${this.islandIcon('chevron-left', 13)}${t('应用')}</button>
+      <div class="bzhm-island-hero">
+        <span class="bzhm-island-app-ic is-hero" style="color:${escapeHtml(app.color)};background:color-mix(in srgb, ${escapeHtml(app.color)} 12%, transparent)">${this.islandIcon(app.icon, 20)}</span>
+        <div class="bzhm-island-hero-main"><span class="bzhm-island-hero-kicker">${isThird ? t('第三方插件') : t('BZ 内置')}${app.version ? ` · v${escapeHtml(app.version)}` : ''}</span><h2>${escapeHtml(app.name)}</h2><p>${escapeHtml(app.sub)}</p></div>
+        ${this.switchHTML(`island-app:${app.id}:allowed`, app.allowed, t('允许 {name} 上岛', { name: app.name }), !app.integrated || !this.plugin.islandEnabled)}
+      </div>
+      <div class="bzhm-island-status${app.allowed ? '' : ' is-off'}"><i></i><span>${status.text}</span><i></i><span>${app.cards > 0 ? t('{n} 张卡在岛上', { n: app.cards }) : t('等待接入')}</span><span class="bzhm-island-status-count">${isThird ? t('第三方内页') : t('等待接入')}</span></div>
+      <div class="bzhm-island-placeholder">${this.islandIcon(isThird ? 'link' : 'sparkles', 22)}<b>${isThird ? t('第三方应用只开放通用权限') : t('还没接入灵动岛')}</b><p>${isThird ? t('这个应用已经连上 BSP。当前版本只开放总开关；出现时机、卡片内容和岛内动作由插件作者声明后才会出现在这里。') : t('插件已经安装，但还没有声明 BSP 场景。接入后，这个内页会自动长出“出现时机 / 卡片内容 / 岛内动作”三组开关。')}</p><button type="button" class="bzhm-mdl-btn" data-island-back>${t('返回应用列表')}</button></div>
+      <div class="bzhm-island-detail-group"><div class="bzhm-island-detail-head"><h5>${t('连接信息')}</h5></div><div class="bzhm-island-conn"><span>${t('Provider')}</span><span>${escapeHtml(app.id)}</span><span>${t('版本')}</span><span>${app.version ? `v${escapeHtml(app.version)}` : '—'}</span><span>${t('授权范围')}</span><span>${isThird ? 'island.read' : '—'}</span></div></div>
+      <p class="bzhm-set-note">${isThird ? t('宿主只负责授权、仲裁和隐私边界；卡片内容仍由插件自己渲染。') : t('等它接入后，这个页面不用改结构，直接复用 BZ Reader 的内页骨架。')}</p>
+    </div>`;
   }
 
   private entriesPaneHTML(): string {
@@ -867,12 +1228,13 @@ export class PaperOverlay {
     options: Array<{ v: string; n: string }>,
     value: string,
     label?: string,
+    disabled = false,
   ): string {
-    return `<div class="bzhm-set-seg" role="group"${label ? ` aria-label="${escapeHtml(label)}"` : ''}>${options.map((o) => `<button type="button" data-set-seg="${escapeHtml(key)}" data-value="${escapeHtml(o.v)}" aria-pressed="${o.v === value ? 'true' : 'false'}"${o.v === value ? ' class="bzhm-is-on"' : ''}>${escapeHtml(o.n)}</button>`).join('')}</div>`;
+    return `<div class="bzhm-set-seg" role="group"${label ? ` aria-label="${escapeHtml(label)}"` : ''}>${options.map((o) => `<button type="button" data-set-seg="${escapeHtml(key)}" data-value="${escapeHtml(o.v)}" aria-pressed="${o.v === value ? 'true' : 'false'}"${o.v === value ? ' class="bzhm-is-on"' : ''}${disabled ? ' disabled' : ''}>${escapeHtml(o.n)}</button>`).join('')}</div>`;
   }
 
-  private switchHTML(key: string, on: boolean, label?: string): string {
-    return `<label class="bzhm-set-switch"><input type="checkbox" data-set-toggle="${escapeHtml(key)}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${on ? ' checked' : ''}><i></i></label>`;
+  private switchHTML(key: string, on: boolean, label?: string, disabled = false): string {
+    return `<label class="bzhm-set-switch"><input type="checkbox" data-set-toggle="${escapeHtml(key)}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${on ? ' checked' : ''}${disabled ? ' disabled' : ''}><i></i></label>`;
   }
 
   private currentSplitPct(): number {
@@ -923,6 +1285,28 @@ export class PaperOverlay {
         this.renderSettings(true);
       },
     }).open();
+  }
+
+  /** 设置层底部的内联回执：不弹 Obsidian 通知，2.4 秒后回到默认句 */
+  private setFootNote(text: string, muted = false): void {
+    const el = this.layer?.querySelector<HTMLElement>('[data-set-footnote]');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-muted', muted);
+    el.classList.remove('is-flash');
+    void el.offsetWidth;
+    el.classList.add('is-flash');
+    if (this.islandFootTimer) window.clearTimeout(this.islandFootTimer);
+    this.islandFootTimer = window.setTimeout(() => {
+      el.textContent = t('所有改动即时生效');
+      el.classList.remove('is-muted');
+    }, 2400);
+  }
+
+  /** 撤销确认是内联块：展开后把它推进视口，别让固定 footer 盖住确认按钮 */
+  private revealIslandRevoke(): void {
+    const box = this.layer?.querySelector<HTMLElement>('.bzhm-island-revoke');
+    box?.scrollIntoView({ block: 'nearest' });
   }
 
   /* ---------------- 事件 ---------------- */
@@ -985,10 +1369,63 @@ export class PaperOverlay {
     if (tab) {
       const next = tab.dataset.setTab || 'general';
       if (next !== 'about') this.aboutView = 'home';
+      if (next !== 'island') this.islandAppId = '';
+      this.islandRevokeConfirm = false;
       this.setTab = next;
       this.settingsScroll = 0;
+      if (next === 'island') this.plugin.copies.get(this.copyId)?.host.collapseIsland();
       this.renderSettings();
       tab.focus();
+      return;
+    }
+    const islandApp = target.closest<HTMLElement>('[data-island-app]');
+    if (islandApp) {
+      /* 开关自己处理 change；点这一行的其它位置才进内页 */
+      if (target.closest('.bzhm-set-switch, input, button')) return;
+      const id = islandApp.dataset.islandApp || '';
+      if (!id) return;
+      this.islandAppId = id;
+      this.islandRevokeConfirm = false;
+      this.settingsScroll = 0;
+      this.renderSettings();
+      return;
+    }
+    const islandFilter = target.closest<HTMLElement>('[data-island-filter]');
+    if (islandFilter) {
+      const value = islandFilter.dataset.islandFilter;
+      this.islandFilter = value === 'builtin' || value === 'third' ? value : 'all';
+      this.renderSettings(true);
+      return;
+    }
+    if (target.closest('[data-island-back]')) {
+      this.islandAppId = '';
+      this.islandRevokeConfirm = false;
+      this.settingsScroll = 0;
+      this.renderSettings();
+      return;
+    }
+    if (target.closest('[data-island-rehandshake]')) {
+      this.plugin.surface.refresh();
+      this.renderSettings(true);
+      this.setFootNote(t('已重新握手，等 Reader 下一张卡'));
+      return;
+    }
+    if (target.closest('[data-island-revoke]')) {
+      this.islandRevokeConfirm = true;
+      this.renderSettings(true);
+      this.revealIslandRevoke();
+      return;
+    }
+    if (target.closest('[data-island-revoke-cancel]')) {
+      this.islandRevokeConfirm = false;
+      this.renderSettings(true);
+      return;
+    }
+    if (target.closest('[data-island-revoke-confirm]')) {
+      this.plugin.setIslandAppAllowed('bz-reader', false);
+      this.islandRevokeConfirm = false;
+      this.renderSettings(true);
+      this.setFootNote(t('已撤销 BZ Reader 的上岛授权'), true);
       return;
     }
     const add = target.closest<HTMLElement>('[data-add-action]');
@@ -1045,6 +1482,22 @@ export class PaperOverlay {
     if (seg) {
       const key = seg.dataset.setSeg || '';
       const value = seg.dataset.value || '';
+      if (key.startsWith('island-app:')) {
+        const rest = key.slice('island-app:'.length);
+        const cut = rest.indexOf(':');
+        const appId = cut < 0 ? rest : rest.slice(0, cut);
+        const field = cut < 0 ? '' : rest.slice(cut + 1);
+        if (appId && field === 'motion' && (value === 'full' || value === 'lite' || value === 'off')) {
+          this.plugin.setIslandAppOption(appId, 'motion', value);
+          this.renderSettings(true);
+          return;
+        }
+        if (appId && field === 'dwell' && /^\d+$/.test(value)) {
+          this.plugin.setIslandAppOption(appId, 'dwell', Number(value));
+          this.renderSettings(true);
+          return;
+        }
+      }
       if (key === 'form' && (value === 'float' || value === 'bottom' || value === 'last')) {
         this.plugin.setDefaultForm(value);
         this.renderSettings(true);
@@ -1112,6 +1565,25 @@ export class PaperOverlay {
       this.renderSettings(true);
       return;
     }
+    if (key.startsWith('island-app:')) {
+      const rest = key.slice('island-app:'.length);
+      const cut = rest.indexOf(':');
+      const appId = cut < 0 ? rest : rest.slice(0, cut);
+      const field = cut < 0 ? '' : rest.slice(cut + 1);
+      if (!appId || !field) return;
+      if (field === 'allowed') this.plugin.setIslandAppAllowed(appId, input.checked);
+      else if (field === 'privacy') this.plugin.setIslandAppOption(appId, 'privacy', input.checked);
+      else {
+        const dot = field.indexOf('.');
+        if (dot > 0) {
+          const group = field.slice(0, dot) as IslandAppGroup;
+          const name = field.slice(dot + 1);
+          this.plugin.setIslandAppFlag(appId, group, name, input.checked);
+        }
+      }
+      this.renderSettings(true);
+      return;
+    }
     if (key.startsWith('provider:')) {
       const id = key.slice('provider:'.length);
       this.plugin.setProviderAllowed(id, input.checked);
@@ -1134,6 +1606,18 @@ export class PaperOverlay {
 
   private handleKey(e: KeyboardEvent): void {
     if (!this.layer) return;
+    const keyTarget = e.target as HTMLElement | null;
+    const keyApp = keyTarget?.closest<HTMLElement>('[data-island-app]');
+    if (keyApp && (e.key === 'Enter' || e.key === ' ')) {
+      if (keyTarget?.closest('.bzhm-set-switch, input, button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.islandAppId = keyApp.dataset.islandApp || '';
+      this.islandRevokeConfirm = false;
+      this.settingsScroll = 0;
+      this.renderSettings();
+      return;
+    }
     /* 确认窗 / 命令面板等 Obsidian 原生 Modal 在纸感层之上时，键盘先归它：
        否则 Esc 会关掉背后的设置层，Tab 也被困在设置层里。
        不同 Obsidian 版本给可见 Modal 的类不一样（is-visible / mod-dim），两种都认。 */
@@ -1216,6 +1700,7 @@ export class PaperOverlay {
     layer.querySelector<HTMLElement>('.bzhm-mdl-card--set')?.setAttribute('aria-label', t('设置'));
     const names: Record<string, string> = {
       general: t('常规'),
+      island: t('灵动岛'),
       entries: t('入口'),
       timeline: t('时间线'),
       about: t('关于'),

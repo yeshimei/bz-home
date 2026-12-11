@@ -30,6 +30,28 @@ bz home is free and open source (MIT). Interface languages: **English / 中文**
   layer. Update checks run at most once every 24 hours; a new version shows a dismissible
   bar above the entry list.
 
+## Dynamic Island and BSP v1
+
+The Dynamic Island doubles as a small **surface host**: any plugin can put a status card on it
+through **BSP v1** (Bz Surface Protocol). The island is the first surface; the protocol also
+reserves `panel` and `statusbar` for future hosts.
+
+- **One card model, many scene bodies.** Nine block types (`title`, `progress`, `timer`, `rows`,
+  `controls`, `form`, `series`, `badge`, `text`), four statuses (`live`, `due`, `done`,
+  `ambient`) and 18 scene templates (`reader`, `focus`, `split`, `metric`, `list`, `form`,
+  `rail`, `pulse`, `capture`, `voice`, `agenda`, `review`, `agent`, `publish`, `alert`,
+  `queue`, `minimal` and `auto`). Unknown blocks degrade to text instead of breaking the card.
+- **Third-party trust layer.** Provider allow-list, 16 KiB / 3 cards / 2 msg/s limits,
+  action timeout and a 5-minute circuit breaker. The first card from a new provider asks for
+  permission on the island itself.
+- **Late-load safe.** The host exposes `window['bz-home:surface']` and announces
+  `bz-surface:host`; providers reconnect even if they load before or after bz home.
+- **Built-in bridge.** bz Reader publishes live reading progress, session time and actions
+  (pause / resume / bookmark / focus) without polling the plugin's internals.
+
+Protocol: [`docs/bsp-v1.md`](docs/bsp-v1.md) · minimal provider and local debug page:
+[`devkit/`](devkit/README.md) · consistency tests: `npm run test:bsp`.
+
 ## Install
 
 ### Community plugins

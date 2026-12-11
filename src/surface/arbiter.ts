@@ -22,6 +22,8 @@ export interface ArbiterContext {
   canInterrupt: (entry: SurfaceEntry) => boolean;
   /** 隐私模式：失焦时收起正文 */
   privacy: boolean;
+  /** 应用级隐私：返回 undefined 时退回全局 */
+  privacyFor?: (entry: SurfaceEntry) => boolean | undefined;
 }
 
 export interface ArbiterResult {
@@ -40,9 +42,10 @@ const AMBIENT_MIN_GAP_MS = 10 * 60_000;
 export function arbitrate(entries: SurfaceEntry[], ctx: ArbiterContext): ArbiterResult {
   const island = entries.filter((e) => (e.card.surfaces ?? ['island']).includes('island'));
   const sorted = [...island].sort((a, b) => cardScore(b.card, ctx.now) - cardScore(a.card, ctx.now));
-  const masked = ctx.privacy && !ctx.focused;
 
-  if (!sorted.length) return { active: null, queue: [], count: 0, masked };
+  if (!sorted.length) {
+    return { active: null, queue: [], count: 0, masked: ctx.privacy && !ctx.focused };
+  }
 
   const quiet = ctx.now < ctx.quietUntil;
   let candidate: SurfaceEntry | null = null;
@@ -64,6 +67,9 @@ export function arbitrate(entries: SurfaceEntry[], ctx: ArbiterContext): Arbiter
   /* 如果没有合格的候选，收起态仍然显示最高分的那张（只显示不展开） */
   const active = candidate ?? sorted[0];
   const queue = sorted.filter((e) => e.key !== active.key);
+  /* 全局隐私模式，或这张卡自己声明了 privacy，失焦都要收正文 */
+  const appPrivacy = ctx.privacyFor?.(active);
+  const masked = !ctx.focused && (ctx.privacy || appPrivacy === true || active.card.privacy === true);
   return { active, queue, count: sorted.length, masked };
 }
 

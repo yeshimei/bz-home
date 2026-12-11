@@ -836,6 +836,8 @@ export class HostManager {
       if (!this.clickAllowed()) return;
       this.togglePop('bottom');
     });
+    // 右侧三色点既是打开入口，也是底栏的换形态手柄：直接拖它就等于拖把手
+    this.bindTriggerGesture(home);
     dock.append(grip, items, div, home);
     document.body.appendChild(dock);
     this.bottomEl = dock;
@@ -928,16 +930,17 @@ export class HostManager {
 
     const view = new IslandView({
       idleText: () => {
+        if (!this.plugin.islandEnabled) return { text: t('状态卡已关'), hot: 0 };
         const hot = this.plugin.hotCount(this.copyId);
         return {
           text: hot > 0 ? t('{n} 个域有动静', { n: hot }) : t('今天还没有动静'),
           hot,
         };
       },
-      onActivate: () => this.togglePop('island'),
-      onOpenPanel: () => {
-        view.collapse(false);
-        this.togglePop('island');
+      onActivate: () => {
+        /* 有卡时点岛只展开卡；空岛不再弹完整入口面板，直接进灵动岛设置 */
+        if (this.plugin.surface.snapshot().active) this.togglePop('island');
+        else this.plugin.openIslandSettings();
       },
       onAction: (entry, action, payload) => this.plugin.surface.act(entry, action.id, payload),
       onInteract: () => this.plugin.surface.interacted(),
@@ -947,6 +950,10 @@ export class HostManager {
       motion: () => this.plugin.effectiveMotion,
       style: () => this.plugin.islandStyle,
       dwellMs: () => this.plugin.islandDwellMs,
+      dwellMsFor: (id) => {
+        const sec = this.plugin.islandAppConfig(id).dwell;
+        return typeof sec === 'number' ? sec * 1000 : undefined;
+      },
       onShown: (entry) => this.plugin.surface.registry.markShown(entry.provider.id),
     });
 
@@ -964,6 +971,11 @@ export class HostManager {
   private refreshIsland(): void {
     if (!this.islandView) return;
     this.islandView.update(this.plugin.surface.snapshot());
+  }
+
+  /** 进灵动岛设置时先收回展开卡，设置页预览和身后实物保持同一收起态 */
+  collapseIsland(): void {
+    this.islandView?.collapse(false);
   }
 
   /* ==================== 贴边自动显隐 ==================== */
@@ -1407,12 +1419,30 @@ export class HostManager {
     // 它自己的点击监听在冒泡阶段，不会影响这里的拖动起手。
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      try {
-        el.setPointerCapture?.(e.pointerId);
-      } catch {
-        /* 合成事件 / 指针已释放：window 监听仍能完成拖动 */
-      }
-      this.beginDrag(e, false, true);
+      /* 胶囊里的按钮 / 输入框 / 展开面板不参与拖拽：否则按「暂停」会先被判成拖岛。
+         但触发物本身就是按钮时（底栏把手），它的内层图标不能把自己排除掉。 */
+      const target = e.target as Element | null;
+      const ctrl = target?.closest('button, a, input, textarea, select, .bzhm-island-panel, [contenteditable="true"]');
+      if (ctrl && ctrl !== el) return;
+      /* 和浮窗一样等移动超过 8px 才真正起拖：单击要留给「展开卡片」 */
+      let started = false;
+      const cleanup = (): void => {
+        document.removeEventListener('pointermove', move, true);
+        document.removeEventListener('pointerup', up, true);
+        document.removeEventListener('pointercancel', up, true);
+      };
+      const move = (ev: PointerEvent): void => {
+        if (started) return;
+        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return;
+        started = true;
+        cleanup();
+        this.beginDrag(e, false, true, el);
+        this.queueMove(ev);
+      };
+      const up = (): void => cleanup();
+      document.addEventListener('pointermove', move, true);
+      document.addEventListener('pointerup', up, true);
+      document.addEventListener('pointercancel', up, true);
     }, { capture: true });
   }
 
@@ -1430,7 +1460,10 @@ export class HostManager {
     el.dataset.bzSortBound = '1';
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if (this.sortArm) return; // 一次只让一枚图标进排序
+      if (this.sortArm) {
+        if (!this.sortArm.el.isConnected) this.sortArm = null;
+        else return; // 一次只让一枚图标进排序
+      }
       const st = {
         el,
         parent,
@@ -1498,7 +1531,11 @@ export class HostManager {
     el.removeAttribute('title');
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if (this.sortArm) return; // 一次只让一枚图标进排序，别互抢
+      if (this.sortArm) {
+        // 上一轮手势没收到 up（拖出窗口 / 指针被系统收走）会留下死锁，让所有触发物一起失灵
+        if (!this.sortArm.el.isConnected) this.sortArm = null;
+        else return; // 一次只让一枚图标进排序，别互抢
+      }
       let sortArm: NonNullable<HostManager['sortArm']> | null = null;
       let timer = 0;
       let dragging = false;
@@ -1537,12 +1574,16 @@ export class HostManager {
         dragging = true;
         detach();
         if (this.sortArm === sortArm) this.sortArm = null;
+        /* 传按下那一刻的事件：pointermove 的 button 是 -1，起手点也必须留在按下位置 */
+        if (ev.cancelable) ev.preventDefault();
+        this.beginDrag(e, false, true, el);
         try {
           el.setPointerCapture?.(e.pointerId);
         } catch {
           /* 合成事件 / 指针已释放：window 监听仍能完成拖动 */
         }
-        this.beginDrag(ev, false, true, el);
+        // 已经把阈值走完了：这一帧就算拖动，别等下一次 move（松手早会被当成单击）
+        this.queueMove(ev);
       };
       const up = (): void => {
         detach();
@@ -1821,7 +1862,8 @@ export class HostManager {
   }
 
   beginDrag(e: PointerEvent, fromTabHeader = false, fromCompact = false, sourceEl?: HTMLElement | null): void {
-    if (e.button !== 0) return;
+    /* 只对按下事件校验左键：缩略入口从 pointermove 起拖（button = -1），这里拦掉就再也拖不动了 */
+    if (e.type === 'pointerdown' && e.button !== 0) return;
     const root = this.panel.ensure();
     if (!root) return;
     this.markActive();
@@ -2297,7 +2339,8 @@ export class HostManager {
   /** 右栏下拉 / 右键菜单用：公开的形态迁移入口 */
   place(kind: HostKind): Promise<void> {
     // 移动端没有 ribbon/状态栏等原生宿主，命令行切过去会像面板消失；落到浮窗
-    if (Platform.isMobile && !['float', 'left', 'right', 'tab'].includes(kind)) kind = 'float';
+    // 但顶部灵动岛是独立悬浮层，手机上也保留。
+    if (Platform.isMobile && !['float', 'left', 'right', 'tab', 'island'].includes(kind)) kind = 'float';
     return this.migrate(kind);
   }
 

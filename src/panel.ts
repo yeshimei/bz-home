@@ -109,7 +109,7 @@ const SHAPES: Array<[string, string]> = [
 ];
 
 /** 移动端状态栏 / ribbon / 页眉 / 底栏这些原生宿主不一定存在，别把用户送进看不见的形态 */
-const MOBILE_SHAPES = new Set(['float', 'left', 'right', 'tab']);
+const MOBILE_SHAPES = new Set(['float', 'left', 'right', 'tab', 'island']);
 const shapesForUi = (): Array<[string, string]> => (
   Platform.isMobile ? SHAPES.filter(([kind]) => MOBILE_SHAPES.has(kind)) : SHAPES
 );
@@ -122,6 +122,7 @@ const ICONS: Record<string, string> = {
   tab: '<rect x="3" y="5.2" width="14" height="10.4" rx="2"/><path d="M3 8.6h14"/><path d="M6.2 8.6V5.2"/>',
   bottom: '<rect x="3" y="4.5" width="14" height="11" rx="2.2"/><path d="M3 12.6h14"/>',
   island: '<rect x="4.2" y="3.6" width="11.6" height="4.6" rx="2.3"/>',
+  phone: '<rect x="6.1" y="2.8" width="7.8" height="14.4" rx="2.1"/><path d="M9 14.6h2"/>',
   'edge-left': '<rect x="3" y="4.5" width="14" height="11" rx="2.2"/><path d="M5.6 8v4"/>',
   'edge-right': '<rect x="3" y="4.5" width="14" height="11" rx="2.2"/><path d="M14.4 8v4"/>',
   ribbon: '<rect x="3" y="4.5" width="14" height="11" rx="2.2"/><circle cx="6.6" cy="8.6" r=".85"/><circle cx="6.6" cy="11.4" r=".85"/>',
@@ -222,6 +223,11 @@ function brand(size = 16): string {
 /** 纸感弹层复用面板的同一套 20×20 图标 */
 export function iconHtml(name: string, size = 16): string {
   return icon(name, size);
+}
+
+/** 供设置层判断：未知名字别画空 SVG，交给 Obsidian 的 Lucide 槽位补 */
+export function hasIcon(name: string): boolean {
+  return !!ICONS[name];
 }
 
 /* 宿主（底栏 / 岛 / 贴边 / 落点提示 / 纸片）也用同一套图形，避免 Lucide 与面板里两副脸 */

@@ -14,7 +14,6 @@
 import {
   BSP_VERSION,
   HOST_CAPS,
-  RESERVED_PROVIDER_IDS,
   cardBytes,
   cardScore,
   isExpired,
@@ -100,6 +99,8 @@ export class SurfaceRegistry {
       ok: false, v: BSP_VERSION, caps: HOST_CAPS, prefix: '', message,
     });
     if (!provider || !isProviderId(provider.id)) return deny('provider.id 不合法');
+    /* 系统卡通道只给宿主自己用：第三方冒用 bz-surface 就能伪造授权卡、代替用户点允许 */
+    if (provider.id === 'bz-surface' || provider.id === 'bz-home') return deny('系统保留 id 不对外');
     if (!provider.name || !String(provider.name).trim()) return deny('provider.name 不能为空');
     const existing = this.slots.get(provider.id);
     if (existing && existing.provider.name !== provider.name) {
@@ -229,12 +230,14 @@ export class SurfaceRegistry {
   /* ---------------- 授权 ---------------- */
 
   allowed(providerId: string): boolean {
-    if (RESERVED_PROVIDER_IDS.includes(providerId)) return true;
+    /* bz home / bz-surface 是宿主自己的系统卡，永远放行；bz-reader 等
+     * 自家域也要服从应用总开关，不能再靠保留 id 绕过用户设置。 */
+    if (providerId === 'bz-home' || providerId === 'bz-surface') return true;
     return this.opts.isAllowed ? this.opts.isAllowed(providerId) : false;
   }
 
   setAllowed(providerId: string, allowed: boolean): void {
-    if (RESERVED_PROVIDER_IDS.includes(providerId)) return;
+    if (providerId === 'bz-home' || providerId === 'bz-surface') return;
     this.pending.delete(providerId);
     const slot = this.slots.get(providerId);
     if (!slot) {
@@ -272,14 +275,19 @@ export class SurfaceRegistry {
     if (slot.cards.size === 0) return { ok: false, message: '卡已过期' };
 
     let timer = 0;
+    let timedOut = false;
     try {
       const result = await Promise.race([
         Promise.resolve(slot.handler(action, payload)),
         new Promise<SurfaceActionResult>((resolve) => {
-          timer = globalThis.setTimeout(() => resolve({ ok: false, message: '操作超时' }), ACTION_TIMEOUT_MS) as unknown as number;
+          timer = globalThis.setTimeout(() => {
+            timedOut = true;
+            resolve({ ok: false, message: '操作超时' });
+          }, ACTION_TIMEOUT_MS) as unknown as number;
         }),
       ]);
       if (timer) globalThis.clearTimeout(timer);
+      if (timedOut) return this.fail(slot, '操作超时');
       if (!result || typeof result !== 'object') return this.fail(slot, '动作没有返回结果');
       return {
         ok: result.ok === true,

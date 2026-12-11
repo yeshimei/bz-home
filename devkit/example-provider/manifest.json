@@ -1,0 +1,9 @@
+{
+  "id": "bsp-example",
+  "name": "BSP Example Provider",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Minimal third-party provider for the BZ Surface Protocol (BSP v1).",
+  "author": "bz home",
+  "isDesktopOnly": false
+}

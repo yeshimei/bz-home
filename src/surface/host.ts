@@ -19,6 +19,7 @@ import {
   HOST_CAPS,
   SURFACE_HOST_EVENT,
   SURFACE_HOST_KEY,
+  SURFACE_PROVIDER_EVENT,
   isProviderId,
   type BzSurfaceHostApi,
   type SurfaceActionHandler,
@@ -36,6 +37,10 @@ export interface SurfaceSettings {
   style: () => 'capsule' | 'paper' | 'minimal';
   dwellMs: () => number;
   privacy: () => boolean;
+  /** 应用级隐私；缺省退回全局 */
+  privacyFor?: (id: string) => boolean | undefined;
+  /** 应用级停留；缺省退回全局 */
+  dwellMsFor?: (id: string) => number | undefined;
   isProviderAllowed: (id: string) => boolean;
   setProviderAllowed: (id: string, allowed: boolean) => void;
 }
@@ -45,6 +50,8 @@ export interface SurfaceHostOptions {
   settings: SurfaceSettings;
   /** 岛展开时告诉宿主：先别让面板抢焦点 */
   onIslandInteract?: () => void;
+  /** 按 provider 的应用设置裁卡；只动展示，不动 provider 原始数据 */
+  cardFilter?: (entry: SurfaceEntry) => SurfaceCard;
 }
 
 const QUIET_MS = 45_000;
@@ -65,6 +72,7 @@ export class SurfaceHost {
   private api: BzSurfaceHostApi | null = null;
   private consentSeen = new Set<string>();
   private consentSince = new Map<string, number>();
+  private focusBound = (): void => this.emit();
 
   constructor(opts: SurfaceHostOptions) {
     this.opts = opts;
@@ -120,6 +128,10 @@ export class SurfaceHost {
     this.timer = window.setInterval(() => {
       if (this.registry.prune()) this.emit();
     }, 5000);
+    /* 窗口回焦要立刻撤销打码，不能等 provider 下一次心跳 */
+    window.addEventListener('focus', this.focusBound);
+    window.addEventListener('blur', this.focusBound);
+    document.addEventListener('visibilitychange', this.focusBound);
 
     /* 第三方可能比我们晚加载：布局就绪与 3 秒后各再喊一次 */
     const shout = (): void => this.announceHost();
@@ -130,24 +142,39 @@ export class SurfaceHost {
   }
 
   private announceHost(): void {
-    try {
-      document.dispatchEvent(new CustomEvent(SURFACE_HOST_EVENT, { detail: this.api }));
-    } catch {
-      /* 老宿主没有 CustomEvent 构造器时忽略 */
-    }
+    /* 旧 host 的 3 秒补发可能在 reload 之后才醒：全局已经不是自己就别再喊 */
+    if (!this.api || (window as unknown as Record<string, unknown>)[SURFACE_HOST_KEY] !== this.api) return;
+    /* document 是主通道；window 是兼容老示例的别名。两边都发，第三方监听哪个都能收到。 */
+    const fire = (target: EventTarget): void => {
+      try {
+        target.dispatchEvent(new CustomEvent(SURFACE_HOST_EVENT, { detail: this.api }));
+      } catch {
+        /* 老宿主没有 CustomEvent 构造器时忽略 */
+      }
+    };
+    fire(document);
+    fire(window);
   }
 
   private announceProvider(provider: SurfaceProvider): void {
-    try {
-      document.dispatchEvent(new CustomEvent('bz-surface:provider', { detail: provider }));
-    } catch {
-      /* ignore */
-    }
+    if (!this.api || (window as unknown as Record<string, unknown>)[SURFACE_HOST_KEY] !== this.api) return;
+    const fire = (target: EventTarget): void => {
+      try {
+        target.dispatchEvent(new CustomEvent(SURFACE_PROVIDER_EVENT, { detail: provider }));
+      } catch {
+        /* ignore */
+      }
+    };
+    fire(document);
+    fire(window);
   }
 
   destroy(): void {
     if (this.timer) window.clearInterval(this.timer);
     this.timer = 0;
+    window.removeEventListener('focus', this.focusBound);
+    window.removeEventListener('blur', this.focusBound);
+    document.removeEventListener('visibilitychange', this.focusBound);
     if (this.api) {
       try {
         delete (window as unknown as Record<string, unknown>)[SURFACE_HOST_KEY];
@@ -189,6 +216,7 @@ export class SurfaceHost {
       focused: typeof document !== 'undefined' ? document.hasFocus() : true,
       quietUntil: this.quietUntil,
       privacy: this.opts.settings.privacy(),
+      privacyFor: (entry) => this.opts.settings.privacyFor?.(entry.provider.id),
       canInterrupt: (entry) => this.registry.canInterrupt(entry.provider.id, entry.card.status),
     });
   }
@@ -204,7 +232,11 @@ export class SurfaceHost {
       if (now - since > 10 * 60_000) continue;
       list.push(this.consentEntry(provider, since));
     }
-    return [...list, ...this.registry.entries()];
+    return [...list, ...this.registry.entries().map((entry) => {
+      if (!this.opts.cardFilter) return entry;
+      const card = this.opts.cardFilter(entry);
+      return card === entry.card ? entry : { ...entry, card };
+    })];
   }
 
   private consentEntry(provider: SurfaceProvider, since: number): SurfaceEntry {

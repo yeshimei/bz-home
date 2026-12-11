@@ -73,7 +73,7 @@ export function companionOf(id: string): CompanionSpec | null {
 
 /** 三个内置入口的图标色（与 bz 首页 DOMAIN_DOT 同值） */
 export const COMPANION_COLOR: Record<string, string> = {
-  'bz-reader': '#8a6a3a',
+  'bz-reader': '#C9A46B',
   'bz-review': '#7c5cd6',
   'bz-bill': '#5f7f57',
 };

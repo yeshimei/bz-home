@@ -39,12 +39,43 @@ export type BlockType = (typeof BLOCK_TYPES)[number];
 export const ACTION_STYLES = ['primary', 'plain', 'danger'] as const;
 export type ActionStyle = (typeof ACTION_STYLES)[number];
 
+/**
+ * 卡片场景模板。auto = 宿主按 blocks 自动选；其余是 provider 的明确诉求。
+ *
+ * v1 的扩展规则：只追加，不删除、不改旧值。前 7 个是 B1 首发模板，
+ * 后面是 SceneKit 的通用场景位；新宿主多认几个，旧宿主丢掉未知值按 auto 画。
+ */
+export const CARD_LAYOUTS = [
+  'auto',
+  'reader',
+  'focus',
+  'metric',
+  'brief',
+  'list',
+  'form',
+  'split',
+  'rail',
+  'pulse',
+  'capture',
+  'voice',
+  'agenda',
+  'review',
+  'agent',
+  'publish',
+  'alert',
+  'queue',
+  'minimal',
+] as const;
+export type CardLayout = (typeof CARD_LAYOUTS)[number];
+
 /** 外部 provider 拿到的说明书。以后加能力只追加，不删旧字段 */
 export interface SurfaceCaps {
   v: typeof BSP_VERSION;
   surfaces: SurfaceId[];
   blocks: BlockType[];
   actionStyles: ActionStyle[];
+  /** host 认识的场景模板；不认识 layout 的旧 host 会按 auto 处理 */
+  layouts: CardLayout[];
   /** 单个 provider 同时最多几张卡 */
   maxCards: number;
   /** 单张卡 JSON 字节上限（UTF-8） */
@@ -62,6 +93,7 @@ export const HOST_CAPS: SurfaceCaps = {
   surfaces: [...SURFACES],
   blocks: [...BLOCK_TYPES],
   actionStyles: [...ACTION_STYLES],
+  layouts: [...CARD_LAYOUTS],
   maxCards: 3,
   maxCardBytes: 16 * 1024,
   ratePerSecond: 2,
@@ -126,7 +158,20 @@ export interface TimerBlock {
 
 export interface RowsBlock {
   type: 'rows';
-  items: Array<{ k: string; v: string; mono?: boolean }>;
+  items: RowItem[];
+}
+
+/** 行状态：让 agent 步骤、同步阶段、冲突文件共用一套语义，不靠中文字符串猜颜色 */
+export const ROW_STATES = ['done', 'active', 'idle', 'warn'] as const;
+export type RowState = (typeof ROW_STATES)[number];
+
+export interface RowItem {
+  k: string;
+  v: string;
+  mono?: boolean;
+  meta?: string;
+  /** done = 已完成 / active = 进行中 / idle = 待开始 / warn = 需要处理 */
+  state?: RowState;
 }
 
 export interface ControlsBlock {
@@ -197,6 +242,8 @@ export interface SurfaceCard {
   accent?: string;
   /** 隐私卡：窗口失焦时只露标题，收起正文 */
   privacy?: boolean;
+  /** 场景模板；缺省 auto（host 按 blocks 选） */
+  layout?: CardLayout;
   blocks: SurfaceBlock[];
   /** 卡底按钮，最多 4 个；更多请放进 controls 块 */
   actions?: SurfaceAction[];
@@ -305,12 +352,12 @@ export interface BzSurfaceHostApi {
 
 export const SURFACE_HOST_KEY = 'bz-home:surface';
 export const SURFACE_HOST_EVENT = 'bz-surface:host';
-export const SURFACE_PROVIDER_EVENT = 'bz-surface:hello';
+export const SURFACE_PROVIDER_EVENT = 'bz-surface:provider';
 
 /** 保留域：名字与颜色只给 bz 自家域用，第三方不许占 */
 export const RESERVED_PROVIDER_IDS = ['bz-reader', 'bz-review', 'bz-bill', 'bz-home', 'bz-surface'];
 
-export const RESERVED_ACCENTS = ['#8a6a3a', '#7c5cd6', '#5f7f57'];
+export const RESERVED_ACCENTS = ['#C9A46B', '#8a6a3a', '#7c5cd6', '#5f7f57'];
 
 export const DEFAULT_STATUS_IMPORTANCE: Record<CardStatus, number> = {
   live: 900,
@@ -340,8 +387,16 @@ export function isCardStatus(value: unknown): value is CardStatus {
   return typeof value === 'string' && (STATUSES as readonly string[]).includes(value);
 }
 
+export function isCardLayout(value: unknown): value is CardLayout {
+  return typeof value === 'string' && (CARD_LAYOUTS as readonly string[]).includes(value);
+}
+
 export function isBlockType(value: unknown): value is BlockType {
   return typeof value === 'string' && (BLOCK_TYPES as readonly string[]).includes(value);
+}
+
+export function isRowState(value: unknown): value is RowState {
+  return typeof value === 'string' && (ROW_STATES as readonly string[]).includes(value);
 }
 
 export function clampText(value: unknown, max = 240): string {
@@ -435,6 +490,7 @@ export function normalizeCard(raw: unknown, provider: SurfaceProvider): SurfaceC
     actions,
   };
   if (accent) card.accent = accent;
+  if (isCardLayout(src.layout) && src.layout !== 'auto') card.layout = src.layout;
   if (src.extensions && typeof src.extensions === 'object') {
     card.extensions = src.extensions as Record<string, unknown>;
   }
@@ -494,7 +550,7 @@ export function normalizeBlock(raw: unknown): SurfaceBlock | null {
       if (typeof b.seconds === 'number' && Number.isFinite(b.seconds)) {
         out.seconds = Math.max(0, Math.round(b.seconds));
       }
-      if (b.running === true) out.running = true;
+      if (typeof b.running === 'boolean') out.running = b.running;
       if (typeof b.label === 'string') out.label = clampText(b.label, 40);
       return out;
     }
@@ -503,11 +559,14 @@ export function normalizeBlock(raw: unknown): SurfaceBlock | null {
       const rows = items
         .map((it) => {
           const o = (it ?? {}) as Record<string, unknown>;
-          return {
+          const row: RowItem = {
             k: clampText(o.k, 32),
             v: clampText(o.v, 64),
-            ...(o.mono === true ? { mono: true } : {}),
           };
+          if (o.mono === true) row.mono = true;
+          if (typeof o.meta === 'string' && o.meta) row.meta = clampText(o.meta, 24);
+          if (isRowState(o.state)) row.state = o.state;
+          return row;
         })
         .filter((it) => it.k || it.v);
       return rows.length ? { type, items: rows } : null;

@@ -88,6 +88,30 @@ ribbon / 状态栏 / 页眉图标）。完整面板头行的形态图标是 11 �
     链接、脚本都能加入；脚本仍只认库内 `.js` 且运行前确认，文件按类型交给 bz Reader / 预览 /
     系统打开；入口只存指针，不搬内容。
 
+## 灵动岛与 BSP
+
+11. **BSP v1 只加字段，不删不改。** 协议正文 `docs/bsp-v1.md` 与 `src/surface/protocol.ts`
+    必须同步；任何破坏性改动都开 v2，v1 继续可用。provider 只许推送 `card` / `event`，
+    拉取与命令执行只作宿主自家后门。
+12. **四道闸不能绕过。** 第三方 provider 首次推卡必须在岛上要授权；卡片过
+    `normalizeCard`（未知块降 `text`）、16 KiB / 3 卡 / 2 条每秒限额、动作 6 秒超时与
+    三次违规熔断。岛内动作只回内联提示，不弹 Obsidian 通知。
+13. **岛是第一个 surface。** 新 surface（panel / statusbar）只消费 `arbitrate()` 的结果，
+    不自己判断优先级；保留 provider id 与域色只给 bz 自家用。
+14. **改协议先跑一致性测试。** `npm run test:bsp` 覆盖协议收口、仲裁与注册表；扩字段时
+    先加断言再改实现。第三方接入材料在 `devkit/`，示例 provider 必须能独立启用。
+15. **宿主事件双通道。** `bz-surface:host` / `bz-surface:provider` 同时派发到 `document` 与
+    `window`，第三方监听任一都能重连；`bz-surface` / `bz-home` 不允许第三方 hello。
+    `rows[].meta` 是可选右列，`timer.running:false` 必须保留为暂停；`rows[].state` 用
+    `done / active / idle / warn` 四个语义值，不许在渲染层猜中文字符串。
+16. **场景走 SceneKit，不写死 provider。** `src/surface/scene-kit.ts` 是 layout 的唯一规格表
+    （最小高度、胶囊宽度、是否主动展开），`view.ts` 只按 scene 选 hero，`island.css` 只按
+    `[data-scene]` 上样式。新增场景必须同时补 spec、hero、CSS、`docs/bsp-v1.md` 和
+    `npm run test:bsp` 的 `missingSceneLayouts()` 断言；旧 layout 的含义不许改。
+    收起态也要有场景身份：指标用 spark、语音用 wave、复习/清单/队列用数字、Agent 用 orb，不要所有场景共用同一个圆环。
+17. **场景画廊是真机回归入口。** `devkit/scene-gallery/` 是独立第三方 provider，能逐个推
+    18 个 layout；改完 SceneKit 先跑 `npm run test:bsp`，再用它做真机截图。
+
 ## 命令
 
 - 构建：`node esbuild.config.mjs once`（产物直出测试库 `D:/ob/bz home/.obsidian/plugins/bz-home`，
