@@ -172,7 +172,7 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
 
   <p><sub><a href="README.md">简体中文</a> · <b>English</b></sub></p>
 
-  <p><img src="docs/images/intro.gif" width="720" alt="bz home intro: drag the panel through the 11 forms, dock it as the Dynamic Island, click it to open the widgets"></p>
+  <p><img src="docs/images/intro-en.gif" width="720" alt="bz home intro: drag the panel through the 11 forms, dock it as the Dynamic Island, click it to open the widgets"></p>
 </div>
 
 bz home is a dockable home panel for Obsidian. It renders no domain content of its own: it
