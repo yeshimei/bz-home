@@ -3,8 +3,6 @@
   <h1>bz home</h1>
   <p><b>一页收拢笔记、文件与命令，可停靠 11 种形态，含灵动岛与时间线。</b></p>
 
-  <p><img src="docs/images/intro.gif" width="720" alt="bz home 片头：拖动面板换 11 种形态，收进灵动岛，点开小组件"></p>
-
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
     <a href="https://github.com/yeshimei/bz-home/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-home?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
@@ -23,6 +21,8 @@
   <p><sub>QQ 群 1130883117 · <a href="#support">支持作者</a></sub></p>
 
   <p><sub><b>简体中文</b> · <a href="#english">English</a></sub></p>
+
+  <p><img src="docs/images/intro.gif" width="720" alt="bz home 片头：拖动面板换 11 种形态，收进灵动岛，点开小组件"></p>
 </div>
 
 ## 它做什么
@@ -151,6 +151,10 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
 bz home is a dockable home panel for Obsidian. It renders no domain content of its own: it
 collects entries from notes, files, commands and companion plugins, and lets one panel dock
 wherever you want it. Free and open source (MIT); interface languages: **English / 中文**.
+
+<p align="center">
+  <img src="docs/images/intro.gif" width="720" alt="bz home intro: drag the panel through the 11 forms, dock it as the Dynamic Island, click it to open the widgets">
+</p>
 
 ### What it does
 
