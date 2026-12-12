@@ -17,7 +17,9 @@ import {
   type BzHomeEntry,
   type EntryTarget,
   type EntryTargetKind,
+  type IconLink,
   isEntryTargetKind,
+  normalizeIconLink,
 } from './registry';
 import { Panel, type BadgeKind, type HeadStyle, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
 import { HostManager, type HostKind } from './host/host';
@@ -80,6 +82,7 @@ import {
   isUrlText,
   linkInfoOf,
   nameFromLink,
+  nameFromPath,
   targetOf,
 } from './targets';
 import { VaultIndex } from './vault-index';
@@ -105,6 +108,8 @@ export interface CopyData {
   statusIndex?: number;
   /** 图标区入口在左侧 ribbon 里的位置 */
   ribbonIndex?: number;
+  /** 图标区 / 状态栏 / 页眉图标这枚图标的自定义链接；缺省 = 打开入口面板 */
+  iconLink?: IconLink;
 }
 
 export interface StoredEntry {
@@ -699,6 +704,45 @@ export default class BzHomePlugin extends Plugin {
     if (!rt) return;
     Object.assign(rt.data, patch);
     this.scheduleSave();
+  }
+
+  /* ---------------- 图标自定义链接 ---------------- */
+
+  getIconLink(copyId: string): IconLink | undefined {
+    return this.getCopyData(copyId).iconLink;
+  }
+
+  /** 写入 / 清空图标自定义链接；null 或 undefined 恢复为打开入口面板 */
+  setIconLink(copyId: string, link: IconLink | null): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    const clean = link ? normalizeIconLink(link) : undefined;
+    if (clean) rt.data.iconLink = clean;
+    else delete rt.data.iconLink;
+    this.scheduleSave();
+  }
+
+  /** 命令表元信息：拿不到返回 undefined，兜底图标 / 名称由调用方给 */
+  private commandMetaOf(commandId: string): { name?: string; icon?: string } | undefined {
+    if (!commandId) return undefined;
+    const api = (this.app as unknown as { commands?: { commands?: Record<string, unknown> } }).commands;
+    return api?.commands?.[commandId] as { name?: string; icon?: string } | undefined;
+  }
+
+  /** 解析图标链接的显示名与图标：自定义优先，缺省按目标推导 */
+  resolveIconLink(link: IconLink): { name: string; icon: string } {
+    const target = link.target;
+    const name = link.name?.trim()
+      || (target.kind === 'command'
+        ? this.commandMetaOf(target.command || '')?.name?.trim() || t('命令')
+        : target.kind === 'link'
+          ? nameFromLink(target.url || '') || t('链接')
+          : nameFromPath(target.path || ''));
+    const icon = link.icon?.trim()
+      || (target.kind === 'command'
+        ? this.commandMetaOf(target.command || '')?.icon || TARGET_ICON.command
+        : TARGET_ICON[target.kind]);
+    return { name, icon };
   }
 
   /** 右栏形态下拉：直接迁移到目标形态 */
@@ -2255,6 +2299,7 @@ export default class BzHomePlugin extends Plugin {
           hidden: Array.isArray(item.hidden) ? item.hidden.map(String) : [],
           gripHintDone: item.gripHintDone === true,
           gripOpens: Number.isFinite(item.gripOpens) ? Math.max(0, Math.floor(item.gripOpens as number)) : 0,
+          iconLink: normalizeIconLink(item.iconLink),
         });
       }
     }

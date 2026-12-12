@@ -21,7 +21,8 @@ import type BzHomePlugin from '../main';
 import type { BzHomeEntry } from '../registry';
 import { t } from '../i18n';
 import type { Panel } from '../panel';
-import { brandHtml, entryGlyphHtml, formIconHtml } from '../panel';
+import { brandHtml, entryGlyphHtml, formIconHtml, hasIcon, iconHtml } from '../panel';
+import { IconLinkMenu, IconLinkOverlay } from '../icon-link';
 import { IslandView } from '../surface/view';
 import { HomeView } from './view';
 import { setHtml } from '../ui/dom';
@@ -1117,11 +1118,9 @@ export class HostManager {
     this.hidePanel();
     if (!this.ribbonEl) {
       this.ribbonEl = this.plugin.addRibbonIcon('layout-grid', t('入口'), () => {
-        if (!this.clickAllowed()) return;
-        this.togglePop('ribbon');
+        this.triggerAction('ribbon');
       });
       this.ribbonEl.classList.add('bz-home-ribbon', 'bz-home-pop-trigger');
-      setHtml(this.ribbonEl, brandHtml(18));
       const parent = this.ribbonEl.parentElement;
       if (parent) {
         this.placeAtIndex(this.ribbonEl, parent, this.hintData.ribbonIndex ?? -1);
@@ -1133,7 +1132,9 @@ export class HostManager {
       } else {
         this.bindTriggerGesture(this.ribbonEl);
       }
+      this.bindIconMenu(this.ribbonEl);
     }
+    this.refreshIconTrigger();
     this.kind = 'ribbon';
     this.persist();
   }
@@ -1154,14 +1155,12 @@ export class HostManager {
     if (!this.statusbarEl) {
       const el = this.plugin.addStatusBarItem();
       el.addClass('bz-home-statusbar', 'bz-home-pop-trigger');
-      const ic = el.createSpan({ cls: 'bz-home-statusbar-ic' });
-      setHtml(ic, brandHtml(13));
-      const label = el.createSpan({ text: t('入口 {n}', { n: this.plugin.entriesFor(this.copyId).length }), cls: 'bz-home-statusbar-label' });
+      el.createSpan({ cls: 'bz-home-statusbar-ic' });
+      const label = el.createSpan({ cls: 'bz-home-statusbar-label' });
       this.statusbarLabelEl = label;
       el.setAttribute('aria-label', t('入口（拖动换形态）'));
       el.addEventListener('click', () => {
-        if (!this.clickAllowed()) return;
-        this.togglePop('statusbar');
+        this.triggerAction('statusbar');
       });
       this.statusbarEl = el;
       const parent = el.parentElement;
@@ -1171,7 +1170,9 @@ export class HostManager {
       } else {
         this.bindTriggerGesture(el);
       }
+      this.bindIconMenu(el);
     }
+    this.refreshIconTrigger();
     this.kind = 'statusbar';
     this.persist();
   }
@@ -1213,12 +1214,10 @@ export class HostManager {
     if (!view?.addAction || this.headerViews.has(view)) return;
     this.headerViews.add(view);
     const el = view.addAction('layout-grid', t('入口'), () => {
-      if (!this.clickAllowed()) return;
-      this.togglePop('header');
+      this.triggerAction('header');
     });
     if (el) {
       el.classList.add('bz-home-header-action', 'bz-home-pop-trigger');
-      setHtml(el, brandHtml(18));
       // 原型 .tact-entry 在最右、… 之后；老用户拖过的位置从副本数据恢复
       if (el.parentElement) {
         const parent = el.parentElement;
@@ -1228,8 +1227,10 @@ export class HostManager {
       } else {
         this.bindTriggerGesture(el);
       }
+      this.bindIconMenu(el);
       this.headerActions.push(el);
       el.setAttribute('aria-label', t('入口（拖动换形态）'));
+      this.refreshIconTrigger();
     }
   }
 
@@ -1239,6 +1240,106 @@ export class HostManager {
     if (!el || !parent) return;
     const index = Array.from(parent.children).indexOf(el);
     this.plugin.patchCopy(this.copyId, { headerIndex: index });
+  }
+
+  /* ---------- 图标自定义链接：菜单 / 点击 / 外观 ---------- */
+
+  /** 触发物点击：默认打开本副本入口面板；改成命令 / 资源后执行该目标 */
+  private triggerAction(kind: HostKind): void {
+    if (!this.clickAllowed()) return;
+    const link = this.plugin.getIconLink(this.copyId);
+    if (!link) {
+      this.togglePop(kind);
+      return;
+    }
+    const { name, icon } = this.plugin.resolveIconLink(link);
+    const entry: BzHomeEntry = {
+      id: `icon-${this.copyId}`,
+      name,
+      icon,
+      target: link.target,
+    };
+    void this.plugin.runEntry(entry, this.copyId);
+  }
+
+  /** 右键在触发物上挂上下文菜单；移动端长按走手势里的同一套菜单 */
+  private bindIconMenu(el: HTMLElement): void {
+    el.addEventListener('contextmenu', (evt) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.openIconMenu(el, evt);
+    });
+  }
+
+  private openIconMenu(el: HTMLElement, evt?: MouseEvent): void {
+    // 右键只开菜单：这一下不能穿透成点击，否则顺手把首页浮窗打开 / 执行目标
+    this.suppressClickUntil = Date.now() + 400;
+    const link = this.plugin.getIconLink(this.copyId);
+    const resolved = link ? this.plugin.resolveIconLink(link) : null;
+    const menu = new IconLinkMenu(
+      { link, name: resolved?.name || '', icon: resolved?.icon || '' },
+      (choice) => {
+        if (choice === 'panel') {
+          if (link) {
+            this.plugin.setIconLink(this.copyId, null);
+            this.refreshIconTrigger();
+          }
+          return;
+        }
+        this.openIconLinkOverlay();
+      },
+    );
+    if (evt) {
+      menu.showAt(evt.clientX, evt.clientY);
+    } else {
+      // 移动端长按没有指针坐标：贴着触发物下沿弹
+      const rect = el.getBoundingClientRect();
+      menu.showAt(rect.left, rect.bottom + 6);
+    }
+  }
+
+  private openIconLinkOverlay(): void {
+    new IconLinkOverlay(this.app, this.plugin, this.copyId, () => this.refreshIconTrigger()).open();
+  }
+
+  /** 刷新三枚触发物的图标 / 名称 / 提示文案；没改过的用户仍是品牌图标与「入口」 */
+  private refreshIconTrigger(): void {
+    const link = this.plugin.getIconLink(this.copyId);
+    const resolved = link ? this.plugin.resolveIconLink(link) : null;
+    const title = resolved?.name || t('入口');
+    const fillIcon = (container: HTMLElement, size: number): void => {
+      container.empty();
+      if (!resolved) {
+        setHtml(container, brandHtml(size));
+        return;
+      }
+      const name = resolved.icon || '';
+      if (hasIcon(name)) {
+        setHtml(container, iconHtml(name, size));
+        return;
+      }
+      const span = container.createSpan({ attr: { 'aria-hidden': 'true' } });
+      setIcon(span, name || 'box');
+    };
+    if (this.ribbonEl) {
+      fillIcon(this.ribbonEl, 18);
+      this.ribbonEl.setAttribute('aria-label', title);
+    }
+    if (this.statusbarEl) {
+      const ic = this.statusbarEl.querySelector<HTMLElement>('.bz-home-statusbar-ic');
+      if (ic) fillIcon(ic, 13);
+      const label = this.statusbarLabelEl;
+      if (label) {
+        label.textContent = resolved
+          ? resolved.name
+          : t('入口 {n}', { n: this.plugin.entriesFor(this.copyId).length });
+      }
+      this.statusbarEl.setAttribute('aria-label', title);
+    }
+    for (const el of this.headerActions) {
+      fillIcon(el, 18);
+      el.setAttribute('aria-label', title);
+    }
   }
 
   /** 主区域最近的 leaf；activeLeaf 可能是侧栏书签/搜索页，页眉图标在那儿看不见 */
@@ -1463,6 +1564,7 @@ export class HostManager {
       if (ctrl && ctrl !== el) return;
       /* 和浮窗一样等移动超过 8px 才真正起拖：单击要留给「展开卡片」 */
       let started = false;
+      let holdTimer = 0;
       const cleanup = (): void => {
         document.removeEventListener('pointermove', move, true);
         document.removeEventListener('pointerup', up, true);
@@ -1470,13 +1572,36 @@ export class HostManager {
       };
       const move = (ev: PointerEvent): void => {
         if (started) return;
+        if (holdTimer) { window.clearTimeout(holdTimer); holdTimer = 0; }
         if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return;
         started = true;
         cleanup();
         this.beginDrag(e, false, true, el);
         this.queueMove(ev);
       };
-      const up = (): void => cleanup();
+      const up = (): void => {
+        if (holdTimer) { window.clearTimeout(holdTimer); holdTimer = 0; }
+        cleanup();
+      };
+      // 移动端没有栏内排序：长按弹出图标链接菜单，随后的点按被 suppressClickUntil 吞掉
+      if (Platform.isMobile) {
+        holdTimer = window.setTimeout(() => {
+          holdTimer = 0;
+          this.openIconMenu(el);
+          this.suppressClickUntil = Date.now() + 600;
+        }, 500);
+        // 捕获阶段先拦掉长按那次点岛，避免菜单刚弹出又把面板收起；
+        // 菜单里的点按要放行，否则「链接至首页浮窗 / 链接至其他」会被这层挡掉。
+        const blockClick = (ev: MouseEvent): void => {
+          document.removeEventListener('click', blockClick, true);
+          if ((ev.target as HTMLElement | null)?.closest('.bzhm-menu')) return;
+          if (Date.now() < this.suppressClickUntil) {
+            ev.stopPropagation();
+            ev.preventDefault();
+          }
+        };
+        document.addEventListener('click', blockClick, true);
+      }
       document.addEventListener('pointermove', move, true);
       document.addEventListener('pointerup', up, true);
       document.addEventListener('pointercancel', up, true);
@@ -1599,6 +1724,13 @@ export class HostManager {
             /* 指针已释放：排序仍可完成，只是拖出窗口后可能收不到 up */
           }
         }, 380);
+      } else if (Platform.isMobile) {
+        // 移动端没有栏内排序：长按弹出图标链接菜单，随后的点按被 suppressClickUntil 吞掉
+        timer = window.setTimeout(() => {
+          if (dragging) return;
+          this.openIconMenu(el);
+          this.suppressClickUntil = Date.now() + 600;
+        }, 500);
       }
       const move = (ev: PointerEvent): void => {
         if (dragging) return;

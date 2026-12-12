@@ -33,6 +33,31 @@ export interface EntryTarget {
   url?: string;
 }
 
+/**
+ * 缩略形态图标（图标区 / 状态栏 / 页眉图标）的自定义链接。
+ * 缺省（未存这条）= 点击打开本副本的入口面板；存了之后点击执行该目标。
+ * 名称 / 图标留空时按目标推导：命令取命令名与命令图标，文件按类型给。
+ */
+export interface IconLink {
+  target: EntryTarget;
+  /** 自定义名称；缺省按目标推导 */
+  name?: string;
+  /** 自定义图标名；缺省按目标类型推导 */
+  icon?: string;
+}
+
+/** 外部插件 / 手改 data.json 传来的图标链接不可信，先收口成合法结构 */
+export function normalizeIconLink(value: unknown): IconLink | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Partial<IconLink>;
+  const target = raw.target;
+  if (!target || typeof target !== 'object' || !isEntryTargetKind(target.kind)) return undefined;
+  const clean: IconLink = { target };
+  if (typeof raw.name === 'string' && raw.name.trim()) clean.name = raw.name.trim();
+  if (typeof raw.icon === 'string' && raw.icon.trim()) clean.icon = raw.icon.trim();
+  return clean;
+}
+
 const TARGET_KINDS = new Set<string>([
   'command', 'note', 'file', 'image', 'video', 'audio', 'link', 'script',
 ]);
