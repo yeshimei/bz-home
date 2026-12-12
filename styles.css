@@ -1300,7 +1300,7 @@ body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
 /* ============================================================================
    图标链接：右键菜单 +「链接至其他」
    菜单与弹层吃同一套 --bz* 令牌，和入口面板 / 添加弹层一个脸。
-   菜单只有两项，靠留白与悬停区分，不画分隔线。
+   菜单三项（首页浮窗 / 链接至其他 / bz 功能二级菜单），靠留白与悬停区分，不画分隔线。
    ========================================================================== */
 
 .bzhm-menu {
@@ -1351,9 +1351,66 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
 }
 .bzhm-menu-item.bzhm-is-on { background: var(--accent-soft); color: var(--accent-2); }
 .bzhm-menu-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bzhm-menu-sub { flex: none; font-size: 10px; color: var(--dim); opacity: .85; }
+.bzhm-menu-sub { flex: none; max-width: 72px; font-size: 10px; color: var(--dim); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bzhm-menu-item.bzhm-is-on .bzhm-menu-sub { color: var(--accent); opacity: .8; }
 .bzhm-menu-mark { flex: none; display: inline-flex; color: var(--accent); }
+
+/* 「链接至 bz 功能」：一级项右侧一个折角，悬停 / 右方向键长出二级菜单。
+   二级菜单是同一个 .bzhm-menu，位置由脚本贴着当前项算，两列铺开省高度。 */
+.bzhm-menu-row { position: relative; }
+.bzhm-menu-caret { flex: none; display: inline-flex; color: var(--dim); }
+.bzhm-menu-item[aria-expanded="true"] .bzhm-menu-caret { color: var(--accent); }
+.bzhm-menu--bz {
+  position: fixed;
+  width: 356px;
+  max-height: min(70vh, 560px);
+  padding: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.bzhm-menu--bz[hidden] { display: none; }
+.bzhm-bz-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background var(--bzhm-dur-1), color var(--bzhm-dur-1);
+}
+.bzhm-bz-item:hover { background: var(--line2); color: var(--ink); }
+.bzhm-bz-item:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.bzhm-bz-item.bzhm-is-on { background: var(--accent-soft); color: var(--accent-2); }
+.bzhm-bz-ic {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 6px;
+}
+.bzhm-bz-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bzhm-bz-empty {
+  grid-column: 1 / -1;
+  padding: 12px 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
 
 /* 任意 Lucide 图标的槽位：菜单、预览、图标网格共用 */
 .bzhm-il-slot {
