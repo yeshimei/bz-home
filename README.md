@@ -3,6 +3,8 @@
   <h1>bz home</h1>
   <p><b>一页收拢笔记、文件与命令，可停靠 11 种形态，含灵动岛与时间线。</b></p>
 
+  <p><img src="docs/images/intro.gif" width="720" alt="bz home 片头：拖动面板换 11 种形态，收进灵动岛，点开小组件"></p>
+
   <p>
     <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
     <a href="https://github.com/yeshimei/bz-home/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-home?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>

@@ -25,6 +25,9 @@ docs/images/shots/
 *.mkv
 *.gif
 
+# README 展示用片头动图：唯一放行的 gif，由 video/out/intro15-video.mp4 转出
+!docs/images/intro.gif
+
 # 激活码签发私钥：绝不入库
 patron-signing-key.json
 *-secrets/
