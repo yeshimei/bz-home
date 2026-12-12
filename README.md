@@ -148,28 +148,36 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
 
 ## English
 
+<div align="center">
+  <img src="docs/images/mark.svg" width="76" height="76" alt="">
+  <h1>bz home</h1>
+  <p><b>Notes, files and commands on one page — dockable in 11 forms, with the Dynamic Island and a timeline.</b></p>
+
+  <p>
+    <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
+    <a href="https://github.com/yeshimei/bz-home/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-home?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="Version"></a>
+    <a href="https://github.com/yeshimei/bz-home/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-home/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="Downloads"></a>
+    <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="Desktop + mobile">
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-home?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/yeshimei/bz"><img src="https://img.shields.io/badge/BZ-ALL%20IN%20ONE-7c3aed?style=flat-square&labelColor=1f1f1e" alt="BZ: all in one"></a>
+    <a href="https://github.com/yeshimei/bz-reader"><img src="https://img.shields.io/badge/BZ%20READER-BEAUTIFUL%20READER-8a6a3a?style=flat-square&labelColor=1f1f1e" alt="BZ Reader: a beautiful reader"></a>
+    <a href="https://github.com/yeshimei/bz-review"><img src="https://img.shields.io/badge/BZ%20REVIEW-AI%20FLASHCARDS-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Review: AI flashcards"></a>
+    <a href="https://github.com/yeshimei/bz-bill"><img src="https://img.shields.io/badge/BZ%20BILL-AI%20LEDGER-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Bill: AI ledger"></a>
+  </p>
+
+  <p><sub>QQ group 1130883117 · <a href="#support">Support the author</a></sub></p>
+
+  <p><sub><a href="README.md">简体中文</a> · <b>English</b></sub></p>
+
+  <p><img src="docs/images/intro.gif" width="720" alt="bz home intro: drag the panel through the 11 forms, dock it as the Dynamic Island, click it to open the widgets"></p>
+</div>
+
 bz home is a dockable home panel for Obsidian. It renders no domain content of its own: it
 collects entries from notes, files, commands and companion plugins, and lets one panel dock
-wherever you want it. Free and open source (MIT); interface languages: **English / 中文**.
-
-<p align="center">
-  <a href="https://obsidian.md"><img src="https://img.shields.io/badge/OBSIDIAN-%E2%89%A5%201.8.7-8a6a3a?style=flat-square&logo=obsidian&logoColor=white" alt="Obsidian 1.8.7+"></a>
-  <a href="https://github.com/yeshimei/bz-home/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-home?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
-  <a href="https://github.com/yeshimei/bz-home/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-home/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="下载量"></a>
-  <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="桌面 + 移动">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-home?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/yeshimei/bz"><img src="https://img.shields.io/badge/BZ-%E5%85%A8%E8%83%BD%E5%B0%8F%E7%AB%99-7c3aed?style=flat-square&labelColor=1f1f1e" alt="BZ：全能小站"></a>
-  <a href="https://github.com/yeshimei/bz-reader"><img src="https://img.shields.io/badge/BZ%20READER-%E9%AB%98%E9%A2%9C%E5%80%BC%E9%98%85%E8%AF%BB%E5%99%A8-8a6a3a?style=flat-square&labelColor=1f1f1e" alt="BZ Reader：高颜值阅读器"></a>
-  <a href="https://github.com/yeshimei/bz-review"><img src="https://img.shields.io/badge/BZ%20REVIEW-AI%20%E5%88%B6%E5%8D%A1%E5%A4%8D%E4%B9%A0-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Review：AI 制卡复习"></a>
-  <a href="https://github.com/yeshimei/bz-bill"><img src="https://img.shields.io/badge/BZ%20BILL-AI%E8%AE%B0%E8%B4%A6-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Bill：AI记账"></a>
-</p>
-
-<p align="center">
-  <img src="docs/images/intro.gif" width="720" alt="bz home intro: drag the panel through the 11 forms, dock it as the Dynamic Island, click it to open the widgets">
-</p>
+wherever you want it. Free and open source (MIT); interface languages: **English / Chinese**.
 
 ### What it does
 
