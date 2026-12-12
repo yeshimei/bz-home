@@ -89,6 +89,10 @@ export interface PanelApi {
   quick?(kind: QuickKind): void;
   /** 副本名（形态菜单头部展示） */
   copyName?: string;
+  /** 副本自己的两栏比例；缺省时沿用旧的全局值 */
+  split?: number;
+  /** 拖动 / 键盘改完比例后回写副本数据 */
+  onSplitChange?(value: number): void;
   /** 头行形态（设置页可切）：周历 / 日期牌 / 无头 */
   headStyle?(): HeadStyle;
   /** 形态下拉：直接切到另一种宿主 */
@@ -111,7 +115,7 @@ const SHAPES: Array<[string, string]> = [
 
 /** 移动端状态栏 / ribbon / 页眉 / 底栏这些原生宿主不一定存在，别把用户送进看不见的形态 */
 const MOBILE_SHAPES = new Set(['float', 'left', 'right', 'tab', 'island']);
-const shapesForUi = (): Array<[string, string]> => (
+export const shapesForUi = (): Array<[string, string]> => (
   Platform.isMobile ? SHAPES.filter(([kind]) => MOBILE_SHAPES.has(kind)) : SHAPES
 );
 
@@ -205,6 +209,11 @@ function initialSplit(): number {
   return DEFAULT_SPLIT;
 }
 
+function normalizeSplit(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return initialSplit();
+  return Math.min(0.8, Math.max(0.2, value));
+}
+
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 
 function icon(name: string, size = 16): string {
@@ -264,7 +273,7 @@ export class Panel {
   /** 上一帧时间线条目的 key：后台按域补数据时只给新条目做入场 */
   private tlKeys = new Set<string>();
   /** 两栏比例：0.2–0.8，默认 46% */
-  private split = initialSplit();
+  private split: number;
   /** 周历选中的日期 key（YYYY-MM-DD）；null = 全部日期 */
   private selectedDay: string | null = null;
   /** 不可见期间被标脏：下次显示时整份重画 */
@@ -283,6 +292,7 @@ export class Panel {
   constructor(api: PanelApi) {
     this.api = api;
     this.copyName = api.copyName || t('面板');
+    this.split = normalizeSplit(api.split);
   }
 
   /** 建根（幂等）；返回内容根 */
@@ -337,13 +347,31 @@ export class Panel {
 
   /** 设置里「复位 46%」用 */
   resetSplit(): void {
-    this.split = DEFAULT_SPLIT;
+    this.setSplit(DEFAULT_SPLIT);
+  }
+
+  getSplit(): number {
+    return this.split;
+  }
+
+  /** 外部（设置页 / 副本导入）写比例：只重画，不再回写触发保存 */
+  setSplit(value: number): void {
+    this.split = Math.min(0.8, Math.max(0.2, Number.isFinite(value) ? value : DEFAULT_SPLIT));
     this.applySplit();
-    try {
-      window.localStorage.setItem(SPLIT_KEY, String(this.split));
-    } catch {
-      /* 不持久也不影响当前会话 */
-    }
+  }
+
+  private persistSplit(): void {
+    this.api.onSplitChange?.(this.split);
+  }
+
+  /** 设置页副本行：把形态菜单挂在行内形态名上 */
+  toggleFormMenuAt(trigger: HTMLElement): void {
+    this.toggleFormMenu(trigger);
+    this.formMenu?.classList.add('bzhm-fmenu--above');
+  }
+
+  closeShapeMenu(): void {
+    this.closeFormMenu();
   }
 
   setCopyName(name: string): void {
@@ -957,11 +985,7 @@ export class Panel {
     document.removeEventListener('pointermove', this.onSplitMove);
     document.removeEventListener('pointerup', this.onSplitUp);
     document.removeEventListener('pointercancel', this.onSplitUp);
-    try {
-      window.localStorage.setItem(SPLIT_KEY, String(this.split));
-    } catch {
-      /* 不持久也不影响当前会话 */
-    }
+    this.persistSplit();
   }
 
   private onSplitKey(e: KeyboardEvent): void {
@@ -971,11 +995,7 @@ export class Panel {
     const step = e.key === 'ArrowLeft' ? -0.02 : 0.02;
     this.split = Math.min(0.8, Math.max(0.2, this.split + step));
     this.applySplit();
-    try {
-      window.localStorage.setItem(SPLIT_KEY, String(this.split));
-    } catch {
-      /* 不持久也不影响当前会话 */
-    }
+    this.persistSplit();
   }
 
   /* ---------------- 滚动暗示 ---------------- */

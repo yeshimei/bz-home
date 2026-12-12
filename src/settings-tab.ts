@@ -26,7 +26,7 @@ export class HomeSettingsTab extends PluginSettingTab {
     containerEl.addClass('bzhm-native-settings');
     new Setting(containerEl)
       .setName(t('打开 bz home 设置'))
-      .setDesc(t('常规、入口、时间线、关于都在 bz home 自己的设置页里。点下面的按钮打开。'))
+      .setDesc(t('常规、入口、副本、时间线、关于都在 bz home 自己的设置页里。点下面的按钮打开。'))
       .addButton((btn) => btn
         .setButtonText(t('打开设置页'))
         .setCta()

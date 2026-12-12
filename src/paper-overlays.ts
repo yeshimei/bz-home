@@ -29,6 +29,9 @@ import { badgeCount, type ArbiterResult } from './surface/arbiter';
 import { sceneOfCard, sceneSpec } from './surface/scene-kit';
 import type { SurfaceEntry } from './surface/registry';
 import { setHtml } from './ui/dom';
+import { kindLabel } from './host/host';
+import { iconSlotHtml } from './icon-catalog';
+import { CopyEditOverlay, CopyRowMenu } from './copy-edit-overlay';
 import {
   isThirdParty,
   type ProviderSettings,
@@ -69,8 +72,6 @@ const GROUP_ORDER: Array<{ index: IndexKind; kind: EntryTargetKind; n: string; t
   { index: 'script', kind: 'script', n: '脚本', tag: '脚本' },
   { index: 'file', kind: 'file', n: '文件', tag: '文件' },
 ];
-
-const SPLIT_KEY = 'bzhm-host-panel-split';
 
 /**
  * 灵动岛应用清单：完全由运行中的 provider 长出来。
@@ -143,6 +144,7 @@ export class PaperOverlay {
     this.refreshAddResults();
   }, 140);
   private onLayerClick = (e: MouseEvent): void => this.handleClick(e);
+  private onLayerDblClick = (e: MouseEvent): void => this.handleDblClick(e);
   private onLayerInput = (e: Event): void => this.handleInput(e);
   private onLayerChange = (e: Event): void => this.handleChange(e);
   private onLayerScroll = (e: Event): void => this.handleScroll(e);
@@ -157,6 +159,8 @@ export class PaperOverlay {
   private entryMenu = new EntryRowMenu();
   private entryEdit: EntryEditOverlay | null = null;
   private entryDelete = new EntryDeleteDialog();
+  private copyMenu = new CopyRowMenu();
+  private copyEdit: CopyEditOverlay | null = null;
   private longPressTimer = 0;
   private longPressStart: { x: number; y: number; row: HTMLElement } | null = null;
   private suppressClickUntil = 0;
@@ -205,6 +209,11 @@ export class PaperOverlay {
     this.mount(this.settingsHTML(), opts);
   }
 
+  /** 设置页开着时，副本数据变化后只重画当前页 */
+  refreshIfOpen(): void {
+    if (this.layer && this.mode === 'settings') this.renderSettings(true);
+  }
+
   /** 直接落到「关于」的某个二级页：更新提示 / 首开日志都走这里 */
   openAbout(view: AboutView = 'home', logView: LogView = 'log'): void {
     this.aboutView = view;
@@ -228,6 +237,8 @@ export class PaperOverlay {
   dispose(): void {
     this.returnTo = null;
     this.triggerEl = null;
+    this.copyMenu.close();
+    this.copyEdit?.close();
     this.destroyLayer();
   }
 
@@ -254,6 +265,7 @@ export class PaperOverlay {
     document.body.appendChild(layer);
     this.layer = layer;
     layer.addEventListener('click', this.onLayerClick);
+    layer.addEventListener('dblclick', this.onLayerDblClick);
     layer.addEventListener('input', this.onLayerInput);
     layer.addEventListener('change', this.onLayerChange);
     // scroll 事件不冒泡：父层用捕获阶段接收中段容器的滚动
@@ -275,6 +287,7 @@ export class PaperOverlay {
     this.entryEdit = null;
     if (!this.layer) return;
     this.layer.removeEventListener('click', this.onLayerClick);
+    this.layer.removeEventListener('dblclick', this.onLayerDblClick);
     this.layer.removeEventListener('input', this.onLayerInput);
     this.layer.removeEventListener('change', this.onLayerChange);
     this.layer.removeEventListener('scroll', this.onLayerScroll, true);
@@ -289,6 +302,9 @@ export class PaperOverlay {
   private hydrateIcons(root: HTMLElement): void {
     for (const slot of Array.from(root.querySelectorAll<HTMLElement>('[data-bz-lucide]'))) {
       setIcon(slot, slot.dataset.bzLucide || 'box');
+    }
+    for (const slot of Array.from(root.querySelectorAll<HTMLElement>('[data-il-glyph]'))) {
+      setIcon(slot, slot.dataset.ilGlyph || 'box');
     }
   }
 
@@ -793,6 +809,7 @@ export class PaperOverlay {
       { id: 'general', n: t('常规'), i: 'float' },
       { id: 'island', n: t('灵动岛'), i: 'smartphone', c: 'B1' },
       { id: 'entries', n: t('入口'), i: 'grip', c: String(this.plugin.registry.all().length) },
+      { id: 'copies', n: t('副本'), i: 'copy', c: String(this.plugin.copies.size) },
       { id: 'timeline', n: t('时间线'), i: 'graph', c: 'L2' },
       { id: 'about', n: t('关于'), i: 'settings' },
     ];
@@ -813,6 +830,7 @@ export class PaperOverlay {
   private settingsPaneHTML(): string {
     if (this.setTab === 'island') return this.islandPaneHTML();
     if (this.setTab === 'entries') return this.entriesPaneHTML();
+    if (this.setTab === 'copies') return this.copiesPaneHTML();
     if (this.setTab === 'timeline') return this.timelinePaneHTML();
     if (this.setTab === 'about') return this.aboutPaneHTML();
     return this.generalPaneHTML();
@@ -1287,6 +1305,52 @@ export class PaperOverlay {
       <div class="bzhm-set-entries bzhm-noscroll">${rows || `<p class="bzhm-set-note">${t('还没有入口')}</p>`}</div>`;
   }
 
+  private copiesPaneHTML(): string {
+    const rows = [...this.plugin.copies.values()].map((rt) => {
+      const data = rt.data;
+      const id = escapeHtml(data.id);
+      const isMain = data.id === this.plugin.mainCopyId;
+      const shown = rt.host.isShown();
+      const active = shown && this.plugin.activeId === data.id;
+      const color = data.color ? ` style="--c:${escapeHtml(data.color)}"` : '';
+      const glyph = data.icon ? iconSlotHtml(data.icon, 13) : iconHtml(rt.host.kind, 13);
+      const recent = data.lastOpenedAt ? this.recentLabel(data.lastOpenedAt) : '';
+      const state = active
+        ? `<em class="bzhm-set-copy-live">${t('使用中')}</em>`
+        : recent ? `<span class="bzhm-set-copy-recent">${t('最近 {time}', { time: recent })}</span>` : '';
+      return `<div class="bzhm-set-copy${isMain ? ' is-main' : ''}${active ? ' is-active' : ''}" data-copy-row="${id}">
+        <span class="bzhm-set-copy-ic"${color}>${glyph}</span>
+        <div class="bzhm-set-copy-main">
+          <b data-copy-name="${id}" title="${t('双击重命名')}">${escapeHtml(data.name)}${isMain ? `<span class="bzhm-set-copy-badge">${t('主')}</span>` : ''}</b>
+          <span class="bzhm-set-copy-sub"><button type="button" class="bzhm-set-copy-form" data-copy-form="${id}" data-form-menu aria-haspopup="listbox" aria-expanded="false">${escapeHtml(kindLabel(rt.host.kind))}${iconHtml('chevDown', 9)}</button><span class="bzhm-set-copy-sep"> · </span>${shown ? t('开') : t('关')}${state ? `<span class="bzhm-set-copy-sep"> · </span>${state}` : ''}</span>
+        </div>
+        <div class="bzhm-set-copy-acts">
+          <button type="button" class="bzhm-mdl-link bzhm-set-copy-toggle" data-copy-toggle="${id}">${shown ? t('关闭') : t('打开')}</button>
+          ${isMain ? '' : `<button type="button" class="bzhm-mdl-link" data-copy-main="${id}">${t('设为主面板')}</button>`}
+          <button type="button" class="bzhm-mdl-link bzhm-set-copy-more" data-copy-more="${id}" aria-label="${t('更多操作')}" title="${t('更多操作')}" aria-haspopup="menu">${iconHtml('more', 15)}</button>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="bzhm-set-pane-head"><h4>${t('副本')}</h4></div>
+      <button type="button" class="bzhm-set-addbtn" data-copy-new>${iconHtml('plus', 13)}${t('新建副本')}</button>
+      <div class="bzhm-set-copies">${rows}</div>
+      <div class="bzhm-set-actions bzhm-set-copy-io">
+        <button type="button" class="bzhm-mdl-btn" data-copy-export>${iconHtml('download', 12)}${t('导出布局')}</button>
+        <button type="button" class="bzhm-mdl-btn" data-copy-import>${iconHtml('file', 12)}${t('导入布局')}</button>
+        <input type="file" accept="application/json,.json" data-copy-import-file hidden>
+      </div>`;
+  }
+
+  private recentLabel(at: number): string {
+    const diff = Date.now() - at;
+    if (!Number.isFinite(diff) || diff < 0) return t('刚刚');
+    if (diff < 60_000) return t('刚刚');
+    if (diff < 3_600_000) return t('{n} 分钟前', { n: Math.max(1, Math.floor(diff / 60_000)) });
+    if (diff < 86_400_000) return t('{n} 小时前', { n: Math.max(1, Math.floor(diff / 3_600_000)) });
+    const d = new Date(at);
+    return t('{m}月{d}日', { m: d.getMonth() + 1, d: d.getDate() });
+  }
+
   private timelinePaneHTML(): string {
     const days = this.plugin.timelineDays;
     return `<div class="bzhm-set-pane-head"><h4>${t('时间线')}</h4></div>
@@ -1330,13 +1394,8 @@ export class PaperOverlay {
   }
 
   private currentSplitPct(): number {
-    try {
-      const raw = parseFloat(window.localStorage.getItem(SPLIT_KEY) || '');
-      if (raw >= 0.2 && raw <= 0.8) return Math.round(raw * 100);
-    } catch {
-      /* 取不到就按默认 */
-    }
-    return 46;
+    const raw = this.plugin.copySplit(this.copyId);
+    return raw >= 0.2 && raw <= 0.8 ? Math.round(raw * 100) : 46;
   }
 
   private exportTimeline(): void {
@@ -1401,6 +1460,109 @@ export class PaperOverlay {
     box?.scrollIntoView({ block: 'nearest' });
   }
 
+  /* ---------------- 副本行菜单 / 编辑 / 布局 ---------------- */
+
+  private openCopyMenu(id: string, anchor: HTMLElement): void {
+    const rt = this.plugin.copies.get(id);
+    if (!rt) return;
+    const rect = anchor.getBoundingClientRect();
+    this.copyMenu.showAt(rect.left, rect.bottom + 6, {
+      isMain: id === this.plugin.mainCopyId,
+      onRename: () => this.openCopyEdit(id, true),
+      onDuplicate: () => {
+        this.plugin.duplicateCopy(id);
+        this.renderSettings(true);
+      },
+      onSettings: () => this.openCopyEdit(id, false),
+      onReset: () => {
+        this.plugin.resetCopyBounds(id);
+        this.renderSettings(true);
+        this.setFootNote(t('已复位「{name}」的浮窗位置与尺寸', { name: rt.data.name }));
+      },
+      onExport: () => this.exportCopyLayout(id),
+      onDelete: () => {
+        new ConfirmModal(this.app, {
+          title: t('删除副本'),
+          body: t('删除「{name}」？这份副本的入口显隐、形态与位置会一起删掉。', { name: rt.data.name }),
+          cta: t('删除'),
+          danger: true,
+          onConfirm: () => {
+            this.plugin.deleteCopy(id);
+            if (id === this.copyId) this.close();
+            else this.renderSettings(true);
+          },
+        }).open();
+      },
+    });
+  }
+
+  private openCopyEdit(id: string, focusName: boolean): void {
+    if (!this.plugin.copies.has(id)) return;
+    this.copyEdit?.close();
+    this.copyEdit = new CopyEditOverlay(this.app, this.plugin, id, () => this.renderSettings(true));
+    this.copyEdit.open(focusName);
+  }
+
+  private exportCopyLayout(onlyId?: string): void {
+    const payload = this.plugin.copyLayout(onlyId);
+    const suffix = onlyId ? `-${this.plugin.copyName(onlyId)}` : '';
+    const base = `bzhm-copies${suffix}-${new Date().toISOString().slice(0, 10)}`;
+    void (async () => {
+      const adapter = this.app.vault.adapter;
+      let path = `${base}.json`;
+      let n = 2;
+      while (await adapter.exists(path)) path = `${base}-${n++}.json`;
+      await adapter.write(path, JSON.stringify(payload, null, 2));
+      new Notice(t('已导出到 {path}', { path }));
+    })();
+  }
+
+  private importCopyFile(file: File | undefined): void {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(typeof reader.result === 'string' ? reader.result : '');
+      } catch {
+        new Notice(t('JSON 文件格式不对'));
+        return;
+      }
+      const count = Array.isArray((payload as { copies?: unknown[] } | null)?.copies)
+        ? ((payload as { copies: unknown[] }).copies.length)
+        : 0;
+      if (!count) {
+        new Notice(t('没有可导入的副本'));
+        return;
+      }
+      new ConfirmModal(this.app, {
+        title: t('导入副本布局'),
+        body: t('导入 {n} 份副本？同名副本会更新配置，其余新增。', { n: count }),
+        cta: t('导入'),
+        onConfirm: () => {
+          const result = this.plugin.importCopyLayout(payload);
+          if (result.error) {
+            new Notice(result.error);
+            return;
+          }
+          this.renderSettings(true);
+          this.setFootNote(t('已导入 {n} 份副本', { n: result.added + result.updated }));
+        },
+      }).open();
+    };
+    reader.onerror = () => new Notice(t('读不了这个文件'));
+    reader.readAsText(file);
+  }
+
+  private handleDblClick(e: MouseEvent): void {
+    const target = e.target as HTMLElement | null;
+    const name = target?.closest<HTMLElement>('[data-copy-name]');
+    if (name?.dataset.copyName) {
+      e.preventDefault();
+      this.openCopyEdit(name.dataset.copyName, true);
+    }
+  }
+
   /* ---------------- 事件 ---------------- */
 
   private handleClick(e: MouseEvent): void {
@@ -1457,6 +1619,81 @@ export class PaperOverlay {
     if (ver) {
       this.logIndex = Number(ver.dataset.chgnIndex || 0) || 0;
       this.renderSettings(true);
+      return;
+    }
+    if (target.closest('[data-copy-new]')) {
+      const rt = this.plugin.createCopy();
+      this.renderSettings(true);
+      this.setFootNote(t('已新建「{name}」', { name: rt.data.name }));
+      return;
+    }
+    const copyForm = target.closest<HTMLElement>('[data-copy-form]');
+    if (copyForm) {
+      const id = copyForm.dataset.copyForm || '';
+      const rt = this.plugin.copies.get(id);
+      if (rt) {
+        for (const other of this.plugin.copies.values()) {
+          if (other.panel !== rt.panel) other.panel.closeShapeMenu();
+        }
+        rt.panel.setCopyName(rt.data.name);
+        rt.panel.toggleFormMenuAt(copyForm);
+      }
+      return;
+    }
+    const copyMore = target.closest<HTMLElement>('[data-copy-more]');
+    if (copyMore) {
+      this.openCopyMenu(copyMore.dataset.copyMore || '', copyMore);
+      return;
+    }
+    if (target.closest('[data-copy-export]')) {
+      this.exportCopyLayout();
+      return;
+    }
+    if (target.closest('[data-copy-import]')) {
+      this.layer?.querySelector<HTMLInputElement>('[data-copy-import-file]')?.click();
+      return;
+    }
+    const copyToggle = target.closest<HTMLElement>('[data-copy-toggle]');
+    if (copyToggle) {
+      const id = copyToggle.dataset.copyToggle || '';
+      const rt = this.plugin.copies.get(id);
+      if (rt) {
+        if (rt.host.isShown()) {
+          this.plugin.closeCopy(id);
+          this.setFootNote(t('已关闭「{name}」', { name: rt.data.name }));
+        } else {
+          this.plugin.revealCopy(id);
+          this.setFootNote(t('已打开「{name}」', { name: rt.data.name }));
+        }
+        this.renderSettings(true);
+      }
+      return;
+    }
+    const copyMain = target.closest<HTMLElement>('[data-copy-main]');
+    if (copyMain) {
+      const id = copyMain.dataset.copyMain || '';
+      const name = this.plugin.copyName(id);
+      if (this.plugin.setMainCopy(id)) {
+        this.renderSettings(true);
+        this.setFootNote(t('已设「{name}」为主面板', { name }));
+      }
+      return;
+    }
+    const copyDelete = target.closest<HTMLElement>('[data-copy-delete]');
+    if (copyDelete) {
+      const id = copyDelete.dataset.copyDelete || '';
+      const name = this.plugin.copyName(id);
+      new ConfirmModal(this.app, {
+        title: t('删除副本'),
+        body: t('删除「{name}」？这份副本的入口显隐、形态与位置会一起删掉。', { name }),
+        cta: t('删除'),
+        danger: true,
+        onConfirm: () => {
+          this.plugin.deleteCopy(id);
+          if (id === this.copyId) this.close();
+          else this.renderSettings(true);
+        },
+      }).open();
       return;
     }
     const tab = target.closest<HTMLElement>('[data-set-tab]');
@@ -1626,6 +1863,12 @@ export class PaperOverlay {
 
   private handleChange(e: Event): void {
     const input = e.target as HTMLInputElement;
+    if (input.matches('[data-copy-import-file]')) {
+      const file = input.files?.[0];
+      input.value = '';
+      this.importCopyFile(file);
+      return;
+    }
     const key = input.dataset.setToggle;
     if (!key) return;
     if (key === 'script-confirm') {
@@ -1795,6 +2038,7 @@ export class PaperOverlay {
       general: t('常规'),
       island: t('灵动岛'),
       entries: t('入口'),
+      copies: t('副本'),
       timeline: t('时间线'),
       about: t('关于'),
     };
@@ -1805,6 +2049,10 @@ export class PaperOverlay {
       if (btn.dataset.setTab === 'entries') {
         const count = btn.querySelector<HTMLElement>('.bzhm-set-count');
         if (count) count.textContent = String(this.plugin.registry.all().length);
+      }
+      if (btn.dataset.setTab === 'copies') {
+        const count = btn.querySelector<HTMLElement>('.bzhm-set-count');
+        if (count) count.textContent = String(this.plugin.copies.size);
       }
     });
     const done = layer.querySelector<HTMLElement>('.bzhm-mdl-foot .bzhm-mdl-btn--primary');

@@ -23,7 +23,7 @@ import {
   normalizeIconLink,
 } from './registry';
 import { Panel, type BadgeKind, type HeadStyle, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
-import { HostManager, type HostKind } from './host/host';
+import { HostManager, KIND_NAME, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
 import { SurfaceHost } from './surface/host';
@@ -97,6 +97,15 @@ export interface CopyData {
   kind?: string;
   float?: { x: number; y: number } | null;
   floatSize?: { w: number; h: number } | null;
+  /** 副本自己的图标与强调色；缺省时跟形态走 */
+  icon?: string;
+  color?: string;
+  /** 这份副本的两栏比例（0.2–0.8）；缺省时沿用旧的全局值 */
+  split?: number;
+  /** 最近一次打开这份副本的时间 */
+  lastOpenedAt?: number;
+  /** 浮窗上次是不是开着：关闭只收起它，不让它下次启动自己回来 */
+  open?: boolean;
   /** 这份副本不显示的入口 id */
   hidden?: string[];
   /** 首次拖动引导：已经停靠过（永久收起提示） */
@@ -143,6 +152,8 @@ const ISLAND_IDLE_DOMAINS: ReadonlyArray<{ key: string; name: string; icon: stri
 
 export interface PluginData {
   copies?: CopyData[];
+  /** 主面板：命令面板与 bz 首页固定打开这一份；缺省 / 失效时回退第一份 */
+  mainId?: string;
   active?: string;
   custom?: StoredEntry[];
   confirmScripts?: boolean;
@@ -205,6 +216,27 @@ export interface CopyRuntime {
   panel: Panel;
   host: HostManager;
   paper: PaperOverlay;
+}
+
+/** 副本布局导出：只含布局与外观，不含入口内容、激活、语言等全局设置 */
+export interface CopyLayoutItem {
+  name: string;
+  kind: string;
+  float?: { x: number; y: number } | null;
+  floatSize?: { w: number; h: number } | null;
+  hidden?: string[];
+  icon?: string;
+  color?: string;
+  split?: number;
+}
+
+export interface CopyLayoutFile {
+  app: 'bz home';
+  kind: 'copies';
+  version: 1;
+  exportedAt: string;
+  mainName: string;
+  copies: CopyLayoutItem[];
 }
 
 /** 内置插件入口等的命令注册上限：刚启用时 commands 表要等 onload 跑完 */
@@ -581,14 +613,14 @@ export default class BzHomePlugin extends Plugin {
 
   /** 原生设置页的跳转入口：优先打开当前副本的设置层 */
   openHomeSettings(): void {
-    const rt = this.activeRuntime();
+    const rt = this.mainRuntime();
     if (rt) rt.paper.openSettings('general');
     else new Notice(t('先在入口面板里打开设置'));
   }
 
   /** 空岛点击：直接进灵动岛设置，不再弹完整入口面板 */
   openIslandSettings(): void {
-    const rt = this.activeRuntime();
+    const rt = this.mainRuntime();
     if (rt) rt.paper.openSettings('island');
     else new Notice(t('先在入口面板里打开设置'));
   }
@@ -680,10 +712,56 @@ export default class BzHomePlugin extends Plugin {
     return first.done ? null : first.value;
   }
 
+  /** 主面板：命令面板与 bz 首页固定打开这一份；失效时回退第一份 */
+  get mainCopyId(): string {
+    const id = this.data.mainId;
+    if (id && this.copies.has(id)) return id;
+    const [first] = this.copies.keys();
+    return first || 'main';
+  }
+
+  mainRuntime(): CopyRuntime | null {
+    return this.copies.get(this.mainCopyId) ?? this.activeRuntime();
+  }
+
+  setMainCopy(copyId: string): boolean {
+    if (!this.copies.has(copyId)) return false;
+    this.data.mainId = copyId;
+    // 主面板只是命令面板的默认落点，不抢「当前活动」：关着的副本设为主面板后
+    // 仍应让眼前这份继续显示使用中，等命令真正把它打开再切活动态。
+    this.scheduleSave();
+    return true;
+  }
+
+  /** 从副本设置页打开：确保打开，不 toggle */
+  revealCopy(copyId: string): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    this.setActiveCopy(copyId);
+    this.touchCopy(copyId);
+    rt.host.reveal();
+  }
+
+  closeCopy(copyId: string): void {
+    this.copies.get(copyId)?.host.close();
+  }
+
   setActiveCopy(copyId: string): void {
     if (!this.copies.has(copyId) || this.activeId === copyId) return;
     this.activeId = copyId;
     this.data.active = copyId;
+    this.touchCopy(copyId);
+    this.scheduleSave();
+  }
+
+  /** 当前副本被关掉：把活动态让给还开着的副本；一个都没开就停在主面板 */
+  fallbackActive(fromId: string): void {
+    if (this.activeId !== fromId) return;
+    const shown = [...this.copies.values()].find((rt) => rt.data.id !== fromId && rt.host.isShown());
+    const next = shown?.data.id ?? this.mainCopyId;
+    if (next === this.activeId) return;
+    this.activeId = next;
+    this.data.active = next;
     this.scheduleSave();
   }
 
@@ -815,9 +893,15 @@ export default class BzHomePlugin extends Plugin {
     return { name, icon };
   }
 
-  /** 右栏形态下拉：直接迁移到目标形态 */
+  /** 右栏形态下拉：开着的副本直接迁移；关着的只记下次打开形态 */
   placeCopy(copyId: string, kind: HostKind): void {
-    void this.copies.get(copyId)?.host.place(kind);
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    if (!rt.host.isShown()) {
+      this.setCopyKind(copyId, kind);
+      return;
+    }
+    void rt.host.place(kind).then(() => this.refreshSettingsLayers());
   }
 
   setCopyEntryHidden(copyId: string, entryId: string, hidden: boolean): void {
@@ -843,28 +927,136 @@ export default class BzHomePlugin extends Plugin {
     this.scheduleSave();
   }
 
-  setCopyName(copyId: string, name: string): void {
+  /** 改副本名：先校验再落盘；返回 null 表示成功，否则是给用户看的错误文案 */
+  renameCopy(copyId: string, raw: string): string | null {
     const rt = this.copies.get(copyId);
-    const next = name.trim();
-    if (!rt || !next) return;
+    if (!rt) return t('副本不存在');
+    const next = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (!next) return t('名称不能为空');
+    if ([...next].length > 20) return t('名称最多 {n} 个字', { n: 20 });
+    const lowered = next.toLocaleLowerCase();
+    for (const [id, other] of this.copies) {
+      if (id !== copyId && other.data.name.trim().toLocaleLowerCase() === lowered) {
+        return t('已有同名副本');
+      }
+    }
     rt.data.name = next;
     rt.panel.setCopyName(next);
     // 触发物标题带副本名：改名后图标区 / 状态栏 / 页眉的悬浮提示跟着换
     rt.host.refreshIconTrigger();
     this.scheduleSave();
+    this.refreshSettingsLayers();
+    return null;
   }
 
-  /** 复制一份：入口显隐跟着源副本，落在浮窗，位置错开一点 */
+  /** 兼容旧调用：非法名字静默忽略，界面统一走 renameCopy 拿错误文案 */
+  setCopyName(copyId: string, name: string): void {
+    this.renameCopy(copyId, name);
+  }
+
+  setCopyIcon(copyId: string, icon: string | undefined): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    const clean = String(icon ?? '').trim();
+    if (clean) rt.data.icon = clean;
+    else delete rt.data.icon;
+    rt.host.refreshIconTrigger();
+    this.scheduleSave();
+    this.refreshSettingsLayers();
+  }
+
+  setCopyColor(copyId: string, color: string | undefined): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    const clean = String(color ?? '').trim();
+    if (/^#[0-9a-f]{6}$/i.test(clean)) rt.data.color = clean;
+    else delete rt.data.color;
+    rt.host.refreshIconTrigger();
+    this.scheduleSave();
+    this.refreshSettingsLayers();
+  }
+
+  /** 设置页点形态名：开着的副本立即换宿主，关着的副本只记下次打开用哪种 */
+  setCopyKind(copyId: string, kind: HostKind): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    rt.data.kind = kind;
+    rt.host.setKind(kind);
+    this.scheduleSave();
+    this.refreshSettingsLayers();
+  }
+
+  copySplit(copyId: string): number {
+    return this.copies.get(copyId)?.panel.getSplit() ?? 0.46;
+  }
+
+  setCopySplit(copyId: string, value: number): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    const next = Math.min(0.8, Math.max(0.2, Number(value) || 0.46));
+    rt.data.split = next;
+    rt.panel.setSplit(next);
+    this.scheduleSave();
+  }
+
+  /** 副本级浮窗尺寸；null / 非法值回到全局预设 */
+  setCopyFloatSize(copyId: string, size: { w: number; h: number } | null): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    const w = Number(size?.w);
+    const h = Number(size?.h);
+    const next = Number.isFinite(w) && Number.isFinite(h) && w >= 300 && h >= 260
+      ? { w: Math.min(Math.round(w), 4000), h: Math.min(Math.round(h), 3000) }
+      : null;
+    rt.data.floatSize = next;
+    rt.host.setFloatSize(next);
+    this.scheduleSave();
+  }
+
+  resetCopyBounds(copyId: string): void {
+    this.copies.get(copyId)?.host.resetFloatBounds();
+  }
+
+  /** 打开 / 切到某份副本时记一笔最近时间 */
+  touchCopy(copyId: string): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    const now = Date.now();
+    if (now - (rt.data.lastOpenedAt || 0) < 5000) return;
+    rt.data.lastOpenedAt = now;
+    this.scheduleSave();
+  }
+
+  /** 设置页开着时，副本行 / 形态名跟着数据即时刷新 */
+  refreshSettingsLayers(): void {
+    for (const rt of this.copies.values()) rt.paper.refreshIfOpen();
+  }
+
+  /** 复制一份：入口显隐、外观、尺寸、位置都跟着源副本，落在浮窗并错开一点 */
   duplicateCopy(sourceId: string): CopyRuntime | null {
     const src = this.copies.get(sourceId);
     if (!src) return null;
     const id = this.newCopyId();
     let float: { x: number; y: number } | null = null;
     if (src.data.float) float = { x: src.data.float.x + 28, y: src.data.float.y + 28 };
-    else if (src.data.kind === 'float') {
-      // 源副本从没拖过：按它当前居中的实际位置错开，别让两份完全叠住
-      const rect = src.panel.get()?.getBoundingClientRect();
-      if (rect) float = { x: rect.x + 28, y: rect.y + 28 };
+    else {
+      // 源副本没拖过时按实际位置错开；源是侧栏 / 关着就借当前可见的主面板，再不行落视口中间偏右下
+      const own = (src.data.kind || src.host.kind) === 'float' && src.host.isShown()
+        ? src.panel.get()
+        : null;
+      const main = this.copies.get(this.mainCopyId);
+      const anchor = own ?? (main?.host.isShown() ? main.panel.get() : null);
+      const rect = anchor?.getBoundingClientRect();
+      if (rect && rect.width > 0) {
+        float = { x: rect.x + 28, y: rect.y + 28 };
+      } else {
+        const w = src.data.floatSize?.w ?? 840;
+        const h = src.data.floatSize?.h ?? 600;
+        float = {
+          x: Math.max(8, (window.innerWidth - w) / 2 + 28),
+          y: Math.max(8, (window.innerHeight - h) / 2 + 28),
+        };
+      }
     }
     // 「主面板 副本 副本」这种叠词没有信息量：去掉尾部副本标记，用编号递增
     const base = src.data.name.replace(/(?:\s*副本|\s+copy)(?:\s+\d+)?$/i, '') || src.data.name;
@@ -874,10 +1066,15 @@ export default class BzHomePlugin extends Plugin {
       kind: 'float',
       float,
       floatSize: src.data.floatSize ? { ...src.data.floatSize } : null,
+      icon: src.data.icon,
+      color: src.data.color,
+      split: src.data.split,
+      open: true,
       hidden: [...(src.data.hidden || [])],
     };
     const rt = this.createRuntimeAfterInsert(copy);
     this.activeId = id;
+    this.touchCopy(id);
     this.scheduleSave();
     rt.host.showFloat();
     new Notice(t('已复制为「{name}」', { name: copy.name }));
@@ -892,10 +1089,12 @@ export default class BzHomePlugin extends Plugin {
       kind: 'float',
       float: null,
       floatSize: null,
+      open: true,
       hidden: [],
     };
     const rt = this.createRuntimeAfterInsert(copy);
     this.activeId = copy.id;
+    this.touchCopy(copy.id);
     this.scheduleSave();
     rt.host.showFloat();
     return rt;
@@ -912,14 +1111,19 @@ export default class BzHomePlugin extends Plugin {
       new Notice(t('至少留一个面板，不能删除最后一个'));
       return false;
     }
+    if (copyId === this.mainCopyId) {
+      new Notice(t('主面板不能删除'));
+      return false;
+    }
     const rt = this.copies.get(copyId);
     if (!rt) return false;
+    rt.paper.dispose();
     rt.host.destroy();
     this.copies.delete(copyId);
     this.data.copies = (this.data.copies || []).filter((c) => c.id !== copyId);
     if (this.activeId === copyId) {
-      const [next] = this.copies.keys();
-      this.activeId = next || 'main';
+      this.activeId = this.mainCopyId;
+      this.data.active = this.activeId;
     }
     this.scheduleSave();
     new Notice(t('已删除「{name}」', { name: rt.data.name }));
@@ -973,6 +1177,8 @@ export default class BzHomePlugin extends Plugin {
       quick: (kind) => this.runQuick(kind),
       copyName: copy.name,
       headStyle: () => this.headStyle,
+      split: copy.split,
+      onSplitChange: (value) => this.setCopySplit(copy.id, value),
       place: (kind) => this.placeCopy(copy.id, kind as HostKind),
     });
     const host = new HostManager(this, panel, copy.id);
@@ -1854,7 +2060,131 @@ export default class BzHomePlugin extends Plugin {
   }
 
   resetSplit(copyId: string): void {
-    this.copies.get(copyId)?.panel.resetSplit();
+    this.setCopySplit(copyId, 0.46);
+  }
+
+  /** 导出副本布局：只带副本名、形态、位置、尺寸、显隐、图标、颜色、分栏 */
+  copyLayout(onlyId?: string): CopyLayoutFile {
+    const list = onlyId
+      ? [this.getCopyData(onlyId)]
+      : [...this.copies.values()].map((rt) => rt.data);
+    const copies: CopyLayoutItem[] = list.map((data) => {
+      const out: CopyLayoutItem = { name: data.name, kind: data.kind || 'float' };
+      if (data.float) out.float = { x: data.float.x, y: data.float.y };
+      if (data.floatSize) out.floatSize = { w: data.floatSize.w, h: data.floatSize.h };
+      if (data.hidden?.length) out.hidden = [...data.hidden];
+      if (data.icon) out.icon = data.icon;
+      if (data.color) out.color = data.color;
+      if (typeof data.split === 'number') out.split = data.split;
+      return out;
+    });
+    return {
+      app: 'bz home',
+      kind: 'copies',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      mainName: this.copyName(this.mainCopyId),
+      copies,
+    };
+  }
+
+  /**
+   * 导入副本布局：按名字合并。同名副本更新配置，其余新增；新副本一律先关着，
+   * 不替用户一次性打开一屏面板。返回新增 / 更新数量或给用户看的错误文案。
+   */
+  importCopyLayout(raw: unknown): { added: number; updated: number; error?: string } {
+    const obj = raw as Partial<CopyLayoutFile> | null;
+    if (!obj || typeof obj !== 'object' || !Array.isArray(obj.copies)) {
+      return { added: 0, updated: 0, error: t('JSON 文件格式不对') };
+    }
+    if (obj.kind && obj.kind !== 'copies') {
+      return { added: 0, updated: 0, error: t('JSON 文件格式不对') };
+    }
+    const items = obj.copies.slice(0, 24);
+    if (!items.length) return { added: 0, updated: 0, error: t('没有可导入的副本') };
+
+    const seen = new Set<string>();
+    const normalized: Array<{ name: string; item: CopyLayoutItem }> = [];
+    for (const item of items) {
+      const name = String(item?.name ?? '').replace(/\s+/g, ' ').trim();
+      if (!name || [...name].length > 20) return { added: 0, updated: 0, error: t('布局里有非法副本名') };
+      const key = name.toLocaleLowerCase();
+      if (seen.has(key)) return { added: 0, updated: 0, error: t('布局里有重名副本') };
+      seen.add(key);
+      normalized.push({ name, item });
+    }
+
+    const existing = new Map<string, CopyRuntime>();
+    for (const rt of this.copies.values()) existing.set(rt.data.name.trim().toLocaleLowerCase(), rt);
+
+    let added = 0;
+    let updated = 0;
+    for (const { name, item } of normalized) {
+      const kind = typeof item.kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_NAME, item.kind)
+        ? item.kind as HostKind
+        : 'float';
+      const float = item.float && Number.isFinite(item.float.x) && Number.isFinite(item.float.y)
+        ? { x: item.float.x, y: item.float.y }
+        : null;
+      const size = item.floatSize && Number.isFinite(item.floatSize.w) && Number.isFinite(item.floatSize.h)
+        && item.floatSize.w >= 300 && item.floatSize.h >= 260
+        ? { w: Math.round(item.floatSize.w), h: Math.round(item.floatSize.h) }
+        : null;
+      const hidden = Array.isArray(item.hidden) ? item.hidden.filter((id): id is string => typeof id === 'string') : [];
+      const icon = typeof item.icon === 'string' ? item.icon.trim() : '';
+      const color = typeof item.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '';
+      const split = typeof item.split === 'number' && Number.isFinite(item.split)
+        ? Math.min(0.8, Math.max(0.2, item.split))
+        : undefined;
+      const hit = existing.get(name.toLocaleLowerCase());
+      if (hit) {
+        hit.data.kind = kind;
+        hit.data.float = float;
+        hit.data.floatSize = size;
+        hit.data.hidden = hidden;
+        if (icon) hit.data.icon = icon; else delete hit.data.icon;
+        if (color) hit.data.color = color; else delete hit.data.color;
+        if (typeof split === 'number') hit.data.split = split;
+        hit.panel.setCopyName(name);
+        if (typeof split === 'number') hit.panel.setSplit(split);
+        hit.host.setKind(kind);
+        hit.host.setFloatSize(size);
+        hit.host.refreshIconTrigger();
+        hit.panel.render();
+        updated += 1;
+      } else {
+        const copy: CopyData = {
+          id: this.newCopyId(),
+          name: this.uniqueName(name),
+          kind,
+          float,
+          floatSize: size,
+          open: false,
+          hidden,
+          split: split ?? 0.46,
+        };
+        if (icon) copy.icon = icon;
+        if (color) copy.color = color;
+        const rt = this.createRuntimeAfterInsert(copy);
+        rt.panel.setSplit(split ?? 0.46);
+        rt.host.setKind(kind);
+        added += 1;
+      }
+    }
+
+    const mainName = String(obj.mainName ?? '').trim().toLocaleLowerCase();
+    if (mainName) {
+      for (const rt of this.copies.values()) {
+        if (rt.data.name.trim().toLocaleLowerCase() === mainName) {
+          this.setMainCopy(rt.data.id);
+          break;
+        }
+      }
+    }
+    this.refreshEntries();
+    this.scheduleSave();
+    this.refreshSettingsLayers();
+    return { added, updated };
   }
 
   /** 灵动岛等缩略宿主用：今天有动静的入口数 */
@@ -2040,7 +2370,7 @@ export default class BzHomePlugin extends Plugin {
   }
 
   private hideForLaunch(): void {
-    this.activeRuntime()?.host.close();
+    this.activeRuntime()?.host.close({ remember: false });
   }
 
   /* ---------------- 命令 ---------------- */
@@ -2049,7 +2379,7 @@ export default class BzHomePlugin extends Plugin {
     const activeHost = () => this.activeRuntime()?.host;
     const place = (kind: HostKind) => void activeHost()?.place(kind);
     const defs: Array<[string, string, () => void]> = [
-      ['open', t('打开入口面板'), () => activeHost()?.open()],
+      ['open', t('打开主面板'), () => this.copies.get(this.mainCopyId)?.host.reveal()],
       ['place-float', t('停靠：浮窗'), () => place('float')],
       ['place-left', t('停靠：左栏页'), () => place('left')],
       ['place-right', t('停靠：右栏页'), () => place('right')],
@@ -2442,7 +2772,14 @@ export default class BzHomePlugin extends Plugin {
           floatSize: item.floatSize && Number.isFinite(item.floatSize.w) && Number.isFinite(item.floatSize.h)
             ? { w: item.floatSize.w, h: item.floatSize.h }
             : null,
+          open: typeof item.open === 'boolean' ? item.open : undefined,
           hidden: Array.isArray(item.hidden) ? item.hidden.map(String) : [],
+          icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : undefined,
+          color: typeof item.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : undefined,
+          split: Number.isFinite(item.split)
+            ? Math.min(0.8, Math.max(0.2, Number(item.split)))
+            : undefined,
+          lastOpenedAt: Number.isFinite(item.lastOpenedAt) ? Number(item.lastOpenedAt) : undefined,
           gripHintDone: item.gripHintDone === true,
           gripOpens: Number.isFinite(item.gripOpens) ? Math.max(0, Math.floor(item.gripOpens as number)) : 0,
           pinned: item.pinned === true,
@@ -2534,6 +2871,14 @@ export default class BzHomePlugin extends Plugin {
     data.active = typeof data.active === 'string' && copies.some((c) => c.id === data.active)
       ? data.active
       : copies[0].id;
+    /* 老数据没有 open：只让当前副本回来一份，避免多份浮窗一起弹 */
+    for (const copy of copies) {
+      if (typeof copy.open !== 'boolean') copy.open = copy.id === data.active;
+    }
+    /* 主面板缺省是第一个；手改数据删掉它时回退第一个 */
+    data.mainId = typeof data.mainId === 'string' && copies.some((c) => c.id === data.mainId)
+      ? data.mainId
+      : copies[0].id;
     return data;
   }
 
@@ -2580,10 +2925,10 @@ export default class BzHomePlugin extends Plugin {
         this.refreshEntries();
       },
       list: () => this.registry.list(),
-      open: () => this.activeRuntime()?.host.open(),
-      reveal: () => this.activeRuntime()?.host.reveal(),
-      isOpen: () => this.activeRuntime()?.host.isShown() ?? false,
-      close: () => this.activeRuntime()?.host.close(),
+      open: () => this.copies.get(this.mainCopyId)?.host.open(),
+      reveal: () => this.copies.get(this.mainCopyId)?.host.reveal(),
+      isOpen: () => this.copies.get(this.mainCopyId)?.host.isShown() ?? false,
+      close: () => this.copies.get(this.mainCopyId)?.host.close(),
       surface,
     };
     (window as unknown as Record<string, unknown>)[BRIDGE_KEY] = bridge;

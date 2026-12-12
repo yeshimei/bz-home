@@ -118,6 +118,8 @@ interface HostData {
   kind?: HostKind;
   float?: { x: number; y: number } | null;
   floatSize?: { w: number; h: number } | null;
+  /** 浮窗上次是不是开着；启动只恢复 true 的浮窗 */
+  open?: boolean;
   /** 拖动引导：已成功拖过一次后永久收起（字段待主代理补进 CopyData） */
   gripHintDone?: boolean;
   /** 引导期内已打开次数（前 3 次常显 grip） */
@@ -274,6 +276,8 @@ export class HostManager {
     }
     const raw = String(data?.kind || '');
     this.kind = (LEGACY_KIND[raw] ?? (raw || 'float'));
+    // 关着的副本没有面板 DOM，但设置页的形态菜单要拿到当前形态
+    this.panel.setHost(this.kind, kindLabel(this.kind));
     // 底栏按数量降档、72% 上限都跟视口宽度有关；窗口变了要重新排，拖动矩形缓存一并失效
     this.resizeHandler = () => {
       this.dragRects = null;
@@ -332,9 +336,9 @@ export class HostManager {
       return;
     }
     this.kind = kind;
-    /* 浮窗没有常驻图标：重启后直接回到上次的位置，不然界面上找不到任何入口 */
+    /* 浮窗没有常驻图标：上次开着才回到原位；关掉的不再自己冒出来 */
     if (kind === 'float') {
-      this.showFloat();
+      if (data?.open === true) this.showFloat();
       return;
     }
     if (kind === 'bottom') this.mountBottom();
@@ -387,6 +391,7 @@ export class HostManager {
   reveal(): void {
     if (this.isShown()) {
       this.markActive();
+      this.plugin.touchCopy(this.copyId);
       return;
     }
     this.open();
@@ -400,30 +405,42 @@ export class HostManager {
   }
 
   /** 关闭当前宿主（浮窗隐藏 / 关闭我们自己的 leaf / 收起缩略形态） */
-  close(): void {
+  close(opts: { remember?: boolean } = {}): void {
     const root = this.panel.get();
     if (!root) return;
     const owner = this.ownerOf(root);
     if (owner === 'float') {
+      if (opts.remember !== false) this.plugin.patchCopy(this.copyId, { open: false });
       this.hideFloat();
+      this.afterClose(opts);
       return;
     }
     if (owner === 'left' || owner === 'right' || owner === 'tab') {
       const leaf = this.hostLeaf(root);
       if (leaf) leaf.detach();
       else this.hidePanel();
+      this.afterClose(opts);
       return;
     }
     if (owner === 'edge-left' || owner === 'edge-right') {
       this.edgeEl?.classList.remove('bzhm-host-edge--open');
       this.hidePanel();
+      this.afterClose(opts);
       return;
     }
     if (owner && (owner === 'bottom' || owner === 'island' || owner === 'ribbon' || owner === 'statusbar' || owner === 'header')) {
       this.hidePop();
+      this.afterClose(opts);
       return;
     }
     this.hidePanel();
+    this.afterClose(opts);
+  }
+
+  /** 用户关掉当前副本时把「使用中」让给还开着的副本，别停在一份已关掉的面板上 */
+  private afterClose(opts: { remember?: boolean }): void {
+    if (opts.remember === false) return;
+    this.plugin.fallbackActive(this.copyId);
   }
 
   isVisible(): boolean {
@@ -444,6 +461,7 @@ export class HostManager {
 
   showFloat(): void {
     this.markActive();
+    this.plugin.touchCopy(this.copyId);
     this.hidePop();
     this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
     this.detachAllLeaves();
@@ -468,6 +486,7 @@ export class HostManager {
     this.observeFloatResize(root);
     this.panel.setHost('float', kindLabel('float'));
     this.kind = 'float';
+    this.plugin.patchCopy(this.copyId, { open: true });
     this.persist();
     this.installGrip(root);
     this.installEsc();
@@ -1445,11 +1464,22 @@ export class HostManager {
 
   /** 触发物的标题 / 图标：改了图标链接或副本名都要重刷（多份副本靠标题名区分） */
   refreshIconTrigger(): void {
+    const data = this.plugin.getCopyData(this.copyId);
     const link = this.plugin.getIconLink(this.copyId);
     const resolved = link ? this.plugin.resolveIconLink(link) : null;
     const title = resolved?.name || t('入口 · {name}', { name: this.plugin.copyName(this.copyId) });
+    const copyIcon = String(data.icon || '').trim();
     const fillIcon = (container: HTMLElement, size: number): void => {
       container.empty();
+      if (!resolved && copyIcon) {
+        if (hasIcon(copyIcon)) {
+          setHtml(container, iconHtml(copyIcon, size));
+          return;
+        }
+        const span = container.createSpan({ attr: { 'aria-hidden': 'true' } });
+        setIcon(span, copyIcon);
+        return;
+      }
       if (!resolved) {
         setHtml(container, brandHtml(size));
         return;
@@ -1462,17 +1492,27 @@ export class HostManager {
       const span = container.createSpan({ attr: { 'aria-hidden': 'true' } });
       setIcon(span, name || 'box');
     };
+    const tint = String(data.color || '').trim();
+    const applyTint = (el: HTMLElement): void => {
+      if (tint) el.style.color = tint;
+      else el.style.removeProperty('color');
+    };
     if (this.ribbonEl) {
       fillIcon(this.ribbonEl, 18);
+      applyTint(this.ribbonEl);
       this.ribbonEl.setAttribute('aria-label', title);
     }
     if (this.statusbarEl) {
       const ic = this.statusbarEl.querySelector<HTMLElement>('.bzhm-host-statusbar-ic');
-      if (ic) fillIcon(ic, 13);
+      if (ic) {
+        fillIcon(ic, 13);
+        applyTint(ic);
+      }
       this.statusbarEl.setAttribute('aria-label', title);
     }
     for (const el of this.headerActions) {
       fillIcon(el, 18);
+      applyTint(el);
       el.setAttribute('aria-label', title);
     }
   }
@@ -2652,6 +2692,52 @@ export class HostManager {
     return this.migrate(kind);
   }
 
+  /**
+   * 设置页点形态名：关着的副本只记「下次打开用哪种」，不把它拉起来；
+   * 开着的副本走正常迁移。
+   */
+  setKind(kind: HostKind): void {
+    if (this.isShown()) {
+      void this.place(kind);
+      return;
+    }
+    this.kind = kind;
+    this.panel.setHost(kind, kindLabel(kind));
+    this.plugin.patchCopy(this.copyId, { kind });
+    this.persist();
+  }
+
+  /** 副本设置里改浮窗尺寸；关着的副本只落数据，下次打开用 */
+  setFloatSize(size: { w: number; h: number } | null): void {
+    this.floatSize = size ? { w: Math.round(size.w), h: Math.round(size.h) } : null;
+    this.plugin.patchCopy(this.copyId, { floatSize: this.floatSize });
+    if (this.kind === 'float' && this.isShown()) {
+      const root = this.panel.get();
+      if (root) {
+        this.applyFloatSize(root, this.displayFloatSize());
+        this.observeFloatResize(root);
+      }
+    }
+    this.persist();
+  }
+
+  /** 复位浮窗位置与尺寸：回到居中 + 全局预设尺寸，不改开 / 关状态 */
+  resetFloatBounds(): void {
+    this.floatPos = null;
+    this.floatSize = null;
+    this.plugin.patchCopy(this.copyId, { float: null, floatSize: null });
+    const root = this.panel.get();
+    if (root && this.kind === 'float' && this.isShown()) {
+      root.classList.remove('bzhm-host-host--positioned');
+      root.style.removeProperty('left');
+      root.style.removeProperty('top');
+      this.applyFloatSize(root, this.displayFloatSize());
+      this.observeFloatResize(root);
+      this.raiseFloat();
+    }
+    this.persist();
+  }
+
   private async migrate(kind: HostKind, fromDrop = false): Promise<void> {
     // 原型 setForm 对同一形态直接返回：不重建、不重播入场
     if (kind === this.kind && this.isVisible()) return;
@@ -2707,6 +2793,7 @@ export class HostManager {
     if (oldLeaf && oldLeaf !== nowLeaf) oldLeaf.detach();
     const newPanel = root.querySelector<HTMLElement>('.bzhm-panel');
     if (!fromDrop && oldRect && oldRect.width > 0 && newPanel) this.playMorph(oldRect, oldRadius, newPanel, kind);
+    this.plugin.touchCopy(this.copyId);
   }
 
   /* ==================== 换形态动效：纸片 + 微移入场 ==================== */
