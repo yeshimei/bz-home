@@ -20,9 +20,10 @@ export type EntryTargetKind =
   | 'video'
   | 'audio'
   | 'link'
-  | 'script';
+  | 'script'
+  | 'entry';
 
-/** 点击入口后去哪：命令、库内文件、外链或一段脚本 */
+/** 点击入口后去哪：命令、库内文件、外链、一段脚本，或 registry 里的另一个入口 */
 export interface EntryTarget {
   kind: EntryTargetKind;
   /** command 用 */
@@ -31,6 +32,8 @@ export interface EntryTarget {
   path?: string;
   /** link 用 */
   url?: string;
+  /** entry 用：registry 入口 id（图标「链接至 bz 功能」只存它，不存命令名） */
+  entryId?: string;
 }
 
 /**
@@ -52,6 +55,10 @@ export function normalizeIconLink(value: unknown): IconLink | undefined {
   const raw = value as Partial<IconLink>;
   const target = raw.target;
   if (!target || typeof target !== 'object' || !isEntryTargetKind(target.kind)) return undefined;
+  // 指向 registry 入口的链接没有入口 id 就等于没有目标，别留下一条点不动的图标
+  if (target.kind === 'entry' && !(typeof target.entryId === 'string' && target.entryId.trim())) {
+    return undefined;
+  }
   const clean: IconLink = { target };
   if (typeof raw.name === 'string' && raw.name.trim()) clean.name = raw.name.trim();
   if (typeof raw.icon === 'string' && raw.icon.trim()) clean.icon = raw.icon.trim();
@@ -59,7 +66,7 @@ export function normalizeIconLink(value: unknown): IconLink | undefined {
 }
 
 const TARGET_KINDS = new Set<string>([
-  'command', 'note', 'file', 'image', 'video', 'audio', 'link', 'script',
+  'command', 'note', 'file', 'image', 'video', 'audio', 'link', 'script', 'entry',
 ]);
 
 /** 外部插件 / 手改 data.json 传来的 kind 不可信，入口渲染前先收口 */
@@ -133,6 +140,11 @@ export class EntryRegistry {
 
   has(id: string): boolean {
     return this.entries.has(id);
+  }
+
+  /** 按 id 取一条入口：图标「链接至 bz 功能」执行时要拿回活的入口（含 run / 安装流程） */
+  get(id: string): BzHomeEntry | undefined {
+    return this.entries.get(id);
   }
 
   /** 全部入口（按 order 排；同 order 保持注册顺序，不再按名字重排） */
@@ -217,6 +229,12 @@ export interface BzHomeBridge {
   unregisterOwner(owner: string): void;
   list(): BzHomeEntry[];
   open(): void;
+  /** 确保面板打开：已开就抬到前台，不 toggle 关掉（外部「首页/内容首页」入口用） */
+  reveal(): void;
+  /** 面板当前是不是真的摆着（shelf 寄存、离场动画中都不算） */
+  isOpen(): boolean;
+  /** 收起面板（外层入口做 toggle 时用） */
+  close(): void;
   /** BSP v1 状态卡总线；宿主版本旧时可能没有 */
   surface?: unknown;
 }

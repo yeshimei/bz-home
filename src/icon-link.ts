@@ -3,8 +3,10 @@
  * 以及「链接至其他」的纸感界面。
  *
  * 口径（2026-12-12 作者定）：
- *  - 右键菜单只有两项：「链接至首页浮窗」（默认，高亮）与「链接至其他」；
+ *  - 右键菜单三项：「链接至首页浮窗」（默认，高亮）、「链接至其他」与「链接至 bz 功能」；
  *    已经改成别的目标后，第二项直接显示那个目标的名称；
+ *  - 「链接至 bz 功能」悬停（或右方向键）展开二级菜单，列本副本面板里全部 bz 功能，
+ *    点一条就把图标链接到那条入口（只存入口 id，名字 / 图标跟着入口实时解析）；
  *  - 「链接至其他」开独立界面：像添加入口一样搜索目标（命令 / 笔记 / 文件 / 链接），
  *    选中后自动带出名称与图标；名称、图标都能改，图标可以在 Obsidian 全部图标里搜索；
  *  - 菜单与弹层一律走 bz home 纸感（`bzhm-menu` / `bzhm-mdl-*` + `--bz*` 令牌），
@@ -44,11 +46,20 @@ function iconSlot(name: string, size: number): string {
 function sameTarget(a: EntryTarget | null | undefined, b: EntryTarget): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (b.kind === 'command') return (a.command || '') === (b.command || '');
+  if (b.kind === 'entry') return (a.entryId || '') === (b.entryId || '');
   if (b.kind === 'link') return (a.url || '') === (b.url || '');
   return (a.path || '') === (b.path || '');
 }
 
 /* ==================== 右键菜单 ==================== */
+
+/** 二级菜单里的一条 bz 功能 */
+export interface IconMenuBzItem {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+}
 
 export interface IconMenuState {
   /** 已配置的链接；没有 = 默认打开本副本的首页浮窗 */
@@ -56,23 +67,31 @@ export interface IconMenuState {
   /** 解析后的目标名称 / 图标（已配置时才有意义） */
   name: string;
   icon: string;
+  /** 「链接至 bz 功能」二级菜单：本副本当前可见的 bz 入口（面板同序） */
+  bz: IconMenuBzItem[];
+  /** 图标当前链接到的 bz 入口 id（没有则空） */
+  entryId?: string;
 }
 
-export type IconMenuChoice = 'panel' | 'other';
+export type IconMenuChoice = 'panel' | 'other' | 'bz';
 
 /**
- * 缩略形态图标上的右键菜单：两项，纸感风格。
+ * 缩略形态图标上的右键菜单：三项，纸感风格。
+ * 「链接至 bz 功能」悬停 / 右方向键展开二级菜单，列本副本全部 bz 功能；
  * 位置贴着指针；右侧 / 底部不够时自动翻到另一侧，不超出视口。
  */
 export class IconLinkMenu {
   private state: IconMenuState;
-  private onChoose: (choice: IconMenuChoice) => void;
+  private onChoose: (choice: IconMenuChoice, entryId?: string) => void;
   private el: HTMLElement | null = null;
+  private bzBtn: HTMLElement | null = null;
+  private flyout: HTMLElement | null = null;
+  private bzOpen = false;
   /** 打开时的视口尺寸：只有尺寸真的变了才关，避免同尺寸重排把菜单抖掉 */
   private vw = 0;
   private vh = 0;
 
-  constructor(state: IconMenuState, onChoose: (choice: IconMenuChoice) => void) {
+  constructor(state: IconMenuState, onChoose: (choice: IconMenuChoice, entryId?: string) => void) {
     this.state = state;
     this.onChoose = onChoose;
   }
@@ -88,6 +107,8 @@ export class IconLinkMenu {
     setHtml(el, this.html());
     document.body.appendChild(el);
     this.el = el;
+    this.bzBtn = el.querySelector<HTMLElement>('[data-sub="bz"]');
+    this.flyout = el.querySelector<HTMLElement>('[data-bz-flyout]');
     this.hydrate(el);
 
     // 先量尺寸再夹到视口内：靠右 / 靠底时整块翻到指针另一侧
@@ -103,6 +124,7 @@ export class IconLinkMenu {
 
     el.addEventListener('click', this.onClick);
     el.addEventListener('keydown', this.onKey);
+    el.addEventListener('mouseover', this.onOver);
     document.addEventListener('pointerdown', this.onDown, true);
     document.addEventListener('keydown', this.onEsc, true);
     document.addEventListener('scroll', this.onDismiss, true);
@@ -116,8 +138,10 @@ export class IconLinkMenu {
 
   close(): void {
     if (!this.el) return;
+    this.closeBz();
     this.el.removeEventListener('click', this.onClick);
     this.el.removeEventListener('keydown', this.onKey);
+    this.el.removeEventListener('mouseover', this.onOver);
     document.removeEventListener('pointerdown', this.onDown, true);
     document.removeEventListener('keydown', this.onEsc, true);
     document.removeEventListener('scroll', this.onDismiss, true);
@@ -125,10 +149,28 @@ export class IconLinkMenu {
     window.removeEventListener('blur', this.onDismiss);
     this.el.remove();
     this.el = null;
+    this.bzBtn = null;
+    this.flyout = null;
   }
 
   private onClick = (evt: MouseEvent): void => {
-    const item = (evt.target as HTMLElement | null)?.closest<HTMLElement>('[data-choice]');
+    const target = evt.target as HTMLElement | null;
+    if (!target) return;
+    // 「链接至 bz 功能」：点一下也能展开（触屏 / 键盘不靠悬停），鼠标点不会反手收起
+    if (target.closest('[data-sub="bz"]')) {
+      evt.preventDefault();
+      this.openBz(true);
+      return;
+    }
+    const pick = target.closest<HTMLElement>('[data-bz-pick]');
+    if (pick?.dataset.bzPick) {
+      evt.preventDefault();
+      const id = pick.dataset.bzPick;
+      this.close();
+      this.onChoose('bz', id);
+      return;
+    }
+    const item = target.closest<HTMLElement>('[data-choice]');
     if (!item) return;
     evt.preventDefault();
     const choice = item.dataset.choice as IconMenuChoice;
@@ -137,8 +179,23 @@ export class IconLinkMenu {
   };
 
   private onKey = (evt: KeyboardEvent): void => {
+    if (evt.key === 'ArrowRight') {
+      if (this.bzBtn && document.activeElement === this.bzBtn) {
+        evt.preventDefault();
+        this.openBz(true);
+      }
+      return;
+    }
+    if (evt.key === 'ArrowLeft') {
+      if (this.flyout && !this.flyout.hidden && this.flyout.contains(document.activeElement)) {
+        evt.preventDefault();
+        this.closeBz();
+        this.bzBtn?.focus();
+      }
+      return;
+    }
     if (evt.key !== 'ArrowDown' && evt.key !== 'ArrowUp' && evt.key !== 'Tab') return;
-    const items = Array.from(this.el?.querySelectorAll<HTMLElement>('.bzhm-menu-item') ?? []);
+    const items = this.focusItems();
     if (!items.length) return;
     const at = items.indexOf(document.activeElement as HTMLElement);
     evt.preventDefault();
@@ -150,6 +207,11 @@ export class IconLinkMenu {
     if (evt.key !== 'Escape') return;
     evt.preventDefault();
     evt.stopPropagation();
+    if (this.bzOpen) {
+      this.closeBz();
+      this.bzBtn?.focus();
+      return;
+    }
     this.close();
   };
 
@@ -165,6 +227,54 @@ export class IconLinkMenu {
     this.close();
   };
 
+  /** 鼠标只悬停「链接至 bz 功能」时展开二级菜单；移到别的项就收起 */
+  private onOver = (evt: MouseEvent): void => {
+    const target = evt.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('[data-bz-row]')) this.openBz(false);
+    else this.closeBz();
+  };
+
+  private focusItems(): HTMLElement[] {
+    return Array.from(this.el?.querySelectorAll<HTMLElement>('.bzhm-menu-item, .bzhm-bz-item') ?? [])
+      .filter((el) => el.offsetParent !== null);
+  }
+
+  private openBz(focusFirst: boolean): void {
+    if (!this.el || !this.bzBtn || !this.flyout || this.bzOpen) return;
+    this.flyout.hidden = false;
+    this.bzOpen = true;
+    this.bzBtn.setAttribute('aria-expanded', 'true');
+    this.placeBz();
+    if (focusFirst) this.flyout.querySelector<HTMLElement>('.bzhm-bz-item')?.focus();
+  }
+
+  private closeBz(): void {
+    if (!this.flyout || !this.bzOpen) return;
+    this.flyout.hidden = true;
+    this.flyout.style.removeProperty('left');
+    this.flyout.style.removeProperty('top');
+    this.bzOpen = false;
+    this.bzBtn?.setAttribute('aria-expanded', 'false');
+  }
+
+  /** 二级菜单贴着一级菜单：右边放不下就翻到左边，底部放不下就往上收 */
+  private placeBz(): void {
+    if (!this.el || !this.flyout || !this.bzBtn) return;
+    const menuRect = this.el.getBoundingClientRect();
+    const itemRect = this.bzBtn.getBoundingClientRect();
+    const flyRect = this.flyout.getBoundingClientRect();
+    const pad = 8;
+    let left = menuRect.right + 4;
+    if (left + flyRect.width > window.innerWidth - pad) left = menuRect.left - flyRect.width - 4;
+    left = Math.max(pad, Math.min(left, window.innerWidth - flyRect.width - pad));
+    let top = itemRect.top - 8;
+    top = Math.min(top, window.innerHeight - flyRect.height - pad);
+    top = Math.max(pad, top);
+    this.flyout.style.left = `${Math.round(left)}px`;
+    this.flyout.style.top = `${Math.round(top)}px`;
+  }
+
   /** 站内图标一律先装槽位再 setIcon：自定义 / 第三方图标也能画出来 */
   private hydrate(root: HTMLElement): void {
     for (const slot of Array.from(root.querySelectorAll<HTMLElement>('[data-il-glyph]'))) {
@@ -172,10 +282,23 @@ export class IconLinkMenu {
     }
   }
 
+  private bzHTML(): string {
+    if (!this.state.bz.length) return `<div class="bzhm-bz-empty">${t('还没有 bz 功能')}</div>`;
+    return this.state.bz.map((item) => {
+      const on = item.id === this.state.entryId;
+      return `<button type="button" class="bzhm-bz-item${on ? ' bzhm-is-on' : ''}" role="menuitemradio" aria-checked="${on}" data-bz-pick="${esc(item.id)}">
+        <span class="bzhm-bz-ic" style="color:${esc(item.color)};background:color-mix(in srgb, ${esc(item.color)} 12%, transparent)">${iconSlot(item.icon || 'box', 14)}</span>
+        <span class="bzhm-bz-name">${esc(item.name)}</span>
+        ${on ? `<span class="bzhm-menu-mark">${iconHtml('check', 12)}</span>` : ''}
+      </button>`;
+    }).join('');
+  }
+
   private html(): string {
-    const { link, name, icon } = this.state;
+    const { link, name, icon, bz, entryId } = this.state;
     const has = !!link;
     const otherTitle = has ? name || t('链接至其他') : t('链接至其他');
+    const current = entryId ? bz.find((item) => item.id === entryId) : undefined;
     return `<button type="button" class="bzhm-menu-item${has ? '' : ' bzhm-is-on'}" role="menuitemradio" aria-checked="${!has}" data-choice="panel">
         ${iconSlot('layout-grid', 15)}
         <span class="bzhm-menu-t">${t('链接至首页浮窗')}</span>
@@ -185,7 +308,16 @@ export class IconLinkMenu {
         ${iconSlot(has ? icon || TARGET_ICON.link : 'link', 15)}
         <span class="bzhm-menu-t">${esc(otherTitle)}</span>
         ${has ? `<span class="bzhm-menu-sub">${t('链接至其他')}</span>` : ''}
-      </button>`;
+      </button>
+      <div class="bzhm-menu-row" data-bz-row>
+        <button type="button" class="bzhm-menu-item${current ? ' bzhm-is-on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-sub="bz">
+          ${iconSlot(current?.icon || TARGET_ICON.entry, 15)}
+          <span class="bzhm-menu-t">${t('链接至 bz 功能')}</span>
+          ${current ? `<span class="bzhm-menu-sub">${esc(current.name)}</span>` : ''}
+          <span class="bzhm-menu-caret">${iconSlot('chevron-right', 13)}</span>
+        </button>
+        <div class="bzhm-menu bzhm-menu--bz" data-bz-flyout role="menu" aria-label="${t('bz 功能')}" hidden>${this.bzHTML()}</div>
+      </div>`;
   }
 }
 
@@ -361,6 +493,7 @@ export class IconLinkOverlay {
     const target = this.target;
     if (!target) return '';
     if (target.kind === 'command') return this.commandMeta(target.command || '')?.name || '';
+    if (target.kind === 'entry') return this.plugin.getEntry(target.entryId || '')?.name || '';
     if (target.kind === 'link') return nameFromLink(target.url || '');
     return nameFromPath(target.path || '');
   }
@@ -369,6 +502,7 @@ export class IconLinkOverlay {
     const target = this.target;
     if (!target) return 'link';
     if (target.kind === 'command') return this.commandMeta(target.command || '')?.icon || TARGET_ICON.command;
+    if (target.kind === 'entry') return this.plugin.getEntry(target.entryId || '')?.icon || TARGET_ICON.entry;
     return TARGET_ICON[target.kind];
   }
 
@@ -382,6 +516,10 @@ export class IconLinkOverlay {
     const target = this.target;
     if (!target) return t('从左边挑一条，名称和图标会自动带出');
     if (target.kind === 'command') return target.command || '';
+    if (target.kind === 'entry') {
+      const entry = this.plugin.getEntry(target.entryId || '');
+      return entry ? t('bz 功能 · {name}', { name: entry.name }) : t('bz 功能');
+    }
     if (target.kind === 'link') return target.url || '';
     return target.path || '';
   }

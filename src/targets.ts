@@ -14,6 +14,7 @@ export const TARGET_LABEL: Record<EntryTargetKind, string> = {
   audio: '音频',
   link: '链接',
   script: '脚本',
+  entry: '功能',
 };
 
 /** 图标名要在 panel.ts 的 20×20 图标表里存在，否则添加结果会渲染成空白方块 */
@@ -26,6 +27,7 @@ export const TARGET_ICON: Record<EntryTargetKind, string> = {
   audio: 'music',
   link: 'link',
   script: 'square-terminal',
+  entry: 'layout-grid',
 };
 
 /** 与 bz 首页域色同一套明度，内容类型用低饱和的区分色 */
@@ -38,6 +40,7 @@ export const TARGET_COLOR: Record<EntryTargetKind, string> = {
   audio: '#3d7bd6',
   link: '#3d7bd6',
   script: '#a33d2a',
+  entry: '#7c6ee6',
 };
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg']);
@@ -182,6 +185,7 @@ export function entrySubText(entry: BzHomeEntry): string {
   if (target?.kind === 'link' && target.url) return descFromLink(target.url);
   if (target?.path) return target.path;
   if (target?.command) return target.command;
+  if (target?.entryId) return target.entryId;
   return entry.id;
 }
 

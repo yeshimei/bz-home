@@ -9,6 +9,8 @@
  * 多一条提示：激活后 bz 的首页路由直接指向 bz home，右侧开关决定要不要接替。
  * ============================================================ */
 import nacl from 'tweetnacl';
+import { p256 } from '@noble/curves/nist.js';
+import { sha256 } from '@noble/hashes/sha2';
 import { brandHtml, iconHtml } from './panel';
 import { t } from './i18n';
 import { VIDEO_URL } from './data/plugin-update';
@@ -51,6 +53,33 @@ const BETA_HASHES = BETA_HASHES_B64.map(decodeBase64);
 /** Ed25519 公钥；私钥只在本机仓库外，换密钥时只改这一处。 */
 const PUBLIC_KEY_B64 = '8eQ81CBy5JcD/bkA6Xos066FIkuq8rXf6BrtDqn25SU=';
 const PUBLIC_KEY = decodeBase64(PUBLIC_KEY_B64);
+
+/**
+ * bz 家族的赞助人码（bz-reader / bz-review 签发，ECDSA P-256）。
+ * 赞助人码本来就是跨插件通用的：Reader 的 BZR* 与 Review 的 BZP* 都认 patron===true。
+ * 公钥与那两个插件里内嵌的是同一份（公开材料，不是密钥）。
+ */
+const FAMILY_READER_PUB_SPKI_B64 =
+  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDlauLuKMfRhggbifaU3QcR1R+gX7518ibeYfPeyFzLYcQesrjY0vViS/SukngZqMZDPwBbebtPoGqw/pLJRnxg==';
+const FAMILY_REVIEW_PUB_SPKI_B64 =
+  'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEF6+mBvqMpLZTZIK7w5nTzVbqRJ9MfLMcbp1fcq4FPFqYa4S/EstvYC7KcUcLSRpiaXOLxspUVUzAsjqbrD65sQ==';
+
+/** SPKI DER 的末 65 字节就是未压缩点 04||X||Y，noble 只要这一段 */
+function spkiPoint(spkiB64: string): Uint8Array | null {
+  let raw: Uint8Array;
+  try {
+    raw = decodeBase64(spkiB64);
+  } catch {
+    return null;
+  }
+  if (raw.length < 65) return null;
+  const point = raw.subarray(raw.length - 65);
+  return point[0] === 0x04 ? point : null;
+}
+
+const FAMILY_READER_POINT = spkiPoint(FAMILY_READER_PUB_SPKI_B64);
+const FAMILY_REVIEW_POINT = spkiPoint(FAMILY_REVIEW_PUB_SPKI_B64);
+
 const TEXT_DECODER = new TextDecoder();
 const TEXT_ENCODER = new TextEncoder();
 
@@ -68,7 +97,8 @@ const LEARN_URL = VIDEO_URL;
 export function resolveActivationCode(raw: string): ActivationRecord | null {
   const beta = resolveBetaCode(raw);
   if (beta) return beta;
-  return resolveSignedCode(raw.trim());
+  const code = raw.trim();
+  return resolveEd25519Code(code) ?? resolveFamilyCode(code);
 }
 
 /** 内测码：BZB- 加八位字母数字，大小写和分隔符都做归一化。 */
@@ -98,7 +128,7 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /** 赞助人码：BZP1.<payload>.<signature>；旧 BZHOME1. 兼容过渡。 */
-function resolveSignedCode(code: string): ActivationRecord | null {
+function resolveEd25519Code(code: string): ActivationRecord | null {
   const isPatron = code.startsWith(PATRON_PREFIX);
   const isLegacy = code.startsWith(LEGACY_PREFIX);
   if (!isPatron && !isLegacy) return null;
@@ -130,6 +160,54 @@ function resolveSignedCode(code: string): ActivationRecord | null {
   if (typeof payload.a !== 'number' || !Number.isFinite(payload.a)) return null;
   if (payload.e !== undefined && (typeof payload.e !== 'number' || payload.e < Date.now())) return null;
   return { v: 2, code, kind: payload.k, at: payload.a, id: payload.i, exp: payload.e };
+}
+
+/**
+ * bz 家族的赞助人码：`<BZR1|BZR2|BZP1|BZP2>.<payload>.<sig>`，ECDSA P-256 + SHA-256，
+ * 裸签名 r||s 各 32 字节。只放行 `patron === true`（赞助人码），普通高级版码不放行；
+ * 到期与签名规则跟对应插件一致。
+ */
+function resolveFamilyCode(code: string): ActivationRecord | null {
+  const parts = code.split('.');
+  if (parts.length !== 3) return null;
+  const prefix = parts[0];
+  const point = prefix === 'BZR1' || prefix === 'BZR2'
+    ? FAMILY_READER_POINT
+    : (prefix === 'BZP1' || prefix === 'BZP2' ? FAMILY_REVIEW_POINT : null);
+  if (!point) return null;
+  let payloadBytes: Uint8Array;
+  let signature: Uint8Array;
+  try {
+    payloadBytes = decodeBase64Url(parts[1]);
+    signature = decodeBase64Url(parts[2]);
+  } catch {
+    return null;
+  }
+  if (signature.length !== 64) return null;
+  let verified = false;
+  try {
+    // prehash 关掉：摘要按 WebCrypto 同口径自己算，noble 只做曲线运算
+    verified = p256.verify(signature, sha256(payloadBytes), point, { prehash: false, lowS: false });
+  } catch {
+    verified = false;
+  }
+  if (!verified) return null;
+  let payload: { v?: unknown; id?: unknown; patron?: unknown; exp?: unknown };
+  try {
+    payload = JSON.parse(TEXT_DECODER.decode(payloadBytes)) as typeof payload;
+  } catch {
+    return null;
+  }
+  if (!payload || (payload.v !== 1 && payload.v !== 2)) return null;
+  if (payload.patron !== true) return null;
+  const exp = typeof payload.exp === 'number' && Number.isFinite(payload.exp) && payload.exp > 0
+    ? payload.exp
+    : 0;
+  if (exp && exp < Date.now()) return null;
+  const id = typeof payload.id === 'string' && payload.id.trim()
+    ? payload.id.trim().slice(0, 64)
+    : `patron-${prefix.toLowerCase()}`;
+  return { v: 2, code, kind: 'patron', at: 0, id, exp: exp || undefined };
 }
 
 export function isActivationRecord(value: unknown): value is ActivationRecord {

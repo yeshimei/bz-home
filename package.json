@@ -28,6 +28,8 @@
     "typescript-eslint": "^8.75.0"
   },
   "dependencies": {
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.2",
     "tweetnacl": "^1.0.3"
   }
 }

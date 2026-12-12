@@ -729,19 +729,54 @@ export default class BzHomePlugin extends Plugin {
     return api?.commands?.[commandId] as { name?: string; icon?: string } | undefined;
   }
 
+  /** 按 id 取一条活入口（bz 功能链接执行时用） */
+  getEntry(id: string): BzHomeEntry | undefined {
+    return id ? this.registry.get(id) : undefined;
+  }
+
+  /**
+   * 「链接至 bz 功能」二级菜单的数据：本副本当前可见的 bz 入口，跟面板同一顺序。
+   * 只认 bz 系（配套三件套 owner=companion，其余是插件 id 前缀 bz*），
+   * 用户自己加的内容入口不混进来。
+   */
+  bzFeatureEntries(copyId: string): BzHomeEntry[] {
+    return this.entriesFor(copyId).filter((entry) => {
+      const owner = (entry.owner || '').toLowerCase();
+      return owner === 'companion' || owner === 'bz' || owner.startsWith('bz-');
+    });
+  }
+
+  /** 目标换成一条 bz 入口：保持动态，名字 / 图标跟着那个入口走，不写死 */
+  iconLinkEntry(link: IconLink): BzHomeEntry | undefined {
+    const target = link.target;
+    if (target.kind !== 'entry') return undefined;
+    const entry = this.registry.get(target.entryId || '');
+    if (!entry) return undefined;
+    return {
+      ...entry,
+      name: link.name?.trim() || entry.name,
+      icon: link.icon?.trim() || entry.icon,
+    };
+  }
+
   /** 解析图标链接的显示名与图标：自定义优先，缺省按目标推导 */
   resolveIconLink(link: IconLink): { name: string; icon: string } {
     const target = link.target;
+    const linked = target.kind === 'entry' ? this.registry.get(target.entryId || '') : undefined;
     const name = link.name?.trim()
       || (target.kind === 'command'
         ? this.commandMetaOf(target.command || '')?.name?.trim() || t('命令')
-        : target.kind === 'link'
-          ? nameFromLink(target.url || '') || t('链接')
-          : nameFromPath(target.path || ''));
+        : target.kind === 'entry'
+          ? linked?.name || t('bz 功能')
+          : target.kind === 'link'
+            ? nameFromLink(target.url || '') || t('链接')
+            : nameFromPath(target.path || ''));
     const icon = link.icon?.trim()
       || (target.kind === 'command'
         ? this.commandMetaOf(target.command || '')?.icon || TARGET_ICON.command
-        : TARGET_ICON[target.kind]);
+        : target.kind === 'entry'
+          ? linked?.icon || TARGET_ICON.entry
+          : TARGET_ICON[target.kind]);
     return { name, icon };
   }
 
@@ -968,6 +1003,16 @@ export default class BzHomePlugin extends Plugin {
     const target = targetOf(entry);
     if (!target) {
       new Notice(t('「{name}」没有配置执行目标', { name: entry.name }));
+      return;
+    }
+    if (target.kind === 'entry') {
+      // 图标链接到 bz 功能：执行时再取活的入口，保留安装 / 启用 / run 回调那一整套
+      const linked = this.registry.get(target.entryId || '');
+      if (!linked) {
+        new Notice(t('「{name}」暂时不可用', { name: entry.name }));
+        return;
+      }
+      await this.runEntry(linked, copyId);
       return;
     }
     if (target.kind === 'command') {
@@ -2416,6 +2461,9 @@ export default class BzHomePlugin extends Plugin {
       },
       list: () => this.registry.list(),
       open: () => this.activeRuntime()?.host.open(),
+      reveal: () => this.activeRuntime()?.host.reveal(),
+      isOpen: () => this.activeRuntime()?.host.isShown() ?? false,
+      close: () => this.activeRuntime()?.host.close(),
       surface,
     };
     (window as unknown as Record<string, unknown>)[BRIDGE_KEY] = bridge;

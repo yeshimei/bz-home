@@ -348,6 +348,10 @@ export const EN: Record<string, string> = {
   '更改图标链接': 'Change icon link',
   '链接至首页浮窗': 'Link to home panel',
   '链接至其他': 'Link to something else',
+  '链接至 bz 功能': 'Link to a bz feature',
+  'bz 功能': 'bz feature',
+  'bz 功能 · {name}': 'bz feature · {name}',
+  '还没有 bz 功能': 'No bz features yet',
   '恢复为首页浮窗': 'Reset to home panel',
   '选一条命令、笔记、文件或链接，自动带出名称与图标；名称和图标都能改。':
     'Pick a command, note, file or link — its name and icon fill in automatically. Both can be edited.',

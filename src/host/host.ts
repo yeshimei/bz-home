@@ -23,6 +23,7 @@ import { t } from '../i18n';
 import type { Panel } from '../panel';
 import { brandHtml, entryGlyphHtml, formIconHtml, hasIcon, iconHtml } from '../panel';
 import { IconLinkMenu, IconLinkOverlay } from '../icon-link';
+import { TARGET_COLOR } from '../targets';
 import { IslandView } from '../surface/view';
 import { HomeView } from './view';
 import { setHtml } from '../ui/dom';
@@ -221,6 +222,8 @@ export class HostManager {
   } | null = null;
   /** 缩略形态点击兼作拖动：拖完的 click 要吞掉，别又展开浮窗 */
   private suppressClickUntil = 0;
+  /** 触发物上按着的是右键 / 中键：这一轮指针序列不算点击（Obsidian 回调在 pointerup 就跑了） */
+  private auxPress = false;
   private bottomEl: HTMLElement | null = null;
   private bottomItemsEl: HTMLElement | null = null;
   private bottomHomeEl: HTMLElement | null = null;
@@ -363,6 +366,25 @@ export class HostManager {
     }
   }
 
+  /**
+   * 外部入口（bz 的「内容首页」）用：确保打开，不 toggle。
+   * 已摆着就只抬到前台；离场动画中 / 收在寄存抽屉里都按未打开处理。
+   */
+  reveal(): void {
+    if (this.isShown()) {
+      this.markActive();
+      return;
+    }
+    this.open();
+  }
+
+  /** 面板是不是真的摆在某个宿主里：宿主里、且不在离场动画中 */
+  isShown(): boolean {
+    const root = this.panel.get();
+    if (!root?.isConnected) return false;
+    return this.isVisible() && this.ownerOf(root) !== null;
+  }
+
   /** 关闭当前宿主（浮窗隐藏 / 关闭我们自己的 leaf / 收起缩略形态） */
   close(): void {
     const root = this.panel.get();
@@ -393,8 +415,13 @@ export class HostManager {
   isVisible(): boolean {
     const root = this.panel.get();
     if (!root?.isConnected) return false;
+    // 收在寄存抽屉里 = 没开；pop 正在离场也算没开（否则这一刻再点命令会被当成「已显示」而收起）
+    if (root.closest('.bz-home-shelf')) return false;
+    if (root.classList.contains('bz-home-host--pop--leaving')) return false;
     if (this.floatLayer && root.closest('.bz-home-float-layer')) {
-      return this.floatLayer.style.display !== 'none';
+      // 收浮窗是加 bzhm-hidden 类，不是写 display（旧判据只看 display，浮窗关着也当可见）
+      return !this.floatLayer.classList.contains('bzhm-hidden')
+        && this.floatLayer.style.display !== 'none';
     }
     return true;
   }
@@ -1244,7 +1271,7 @@ export class HostManager {
 
   /* ---------- 图标自定义链接：菜单 / 点击 / 外观 ---------- */
 
-  /** 触发物点击：默认打开本副本入口面板；改成命令 / 资源后执行该目标 */
+  /** 触发物点击：默认打开本副本入口面板；改成命令 / 资源 / bz 功能后执行该目标 */
   private triggerAction(kind: HostKind): void {
     if (!this.clickAllowed()) return;
     const link = this.plugin.getIconLink(this.copyId);
@@ -1253,7 +1280,13 @@ export class HostManager {
       return;
     }
     const { name, icon } = this.plugin.resolveIconLink(link);
-    const entry: BzHomeEntry = {
+    // bz 功能链接：执行时再取活入口，安装 / 启用 / run 回调都照旧
+    const linked = this.plugin.iconLinkEntry(link);
+    if (link.target.kind === 'entry' && !linked) {
+      new Notice(t('「{name}」暂时不可用', { name }));
+      return;
+    }
+    const entry: BzHomeEntry = linked ?? {
       id: `icon-${this.copyId}`,
       name,
       icon,
@@ -1262,8 +1295,34 @@ export class HostManager {
     void this.plugin.runEntry(entry, this.copyId);
   }
 
-  /** 右键在触发物上挂上下文菜单；移动端长按走手势里的同一套菜单 */
+  /**
+   * 右键在触发物上挂上下文菜单；移动端长按走手势里的同一套菜单。
+   *
+   * 右键只开菜单 —— 但 Obsidian 的 ribbon 回调 / 我们自己的 click 是挂在
+   * pointerup 上的，contextmenu 到得比它晚（Windows 上是 mouseup 之后），
+   * 只在 contextmenu 里设抑制来不及，链接到「重载 Obsidian」时右键会直接把插件重载掉。
+   * 所以在 pointerdown / mousedown 的捕获阶段（早于元素上的所有冒泡监听）就记账，
+   * 非左键的这一轮指针序列一律不算点击。
+   */
   private bindIconMenu(el: HTMLElement): void {
+    const markAux = (evt: MouseEvent): void => {
+      if (evt.button === 0) {
+        this.auxPress = false;
+        return;
+      }
+      this.auxPress = true;
+      this.suppressClickUntil = Date.now() + 800;
+    };
+    el.addEventListener('pointerdown', markAux, true);
+    el.addEventListener('mousedown', markAux, true);
+    el.addEventListener('pointerup', markAux, true);
+    el.addEventListener('mouseup', markAux, true);
+    // 键盘激活没有 pointerdown：先把右键残留清掉，Enter / 空格照常打开
+    el.addEventListener('keydown', (evt) => {
+      if (evt.key !== 'Enter' && evt.key !== ' ') return;
+      this.auxPress = false;
+      this.suppressClickUntil = 0;
+    }, true);
     el.addEventListener('contextmenu', (evt) => {
       evt.preventDefault();
       evt.stopPropagation();
@@ -1272,18 +1331,33 @@ export class HostManager {
   }
 
   private openIconMenu(el: HTMLElement, evt?: MouseEvent): void {
-    // 右键只开菜单：这一下不能穿透成点击，否则顺手把首页浮窗打开 / 执行目标
-    this.suppressClickUntil = Date.now() + 400;
+    // 再记一次：长按（移动端）没有 pointerdown 的右键分支，靠这里兜底
+    this.suppressClickUntil = Date.now() + 800;
     const link = this.plugin.getIconLink(this.copyId);
     const resolved = link ? this.plugin.resolveIconLink(link) : null;
     const menu = new IconLinkMenu(
-      { link, name: resolved?.name || '', icon: resolved?.icon || '' },
-      (choice) => {
+      {
+        link,
+        name: resolved?.name || '',
+        icon: resolved?.icon || '',
+        bz: this.plugin.bzFeatureEntries(this.copyId).map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          icon: entry.icon || 'box',
+          color: entry.color || TARGET_COLOR.entry,
+        })),
+        entryId: link?.target.kind === 'entry' ? link.target.entryId : undefined,
+      },
+      (choice, entryId) => {
         if (choice === 'panel') {
           if (link) {
             this.plugin.setIconLink(this.copyId, null);
             this.refreshIconTrigger();
           }
+          return;
+        }
+        if (choice === 'bz') {
+          this.linkIconToEntry(entryId || '');
           return;
         }
         this.openIconLinkOverlay();
@@ -1296,6 +1370,14 @@ export class HostManager {
       const rect = el.getBoundingClientRect();
       menu.showAt(rect.left, rect.bottom + 6);
     }
+  }
+
+  /** 图标链接到一条 bz 功能：只存入口 id，名称 / 图标跟着入口实时解析 */
+  private linkIconToEntry(entryId: string): void {
+    const entry = this.plugin.getEntry(entryId);
+    if (!entry) return;
+    this.plugin.setIconLink(this.copyId, { target: { kind: 'entry', entryId: entry.id } });
+    this.refreshIconTrigger();
   }
 
   private openIconLinkOverlay(): void {
@@ -1610,7 +1692,7 @@ export class HostManager {
 
   /** 拖完缩略形态后，浏览器还会补一个 click；这个窗口内吞掉 */
   private clickAllowed(): boolean {
-    return Date.now() >= this.suppressClickUntil;
+    return !this.auxPress && Date.now() >= this.suppressClickUntil;
   }
 
   /**
@@ -1888,6 +1970,9 @@ export class HostManager {
       if (this.popEl.contains(target)) return;
       if (target.closest('.bzhm-fmenu')) return;
       if (target.closest('.bz-home-pop-trigger')) return;
+      // bz 的「内容首页」图标：接管后它就是本面板的开关，自己的 toggle 在 click 里处理。
+      // 若这里先收，click 再判断「开没开」时永远是没开，第二次点就关不掉。
+      if (target.closest('[data-bz-home-trigger]')) return;
       this.hidePop();
     };
     document.addEventListener('pointerdown', this.popOutside, true);
