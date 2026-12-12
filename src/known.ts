@@ -6,7 +6,8 @@
  * 域名、域色、行序就必须与 bz 首页（src/home/shared.ts 的 DOMAINS / DOMAIN_DOT）同源，
  * 否则同一份版式下会是一片黑图标、拼音序、和带插件前缀的行名。
  *
- * 表外的命令照收，落在末尾、用中性色——bz 以后加域不需要改这里也不会漏入口。
+ * 表外的 BZ 命令不再自动收；只有这里登记过的才算主界面，避免账单审核 / 视图 /
+ * 分析 / AI 对话这类子命令混进入口列表。非 BZ 插件的命令仍按原规则发现。
  */
 
 export interface KnownEntry {
@@ -50,7 +51,7 @@ export const KNOWN_ENTRIES: Record<string, KnownEntry> = {
  */
 export const SKIP_COMMANDS: ReadonlySet<string> = new Set(['bz-review-open']);
 
-/** 表外命令的落位：都排在内置与已知域之后，彼此保持命令表顺序 */
+/** 非 BZ 插件的表外命令：都排在内置与已知域之后 */
 export const FALLBACK_ORDER = 900;
 
 export function knownOf(id: string): KnownEntry | undefined {

@@ -26,18 +26,18 @@ export class CopyEntriesModal extends Modal {
     const { contentEl } = this;
     const name = this.plugin.copyName(this.copyId);
     this.titleEl.setText(t('配置入口 · {name}', { name }));
-    contentEl.addClass('bz-home-copy-entries');
+    contentEl.addClass('bzhm-host-copy-entries');
 
     contentEl.createEl('p', {
       text: t('勾选在这份面板里显示的入口。隐藏只影响当前副本，其他副本不受影响。'),
-      cls: 'bz-home-form-hint',
+      cls: 'bzhm-host-form-hint',
     });
 
-    const tools = contentEl.createDiv({ cls: 'bz-home-entries-tools' });
+    const tools = contentEl.createDiv({ cls: 'bzhm-host-entries-tools' });
     const search = tools.createEl('input', {
       type: 'search',
       placeholder: t('筛选入口…'),
-      cls: 'bz-home-entries-search',
+      cls: 'bzhm-host-entries-search',
     });
     search.addEventListener('input', () => {
       this.filter = search.value.trim().toLowerCase();
@@ -54,9 +54,9 @@ export class CopyEntriesModal extends Modal {
       for (const entry of all) this.plugin.setCopyEntryHidden(this.copyId, entry.id, true);
       this.renderList();
     });
-    this.countEl = tools.createSpan({ cls: 'bz-home-entries-count' });
+    this.countEl = tools.createSpan({ cls: 'bzhm-host-entries-count' });
 
-    this.listEl = contentEl.createDiv({ cls: 'bz-home-entries-list' });
+    this.listEl = contentEl.createDiv({ cls: 'bzhm-host-entries-list' });
     this.renderList();
   }
 
@@ -70,14 +70,14 @@ export class CopyEntriesModal extends Modal {
     const all = this.plugin.registry.all();
     const shown = all.filter((entry) => {
       if (!this.filter) return true;
-      const hay = `${entry.name} ${entry.id} ${entry.desc || ''}`.toLowerCase();
+      const hay = `${entry.name} ${entry.id} ${entry.hideDesc ? '' : entry.desc || ''}`.toLowerCase();
       return hay.includes(this.filter);
     });
     const visibleCount = all.filter((e) => !this.plugin.isCopyEntryHidden(this.copyId, e.id)).length;
     this.countEl.setText(t('显示 {a} / {b}', { a: visibleCount, b: all.length }));
 
     if (!shown.length) {
-      this.listEl.createEl('p', { text: t('没有匹配的入口。'), cls: 'bz-home-form-hint' });
+      this.listEl.createEl('p', { text: t('没有匹配的入口。'), cls: 'bzhm-host-form-hint' });
       return;
     }
     for (const entry of shown) this.renderRow(entry);

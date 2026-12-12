@@ -17,6 +17,7 @@ import { arbitrate, type ArbiterResult } from './arbiter';
 import {
   BSP_VERSION,
   HOST_CAPS,
+  RESERVED_PROVIDER_IDS,
   SURFACE_HOST_EVENT,
   SURFACE_HOST_KEY,
   SURFACE_PROVIDER_EVENT,
@@ -55,6 +56,8 @@ export interface SurfaceHostOptions {
   onIslandInteract?: () => void;
   /** 按 provider 的应用设置裁卡；只动展示，不动 provider 原始数据 */
   cardFilter?: (entry: SurfaceEntry) => SurfaceCard;
+  /** provider 通过动作结果请求收起 / 展开 / 重画岛 */
+  onEffect?: (kind: 'collapse' | 'expand' | 'refresh', providerId: string) => void;
 }
 
 const QUIET_MS = 45_000;
@@ -253,7 +256,12 @@ export class SurfaceHost {
       const since = this.consentSince.get(provider.id) ?? now;
       this.consentSince.set(provider.id, since);
       /* 授权请求只占岛 10 分钟：不回应就退回设置页，别一直霸着头条 */
-      if (now - since > 10 * 60_000) continue;
+      if (now - since > 10 * 60_000) {
+        /* 超时也要把待办清掉，否则这个 provider 永远排不进下一次授权 */
+        this.registry.forgetPending(provider.id);
+        this.consentSince.delete(provider.id);
+        continue;
+      }
       list.push(this.consentEntry(provider, since));
     }
     return [...list, ...this.registry.entries().map((entry) => {
@@ -310,7 +318,7 @@ export class SurfaceHost {
       return { ok: false, message: t('不认识的动作') };
     }
     const result = await this.registry.act(entry, actionId, payload);
-    if (result.effects?.length) this.applyEffects(result.effects);
+    if (result.effects?.length) this.applyEffects(result.effects, entry.provider.id);
     return result;
   }
 
@@ -320,9 +328,11 @@ export class SurfaceHost {
     return this.registry.setConfig(providerId, key, value);
   }
 
-  private applyEffects(effects: SurfaceEffect[]): void {
+  private applyEffects(effects: SurfaceEffect[], providerId: string): void {
     for (const effect of effects) {
       if (effect.kind === 'command' && effect.command) {
+        /* 命令执行只留给 bz 自家域：第三方不能借动作跑任意已装命令 */
+        if (!RESERVED_PROVIDER_IDS.includes(providerId)) continue;
         try {
           const commands = (this.opts.app as unknown as {
             commands?: { executeCommandById?: (id: string) => unknown };
@@ -331,6 +341,10 @@ export class SurfaceHost {
         } catch {
           /* 命令没装：效果失败不挡动作本身的成功 */
         }
+        continue;
+      }
+      if (effect.kind === 'collapse' || effect.kind === 'expand' || effect.kind === 'refresh') {
+        this.opts.onEffect?.(effect.kind, providerId);
       }
     }
   }

@@ -146,7 +146,7 @@ export const HOST_CAPS: SurfaceCaps = {
   maxCards: 3,
   maxCardBytes: 16 * 1024,
   ratePerSecond: 2,
-  leaseMs: 60_000,
+  leaseMs: 5 * 60_000,
   effects: ['command', 'collapse', 'expand', 'refresh'],
 };
 
@@ -438,6 +438,11 @@ export const SURFACE_REVOKED_EVENT = 'bz-surface:revoked';
 export const RESERVED_PROVIDER_IDS = ['bz-reader', 'bz-review', 'bz-bill', 'bz-home', 'bz-surface'];
 
 export const RESERVED_ACCENTS = ['#C9A46B', '#8a6a3a', '#7c5cd6', '#5f7f57'];
+
+/** 展示层用：这个颜色是不是 bz 自家保留色（大小写不敏感） */
+export function isReservedAccent(color: string): boolean {
+  return RESERVED_ACCENTS.some((c) => c.toLowerCase() === color.toLowerCase());
+}
 
 export const DEFAULT_STATUS_IMPORTANCE: Record<CardStatus, number> = {
   live: 900,

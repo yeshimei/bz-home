@@ -8,10 +8,11 @@ import { App, Notice, setIcon } from 'obsidian';
 import type BzHomePlugin from './main';
 import { entryGlyphHtml, hasIcon, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
+import { EntryDeleteDialog, EntryEditOverlay, EntryRowMenu } from './entry-edit-overlay';
 import { aboutPageHTML, type AboutState, type AboutView, type LogView, type PageLinks } from './pages';
 import { t } from './i18n';
 import { REPO_URL, RELEASES_URL, VIDEO_URL } from './data/plugin-update';
-import type { EntryTargetKind } from './registry';
+import { isBzMainEntry, type EntryTargetKind } from './registry';
 import {
   TARGET_COLOR,
   TARGET_ICON,
@@ -69,7 +70,7 @@ const GROUP_ORDER: Array<{ index: IndexKind; kind: EntryTargetKind; n: string; t
   { index: 'file', kind: 'file', n: '文件', tag: '文件' },
 ];
 
-const SPLIT_KEY = 'bz-home-panel-split';
+const SPLIT_KEY = 'bzhm-host-panel-split';
 
 /**
  * 灵动岛应用清单：完全由运行中的 provider 长出来。
@@ -146,9 +147,19 @@ export class PaperOverlay {
   private onLayerChange = (e: Event): void => this.handleChange(e);
   private onLayerScroll = (e: Event): void => this.handleScroll(e);
   private onLayerKey = (e: KeyboardEvent): void => this.handleKey(e);
-  private onLayerPointerDown = (e: PointerEvent): void => this.startEntryDrag(e);
+  private onLayerContext = (e: MouseEvent): void => this.showEntryMenu(e);
+  private onLayerPointerDown = (e: PointerEvent): void => {
+    this.beginEntryLongPress(e);
+    this.startEntryDrag(e);
+  };
   private onDragMove = (e: PointerEvent): void => this.moveEntryDrag(e);
   private onDragUp = (): void => this.endEntryDrag();
+  private entryMenu = new EntryRowMenu();
+  private entryEdit: EntryEditOverlay | null = null;
+  private entryDelete = new EntryDeleteDialog();
+  private longPressTimer = 0;
+  private longPressStart: { x: number; y: number; row: HTMLElement } | null = null;
+  private suppressClickUntil = 0;
   private dragEntry: HTMLElement | null = null;
   private dragList: HTMLElement | null = null;
   private lastAdded: string | null = null;
@@ -248,6 +259,7 @@ export class PaperOverlay {
     // scroll 事件不冒泡：父层用捕获阶段接收中段容器的滚动
     layer.addEventListener('scroll', this.onLayerScroll, true);
     layer.addEventListener('pointerdown', this.onLayerPointerDown);
+    layer.addEventListener('contextmenu', this.onLayerContext);
     document.addEventListener('keydown', this.onLayerKey, true);
     this.hydrateIcons(layer);
     this.captureTrigger();
@@ -256,12 +268,18 @@ export class PaperOverlay {
 
   private destroyLayer(): void {
     this.cancelEntryDrag();
+    this.cancelEntryLongPress();
+    this.entryMenu.close();
+    this.entryDelete.close();
+    this.entryEdit?.close();
+    this.entryEdit = null;
     if (!this.layer) return;
     this.layer.removeEventListener('click', this.onLayerClick);
     this.layer.removeEventListener('input', this.onLayerInput);
     this.layer.removeEventListener('change', this.onLayerChange);
     this.layer.removeEventListener('scroll', this.onLayerScroll, true);
     this.layer.removeEventListener('pointerdown', this.onLayerPointerDown);
+    this.layer.removeEventListener('contextmenu', this.onLayerContext);
     document.removeEventListener('keydown', this.onLayerKey, true);
     this.layer.remove();
     this.layer = null;
@@ -357,6 +375,92 @@ export class PaperOverlay {
 
   private cssEscape(s: string): string {
     return typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(s) : s.replace(/"/g, '\\"');
+  }
+
+  /* ---------------- 自定义入口：右键 / 长按 / 编辑 ---------------- */
+
+  private beginEntryLongPress(e: PointerEvent): void {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    if (e.button !== 0) return;
+    const target = e.target as Element | null;
+    const row = target?.closest<HTMLElement>('.bzhm-set-entry[data-custom="1"]');
+    if (!row || !this.layer?.contains(row)) return;
+    if (target?.closest('.bzhm-set-switch, input, button, .bzhm-set-grip')) return;
+    this.cancelEntryLongPress();
+    this.longPressStart = { x: e.clientX, y: e.clientY, row };
+    this.longPressTimer = window.setTimeout(() => {
+      const start = this.longPressStart;
+      this.cancelEntryLongPress();
+      if (!start) return;
+      this.suppressClickUntil = Date.now() + 700;
+      this.openEntryMenu(start.row, start.x, start.y);
+    }, 480);
+    document.addEventListener('pointermove', this.onLongPressMove, true);
+    document.addEventListener('pointerup', this.onLongPressEnd, true);
+    document.addEventListener('pointercancel', this.onLongPressEnd, true);
+  }
+
+  private onLongPressMove = (e: PointerEvent): void => {
+    const start = this.longPressStart;
+    if (!start) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) this.cancelEntryLongPress();
+  };
+
+  private onLongPressEnd = (): void => this.cancelEntryLongPress();
+
+  private cancelEntryLongPress(): void {
+    if (this.longPressTimer) {
+      window.clearTimeout(this.longPressTimer);
+      this.longPressTimer = 0;
+    }
+    this.longPressStart = null;
+    document.removeEventListener('pointermove', this.onLongPressMove, true);
+    document.removeEventListener('pointerup', this.onLongPressEnd, true);
+    document.removeEventListener('pointercancel', this.onLongPressEnd, true);
+  }
+
+  private showEntryMenu(e: MouseEvent): void {
+    const target = e.target as Element | null;
+    const row = target?.closest<HTMLElement>('.bzhm-set-entry[data-custom="1"]');
+    if (!row || !this.layer?.contains(row)) return;
+    const id = row.dataset.entryId || '';
+    if (!id || !this.plugin.isCustomEntry(id)) return;
+    e.preventDefault();
+    const rect = row.getBoundingClientRect();
+    this.openEntryMenu(row, e.clientX || rect.left + 24, e.clientY || rect.top + 20);
+  }
+
+  private openEntryMenu(row: HTMLElement, x: number, y: number): void {
+    const id = row.dataset.entryId || '';
+    if (!id || !this.plugin.isCustomEntry(id)) return;
+    const entry = this.plugin.getEntry(id);
+    this.entryMenu.close();
+    this.entryMenu.showAt(
+      x,
+      y,
+      () => this.openEntryEdit(id),
+      () => this.askDeleteEntry(id, entry?.name || ''),
+    );
+  }
+
+  private openEntryEdit(entryId: string): void {
+    const entry = this.plugin.getEntry(entryId);
+    if (!entry || !this.plugin.isCustomEntry(entryId)) return;
+    this.entryMenu.close();
+    this.entryEdit?.close();
+    this.entryEdit = new EntryEditOverlay(this.plugin, entry, (saved) => {
+      this.entryEdit = null;
+      if (saved) this.renderSettings(true);
+    });
+    this.entryEdit.open();
+  }
+
+  private askDeleteEntry(entryId: string, name: string): void {
+    this.entryMenu.close();
+    this.entryDelete.open(name, () => {
+      this.plugin.removeCustomEntry(entryId);
+      this.renderSettings(true);
+    });
   }
 
   /* ---------------- 入口排序 ---------------- */
@@ -701,7 +805,7 @@ export class PaperOverlay {
         <div class="bzhm-set-pane bzhm-noscroll">${this.settingsPaneHTML()}</div>
       </div>
       <div class="bzhm-mdl-foot">
-        <span class="bzhm-set-footnote" data-set-footnote>${t('所有改动即时生效')}</span>
+        <span class="bzhm-set-footnote" data-set-footnote></span>
         <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>${t('完成')}</button></div>
     </div>`;
   }
@@ -763,7 +867,7 @@ export class PaperOverlay {
         ${this.setRowHTML(t('恢复上次位置'), undefined, this.switchHTML('restore-float', this.plugin.restoreFloat, t('恢复上次位置')))}
       </div>
       <div class="bzhm-set-group"><h5>${t('外观')}</h5>
-        ${this.setRowHTML(t('面板头行'), t('周历会按天筛时间线；日期牌与无头不筛'), this.segmentHTML('head', [
+        ${this.setRowHTML(t('面板头行'), undefined, this.segmentHTML('head', [
           { v: 'plate', n: t('日期牌') },
           { v: 'none', n: t('无头') },
           { v: 'week', n: t('周历') },
@@ -776,7 +880,7 @@ export class PaperOverlay {
         ${this.setRowHTML(t('舒适密度'), undefined, this.switchHTML('density', this.plugin.density === 'comfort', t('舒适密度')))}
       </div>
       <div class="bzhm-set-group"><h5>${t('语言')}</h5>
-        ${this.setRowHTML(t('界面语言'), t('默认跟随 Obsidian 的语言；改完立即生效'),
+        ${this.setRowHTML(t('界面语言'), undefined,
           this.segmentHTML('lang', [
             { v: 'auto', n: t('跟随 Obsidian') },
             { v: 'zh', n: '中文' },
@@ -877,7 +981,7 @@ export class PaperOverlay {
     const width = active ? sceneSpec(sceneOfCard(active.card)).compactWidth : 208;
 
     clone.classList.remove('is-expanded', 'is-hover', 'is-wake', 'is-dragging');
-    clone.classList.remove('bz-home-pop-trigger', 'bz-home-draggable', 'bz-home-trigger-enter--island');
+    clone.classList.remove('bzhm-host-pop-trigger', 'bzhm-host-draggable', 'bzhm-host-trigger-enter--island');
     clone.classList.add('is-preview');
     clone.removeAttribute('id');
     clone.removeAttribute('role');
@@ -1158,14 +1262,15 @@ export class PaperOverlay {
     const rows = all.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const sub = entrySubText(e);
-      return `<div class="bzhm-set-entry" data-entry-id="${escapeHtml(e.id)}">
+      const custom = e.owner === 'user';
+      return `<div class="bzhm-set-entry${custom ? ' bzhm-set-entry--custom' : ''}" data-entry-id="${escapeHtml(e.id)}" data-custom="${custom ? 1 : 0}"${custom ? ' tabindex="0" aria-haspopup="menu"' : ''}>
         <span class="bzhm-set-grip" title="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
         <span class="bzhm-set-ic" style="color:${escapeHtml(e.color || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(e.color || '#6E56CF')} 11%, transparent)">${entryGlyphHtml(e, 13)}</span>
-        <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b><span>${escapeHtml(sub)}</span></div>
+        <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}</div>
         ${this.switchHTML(`entry:${e.id}`, !hidden, t('显示入口 {name}', { name: e.name }))}
       </div>`;
     }).join('');
-    const bz = all.filter((e) => e.owner === 'bz' || e.owner === 'companion');
+    const bz = all.filter((e) => isBzMainEntry(e));
     const bzChips = bz.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const color = e.color || '#6E56CF';
@@ -1254,7 +1359,7 @@ export class PaperOverlay {
     const url = URL.createObjectURL(blob);
     const a = createEl('a');
     a.href = url;
-    a.download = `bz-home-timeline-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `bzhm-host-timeline-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
     new Notice(t('已导出 {n} 条时间线记录', { n: actions.length }));
@@ -1285,7 +1390,7 @@ export class PaperOverlay {
     el.classList.add('is-flash');
     if (this.islandFootTimer) window.clearTimeout(this.islandFootTimer);
     this.islandFootTimer = window.setTimeout(() => {
-      el.textContent = t('所有改动即时生效');
+      el.textContent = '';
       el.classList.remove('is-muted');
     }, 2400);
   }
@@ -1299,6 +1404,8 @@ export class PaperOverlay {
   /* ---------------- 事件 ---------------- */
 
   private handleClick(e: MouseEvent): void {
+    if (Date.now() < this.suppressClickUntil) return;
+    this.entryMenu.close();
     const target = e.target as HTMLElement;
     if (target.closest('[data-mdl-close]')) {
       this.close();
@@ -1575,6 +1682,7 @@ export class PaperOverlay {
 
   private handleKey(e: KeyboardEvent): void {
     if (!this.layer) return;
+    if (Array.from(document.querySelectorAll('.bzhm-mdl-layer')).some((el) => el !== this.layer)) return;
     const keyTarget = e.target as HTMLElement | null;
     const keyApp = keyTarget?.closest<HTMLElement>('[data-island-app]');
     if (keyApp && (e.key === 'Enter' || e.key === ' ')) {
@@ -1591,6 +1699,22 @@ export class PaperOverlay {
        否则 Esc 会关掉背后的设置层，Tab 也被困在设置层里。
        不同 Obsidian 版本给可见 Modal 的类不一样（is-visible / mod-dim），两种都认。 */
     if (document.querySelector('.modal-container.is-visible, .modal-container.mod-dim')) return;
+    const customRow = keyTarget?.closest<HTMLElement>('.bzhm-set-entry[data-custom="1"]');
+    if (customRow && !keyTarget?.closest('input, button, .bzhm-set-switch, .bzhm-set-grip')) {
+      const id = customRow.dataset.entryId || '';
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openEntryEdit(id);
+        return;
+      }
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.askDeleteEntry(id, this.plugin.getEntry(id)?.name || '');
+        return;
+      }
+    }
     if (e.key === 'Escape') {
       // 关于的二级页先退一层，再按一次才关设置层
       if (this.mode === 'settings' && this.setTab === 'about' && this.aboutView !== 'home') {
@@ -1678,17 +1802,15 @@ export class PaperOverlay {
       const next = names[btn.dataset.setTab || ''];
       const label = btn.querySelector<HTMLElement>('span');
       if (next && label) label.textContent = next;
+      if (btn.dataset.setTab === 'entries') {
+        const count = btn.querySelector<HTMLElement>('.bzhm-set-count');
+        if (count) count.textContent = String(this.plugin.registry.all().length);
+      }
     });
     const done = layer.querySelector<HTMLElement>('.bzhm-mdl-foot .bzhm-mdl-btn--primary');
     if (done) done.textContent = t('完成');
     const close = layer.querySelector<HTMLElement>('.bzhm-mdl-x');
     if (close) close.setAttribute('aria-label', t('关闭'));
     layer.querySelector<HTMLElement>('.bzhm-set-nav')?.setAttribute('aria-label', t('设置分组'));
-  }
-
-  /** 给面板/设置页复用：把设置层滚动位置留住 */
-  private captureSettingsScroll(): void {
-    const pane = this.layer?.querySelector<HTMLElement>('.bzhm-set-pane');
-    if (pane) this.settingsScroll = pane.scrollTop;
   }
 }

@@ -75,7 +75,7 @@ test('信封版本与 caps 冻结', () => {
   assert.equal(proto.HOST_CAPS.maxCards, 3);
   assert.equal(proto.HOST_CAPS.maxCardBytes, 16 * 1024);
   assert.equal(proto.HOST_CAPS.ratePerSecond, 2);
-  assert.equal(proto.HOST_CAPS.leaseMs, 60_000);
+  assert.equal(proto.HOST_CAPS.leaseMs, 5 * 60_000);
   assert.deepEqual(proto.HOST_CAPS.effects, ['command', 'collapse', 'expand', 'refresh']);
   assert.deepEqual(proto.HOST_CAPS.layouts, [
     'auto', 'reader', 'focus', 'metric', 'brief', 'list', 'form',

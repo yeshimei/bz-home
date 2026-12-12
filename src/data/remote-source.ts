@@ -55,6 +55,8 @@ const PROBE_URLS: Record<SourceId, string> = {
 export type SourceFetch = (source: SourceId, timeoutMs: number) => Promise<string | null>;
 
 const badUntil: Record<SourceId, number> = { github: 0, proxy: 0, gitee: 0 };
+/** 连续失败次数：用来把「先不试」的时长逐步拉长，避免每次请求都先撞一遍死源 */
+const badCount: Record<SourceId, number> = { github: 0, proxy: 0, gitee: 0 };
 let probeAt = 0;
 let probeOk: Record<SourceId, boolean> | null = null;
 let probeInflight: Promise<void> | null = null;
@@ -89,9 +91,18 @@ export function proxyUrl(url: string): string {
   return PROXY_PREFIX + url;
 }
 
-/** 标坏一条源：接下来的几分钟先不试它 */
+/** 标坏一条源：连续失败越多次，下次再试的间隔越长（5 → 10 → 20 → 50 分钟封顶） */
 export function markBad(source: SourceId, now = Date.now()): void {
-  badUntil[source] = now + BAD_TTL_MS;
+  badCount[source] += 1;
+  const steps = [BAD_TTL_MS, 2 * BAD_TTL_MS, 4 * BAD_TTL_MS, 10 * BAD_TTL_MS];
+  const ttl = steps[Math.min(badCount[source] - 1, steps.length - 1)];
+  badUntil[source] = now + ttl;
+}
+
+/** 某条源这次拿到了合法内容：失败计数清零，下次还从最短间隔开始 */
+export function markGood(source: SourceId): void {
+  badCount[source] = 0;
+  badUntil[source] = 0;
 }
 
 /**
@@ -137,9 +148,9 @@ export function probeSources(): Promise<void> {
     for (const [id, good] of results) ok[id] = good;
     probeOk = ok;
     probeAt = Date.now();
-    /* 探活说通的，顺手把之前的坏标记清掉 */
+    /* 探活说通的，顺手把之前的坏标记和失败计数清掉 */
     for (const id of SOURCE_ORDER) {
-      if (ok[id]) badUntil[id] = 0;
+      if (ok[id]) markGood(id);
     }
   })().finally(() => {
     probeInflight = null;
@@ -180,7 +191,10 @@ export async function fetchFirstValid(
       markBad(id);
       continue;
     }
-    if (accept(text)) return { text, source: id };
+    if (accept(text)) {
+      markGood(id);
+      return { text, source: id };
+    }
   }
   return null;
 }

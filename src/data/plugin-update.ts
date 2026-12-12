@@ -97,7 +97,16 @@ export function giteeManifestUrl(json: string | null): string | null {
       (a) => a?.name === 'manifest.json',
     );
     const url = hit?.browser_download_url;
-    return typeof url === 'string' && url.trim() ? url.trim() : null;
+    if (typeof url !== 'string' || !url.trim()) return null;
+    /* 只认码云自己的域名：release 内容被改也不能把更新指到别处 */
+    try {
+      const u = new URL(url.trim());
+      if (u.protocol !== 'https:') return null;
+      if (u.hostname !== 'gitee.com' && !u.hostname.endsWith('.gitee.com')) return null;
+      return u.toString();
+    } catch {
+      return null;
+    }
   } catch {
     return null;
   }

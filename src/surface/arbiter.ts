@@ -37,8 +37,6 @@ export interface ArbiterResult {
   masked: boolean;
 }
 
-const AMBIENT_MIN_GAP_MS = 10 * 60_000;
-
 export function arbitrate(entries: SurfaceEntry[], ctx: ArbiterContext): ArbiterResult {
   const island = entries.filter((e) => (e.card.surfaces ?? ['island']).includes('island'));
   const sorted = [...island].sort((a, b) => cardScore(b.card, ctx.now) - cardScore(a.card, ctx.now));
@@ -99,16 +97,4 @@ export function dwellFor(entry: SurfaceEntry, dwellMs: number): number {
   if (entry.card.sticky) return 0;
   if (entry.card.status === 'live') return Math.max(dwellMs, 8_000);
   return dwellMs;
-}
-
-/** 新卡到达时，是否值得把用户从「安静」里叫出来 */
-export function shouldWake(entry: SurfaceEntry, ctx: ArbiterContext): boolean {
-  if (!ctx.focused) return false;
-  if (ctx.now < ctx.quietUntil) return false;
-  if (!ctx.canInterrupt(entry)) return false;
-  if (entry.card.status === 'ambient') return false;
-  if (entry.card.status === 'done') {
-    return ctx.now - entry.card.since < AMBIENT_MIN_GAP_MS;
-  }
-  return true;
 }

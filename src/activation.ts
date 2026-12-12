@@ -25,7 +25,12 @@ export interface ActivationRecord {
   at: number;
   id: string;
   exp?: number;
+  /** 已激活的库名：这条记录只在同一个库生效，复制 data.json 到别的库无效 */
+  vault?: string;
 }
+
+/** data.json 里只留这个占位，不保存激活码原文 */
+export const STORED_ACTIVATION_CODE = 'stored';
 
 interface ActivationPayload {
   v: 1;
@@ -210,10 +215,33 @@ function resolveFamilyCode(code: string): ActivationRecord | null {
   return { v: 2, code, kind: 'patron', at: 0, id, exp: exp || undefined };
 }
 
-export function isActivationRecord(value: unknown): value is ActivationRecord {
+/** 保存前把原文换成占位：兑换过的记录不再需要原文，留着只会跟着备份外泄 */
+export function sealActivationRecord(record: ActivationRecord, vault: string): ActivationRecord {
+  if (record.code === STORED_ACTIVATION_CODE) {
+    return { ...record, vault: record.vault || vault };
+  }
+  return {
+    v: 2,
+    code: STORED_ACTIVATION_CODE,
+    kind: record.kind,
+    at: record.at,
+    id: record.id,
+    exp: record.exp,
+    vault,
+  };
+}
+
+export function isActivationRecord(value: unknown, vault?: string): value is ActivationRecord {
   if (!value || typeof value !== 'object') return false;
   const v = value as Partial<ActivationRecord>;
   if (v.v !== 2 || typeof v.code !== 'string') return false;
+  if (v.code === STORED_ACTIVATION_CODE) {
+    if (typeof v.vault !== 'string' || !v.vault) return false;
+    if (vault !== undefined && v.vault !== vault) return false;
+    if (typeof v.id !== 'string' || !v.id) return false;
+    if (v.exp !== undefined && v.exp < Date.now()) return false;
+    return true;
+  }
   const resolved = resolveActivationCode(v.code);
   return !!resolved
     && resolved.kind === v.kind

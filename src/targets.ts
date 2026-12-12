@@ -179,6 +179,7 @@ export function descFromLink(url: string): string {
 
 /** 入口列表副标题：用户写的说明优先；自动生成的整条 URL 换成可读描述 */
 export function entrySubText(entry: BzHomeEntry): string {
+  if (entry.hideDesc) return '';
   const target = targetOf(entry);
   const desc = (entry.desc || '').trim();
   if (desc && !isUrlText(desc)) return desc;

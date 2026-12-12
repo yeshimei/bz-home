@@ -6,7 +6,7 @@
  *   两栏：入口（含今天动静）/ L2 动作时间线 + 横杠提示 + 形态下拉
  *   容器查询：≤559 单列（收掉右栏，底部出形态胶囊）
  *
- * 类名统一 bzhm- 前缀：bz 首页也用 .bz-home-* 一套，两个插件同时启用时同名会互相
+ * 类名统一 bzhm- 前缀：bz 首页也用 .bzhm-host-* 一套，两个插件同时启用时同名会互相
  * 覆盖，故这里刻意不复用它的类名。
  */
 import { Platform, setIcon } from 'obsidian';
@@ -192,7 +192,7 @@ function weekdayAria(index: number): string {
 }
 
 
-const SPLIT_KEY = 'bz-home-panel-split';
+const SPLIT_KEY = 'bzhm-host-panel-split';
 const DEFAULT_SPLIT = 0.46;
 
 function initialSplit(): number {
@@ -289,7 +289,7 @@ export class Panel {
   ensure(): HTMLElement {
     if (this.root?.isConnected) return this.root;
     const root = createDiv();
-    root.className = 'bz-home-host';
+    root.className = 'bzhm-host-host';
     setHtml(root, this.frameHtml());
     this.root = root;
     this.bind(root);
@@ -323,9 +323,6 @@ export class Panel {
   setHostLabel(label: string): void {
     this.hostLabel = label;
     this.hostKind = this.hostKind || 'float';
-    this.root?.querySelectorAll<HTMLElement>('.bzhm-fname').forEach((el) => {
-      el.textContent = label;
-    });
   }
 
   /** 当前形态：同步形态胶囊、下拉当前项、头部形态图标 */
@@ -433,7 +430,7 @@ export class Panel {
       time: r.time,
       name: r.entry.name,
       title: t('打开'),
-      sub: r.entry.desc || t('最近动作'),
+      sub: r.entry.hideDesc ? t('最近动作') : (r.entry.desc || t('最近动作')),
       color: r.entry.color,
     }));
     const items = this.selectedDay
@@ -653,7 +650,7 @@ export class Panel {
     const color = e.color || 'var(--accent)';
 
     row.classList.toggle('bzhm-erow--dim', dim);
-    row.title = e.desc || e.name;
+    row.title = e.hideDesc ? e.name : (e.desc || e.name);
 
     const dot = row.querySelector<HTMLElement>('.bzhm-dot');
     dot?.classList.toggle('bzhm-dot--on', hot);
@@ -686,6 +683,7 @@ export class Panel {
     return `<div class="bzhm-empty">
       <span class="bzhm-empty-ic">${brand(20)}</span>
       <span class="bzhm-empty-t">${t('还没有入口')}</span>
+      <button type="button" class="bzhm-empty-add" data-add>${t('添加第一个入口')}</button>
     </div>`;
   }
 
@@ -1121,6 +1119,12 @@ export class Panel {
       const step = e.key === 'ArrowDown' ? 1 : -1;
       const next = at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
       items[next]?.focus();
+      return;
+    }
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
     }
   }
 }

@@ -38,11 +38,17 @@ function safeHref(raw: string | undefined): string | null {
   return /^https?:\/\//i.test(url) ? url : null;
 }
 
+/** 图片跟采集层同口径：只收 https，别让公告往页面上塞明文 http 图 */
+function safeImageSrc(raw: string | undefined): string | null {
+  const url = String(raw || '').trim();
+  return /^https:\/\//i.test(url) ? url : null;
+}
+
 function blocksHTML(blocks: BzrAnnouncement['blocks']): string {
   return blocks.map((b) => {
     if (b.type === 'text') return `<p class="bzhm-ann-p">${esc(textOf(b.text))}</p>`;
     if (b.type === 'image') {
-      const src = safeHref(b.src);
+      const src = safeImageSrc(b.src);
       return src ? `<img class="bzhm-ann-img" src="${esc(src)}" alt="" draggable="false">` : '';
     }
     if (b.type === 'link') {

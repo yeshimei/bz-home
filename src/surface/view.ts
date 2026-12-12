@@ -13,7 +13,7 @@ import { setIcon } from 'obsidian';
 import { t } from '../i18n';
 import { badgeCount, dwellFor, type ArbiterResult } from './arbiter';
 import type { SurfaceEntry } from './registry';
-import type { RowItem, SurfaceAction, SurfaceBlock, SurfaceCard } from './protocol';
+import { isReservedAccent, RESERVED_PROVIDER_IDS, type RowItem, type SurfaceAction, type SurfaceBlock, type SurfaceCard } from './protocol';
 import { sceneOfCard, sceneSpec, type IslandScene } from './scene-kit';
 import { setHtml } from '../ui/dom';
 
@@ -137,7 +137,7 @@ export class IslandView {
     this.opts = opts;
     this.now = opts.now ?? (() => Date.now());
     this.el = createDiv();
-    this.el.className = 'bzhm-island bz-home-pop-trigger';
+    this.el.className = 'bzhm-island bzhm-host-pop-trigger';
     this.el.setAttribute('role', 'button');
     this.el.setAttribute('tabindex', '0');
     this.el.setAttribute('aria-label', t('灵动岛'));
@@ -353,6 +353,10 @@ export class IslandView {
   destroy(): void {
     this.clearDwell();
     this.clearFeedback();
+    if (this.confirmTimer) {
+      window.clearTimeout(this.confirmTimer);
+      this.confirmTimer = 0;
+    }
     if (this.clockTimer) window.clearInterval(this.clockTimer);
     if (this.esc) document.removeEventListener('keydown', this.esc, true);
     if (this.outside) document.removeEventListener('pointerdown', this.outside, true);
@@ -437,8 +441,8 @@ export class IslandView {
 
   private shouldWake(entry: SurfaceEntry): boolean {
     if (!this.opts.isFocused()) return false;
-    /* 第三方授权是系统级请求：无视动效开关，必须让用户看见「允许 / 拒绝」 */
-    if ((entry.card.importance ?? 0) >= 1000) return true;
+    /* 只有宿主自己的授权卡能无视场景规则强弹；第三方把 importance 写满也不给这个特权 */
+    if ((entry.card.importance ?? 0) >= 1000 && entry.provider.id === 'bz-surface') return true;
     const spec = sceneSpec(this.sceneOf(entry));
     if (spec.wake === 'never') return false;
     /* 冲突警报只有「可能丢数据」才允许自己铺开；普通提示只让胶囊亮一下 */
@@ -1755,7 +1759,7 @@ export class IslandView {
 
   /* ---------------- 状态 ---------------- */
 
-  private expand(byUser: boolean): void {
+  expand(byUser: boolean): void {
     if (!this.result.active) {
       this.openIdle();
       return;
@@ -1764,6 +1768,7 @@ export class IslandView {
     this.pinned = byUser;
     this.el.classList.add('is-expanded');
     this.el.setAttribute('aria-expanded', 'true');
+    this.el.querySelector('.bzhm-island-panel')?.setAttribute('aria-hidden', 'false');
     this.setSize(EXPANDED_W, sceneSpec(this.sceneOf(this.result.active)).minHeight);
     this.renderPanel(this.result.active);
     if (byUser) this.opts.onInteract();
@@ -1784,6 +1789,7 @@ export class IslandView {
     this.clearDwell();
     this.el.classList.remove('is-expanded');
     this.el.setAttribute('aria-expanded', 'false');
+    this.el.querySelector('.bzhm-island-panel')?.setAttribute('aria-hidden', 'true');
     this.setSize(this.result.active ? this.collapsedWidth(this.result.active) : COLLAPSED_IDLE, 40);
     if (interactive) this.opts.onCollapse();
   }
@@ -1921,7 +1927,10 @@ export class IslandView {
   }
 
   private tintOf(entry: SurfaceEntry): string {
-    return entry.card.accent || entry.provider.accent || '#C9A46B';
+    const raw = entry.card.accent || entry.provider.accent || '#C9A46B';
+    /* 保留色只给 bz 自家域：第三方借金色 / 紫色会和宿主自己的卡分不清 */
+    if (RESERVED_PROVIDER_IDS.includes(entry.provider.id)) return raw;
+    return isReservedAccent(raw) ? '#8b8778' : raw;
   }
 }
 

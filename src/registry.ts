@@ -10,7 +10,7 @@
  * 注册表只管「收」，不碰 DOM；记不住「用户隐藏了哪些」由插件数据层负责。
  */
 
-import { FALLBACK_ORDER, SKIP_COMMANDS, knownOf } from './known';
+import { FALLBACK_ORDER, KNOWN_ENTRIES, SKIP_COMMANDS, knownOf } from './known';
 
 export type EntryTargetKind =
   | 'command'
@@ -84,6 +84,8 @@ export interface BzHomeEntry {
   color?: string;
   /** 副标题：一句话说这个入口是干嘛的 */
   desc?: string;
+  /** 副标题明确留空：不再回退到路径 / 链接 */
+  hideDesc?: boolean;
   /** 点击执行的命令 id（与 run 二选一；都有时优先 run） */
   command?: string;
   /** 点击执行的回调（同进程插件可直接给函数） */
@@ -104,6 +106,24 @@ function looksLikeEntryCommand(bare: string): boolean {
   // 设置面板是 bz 首页的一行，其余「设置」类命令仍是子入口
   if (/settings|setup/i.test(bare) && bare !== 'settings-panel-open') return false;
   return true;
+}
+
+/** BZ 系列插件的 owner：bz 本体或 bz-*；配套三件套用 companion，单独处理 */
+function isBzFamily(owner: string | undefined): boolean {
+  const value = (owner || '').toLowerCase();
+  return value === 'bz' || value.startsWith('bz-');
+}
+
+/**
+ * BZ 专区只收「功能主界面」：bz 本体与 bz-* 插件里，只认 known.ts 已登记的
+ * 主入口命令（日记本、备忘录…）。账单审核 / 账单视图 / 分析 / AI 对话
+ * 这类子命令不再自动变成入口。配套三件套本来就由 companions 注册。
+ */
+export function isBzMainEntry(entry: Pick<BzHomeEntry, 'id' | 'owner'>): boolean {
+  const owner = (entry.owner || '').toLowerCase();
+  if (owner === 'companion') return true;
+  if (!isBzFamily(owner)) return false;
+  return !!knownOf(entry.id);
 }
 
 /** 剥掉命令名里的插件前缀：`bz · 日记本` → `日记本`，`Foo: 打开…` → `打开…` */
@@ -179,6 +199,12 @@ export class EntryRegistry {
     const manifests = a?.plugins?.manifests ?? {};
     const pluginIds = new Set(Object.keys(manifests));
     if (!commands || typeof commands !== 'object') return 0;
+    // 旧版本可能已经把子命令收进来了；发现阶段先清掉非主界面的 BZ 条目
+    for (const [id, entry] of [...this.entries]) {
+      const owner = (entry.owner || '').toLowerCase();
+      if (owner === 'companion' || owner === 'user' || !isBzFamily(owner)) continue;
+      if (!KNOWN_ENTRIES[id]) this.entries.delete(id);
+    }
     let added = 0;
     let fallback = 0;
     for (const [id, raw] of Object.entries(commands)) {
@@ -202,8 +228,10 @@ export class EntryRegistry {
       if (prefix === 'bz-home') continue; // 不收自己
       if (prefix === 'bz' && bare === 'home-open') continue; // bz 的内容首页与 Home 同义，别收成入口
       if (!looksLikeEntryCommand(bare)) continue;
-      if (this.entries.has(id)) continue;
       const known = knownOf(id);
+      // BZ 系列只收主界面；子命令（账单审核 / 视图 / 分析 / AI 对话…）不进首页
+      if (isBzFamily(prefix) && !known) continue;
+      if (this.entries.has(id)) continue;
       this.register({
         id,
         name: known?.name ?? stripPrefix(cmd.name, prefix),

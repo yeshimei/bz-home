@@ -3,9 +3,10 @@
  * 以及「链接至其他」的纸感界面。
  *
  * 口径（2026-12-12 作者定）：
- *  - 右键菜单三项：「链接至首页浮窗」（默认，高亮）、「链接至其他」与「链接至 bz 功能」；
- *    已经改成别的目标后，第二项直接显示那个目标的名称；
- *  - 「链接至 bz 功能」悬停（或右方向键）展开二级菜单，列本副本面板里全部 bz 功能，
+ *  - 右键菜单最上面是「固定」开关：开启后这枚图标不会被拖走，固定在当前图标区；
+ *  - 下面三项：「链接至首页浮窗」（默认，高亮）、「链接至 bz 功能」与「链接至其他」；
+ *    已经改成别的目标后，「链接至其他」那项直接显示那个目标的名称；
+ *  - 「链接至 bz 功能」悬停（或右方向键）展开二级菜单，列本副本面板里的主界面（不含插件命令），
  *    点一条就把图标链接到那条入口（只存入口 id，名字 / 图标跟着入口实时解析）；
  *  - 「链接至其他」开独立界面：像添加入口一样搜索目标（命令 / 笔记 / 文件 / 链接），
  *    选中后自动带出名称与图标；名称、图标都能改，图标可以在 Obsidian 全部图标里搜索；
@@ -13,7 +14,7 @@
  *    不使用 Obsidian 原生 Menu / Modal —— 这条已写进 AGENTS.md 硬约束。
  *  - 只改这枚图标的链接，不往面板里添加入口；已存在的 iconLink 数据原样可读。
  */
-import { App, Notice, getIconIds, setIcon } from 'obsidian';
+import { App, Notice, setIcon } from 'obsidian';
 import type BzHomePlugin from './main';
 import type { EntryTarget, EntryTargetKind, IconLink } from './registry';
 import {
@@ -28,6 +29,7 @@ import { iconHtml } from './panel';
 import { setHtml } from './ui/dom';
 import type { IndexEntry } from './vault-index';
 import { debounce } from './vault-index';
+import { allIconIds, hydrateIconSlots, iconSlotHtml as iconSlot } from './icon-catalog';
 
 function esc(s: unknown): string {
   return (typeof s === 'string' || typeof s === 'number' ? String(s) : '')
@@ -36,11 +38,6 @@ function esc(s: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-/** 纸感层里的 Lucide 槽位：装完 HTML 再统一 setIcon，任意图标 id 都能画 */
-function iconSlot(name: string, size: number): string {
-  return `<span class="bzhm-il-slot" data-il-glyph="${esc(name || 'box')}" style="--il-size:${size}px" aria-hidden="true"></span>`;
 }
 
 function sameTarget(a: EntryTarget | null | undefined, b: EntryTarget): boolean {
@@ -71,9 +68,11 @@ export interface IconMenuState {
   bz: IconMenuBzItem[];
   /** 图标当前链接到的 bz 入口 id（没有则空） */
   entryId?: string;
+  /** 这枚图标已固定：不被拖走，留在当前图标区 */
+  pinned: boolean;
 }
 
-export type IconMenuChoice = 'panel' | 'other' | 'bz';
+export type IconMenuChoice = 'pin' | 'duplicate' | 'panel' | 'other' | 'bz';
 
 /**
  * 缩略形态图标上的右键菜单：三项，纸感风格。
@@ -109,7 +108,7 @@ export class IconLinkMenu {
     this.el = el;
     this.bzBtn = el.querySelector<HTMLElement>('[data-sub="bz"]');
     this.flyout = el.querySelector<HTMLElement>('[data-bz-flyout]');
-    this.hydrate(el);
+    hydrateIconSlots(el);
 
     // 先量尺寸再夹到视口内：靠右 / 靠底时整块翻到指针另一侧
     const rect = el.getBoundingClientRect();
@@ -227,12 +226,16 @@ export class IconLinkMenu {
     this.close();
   };
 
-  /** 鼠标只悬停「链接至 bz 功能」时展开二级菜单；移到别的项就收起 */
+  /** 鼠标只悬停「链接至 bz 功能」时展开二级菜单；移到别的项就收起。
+   *  一级与二级之间有几像素空隙，指针经过空隙时不能收，否则永远点不到二级项。 */
   private onOver = (evt: MouseEvent): void => {
     const target = evt.target as HTMLElement | null;
     if (!target) return;
-    if (target.closest('[data-bz-row]')) this.openBz(false);
-    else this.closeBz();
+    if (target.closest('[data-bz-row]')) {
+      this.openBz(false);
+      return;
+    }
+    if (target.closest('.bzhm-menu-item')) this.closeBz();
   };
 
   private focusItems(): HTMLElement[] {
@@ -269,17 +272,11 @@ export class IconLinkMenu {
     if (left + flyRect.width > window.innerWidth - pad) left = menuRect.left - flyRect.width - 4;
     left = Math.max(pad, Math.min(left, window.innerWidth - flyRect.width - pad));
     let top = itemRect.top - 8;
-    top = Math.min(top, window.innerHeight - flyRect.height - pad);
-    top = Math.max(pad, top);
+    // 下面放不下时，把二级菜单的底边对齐到这一项，而不是一路顶到窗口底
+    if (top + flyRect.height > window.innerHeight - pad) top = itemRect.bottom - flyRect.height;
+    top = Math.max(pad, Math.min(top, window.innerHeight - flyRect.height - pad));
     this.flyout.style.left = `${Math.round(left)}px`;
     this.flyout.style.top = `${Math.round(top)}px`;
-  }
-
-  /** 站内图标一律先装槽位再 setIcon：自定义 / 第三方图标也能画出来 */
-  private hydrate(root: HTMLElement): void {
-    for (const slot of Array.from(root.querySelectorAll<HTMLElement>('[data-il-glyph]'))) {
-      setIcon(slot, slot.dataset.ilGlyph || 'box');
-    }
   }
 
   private bzHTML(): string {
@@ -295,19 +292,25 @@ export class IconLinkMenu {
   }
 
   private html(): string {
-    const { link, name, icon, bz, entryId } = this.state;
+    const { link, name, icon, bz, entryId, pinned } = this.state;
     const has = !!link;
     const otherTitle = has ? name || t('链接至其他') : t('链接至其他');
     const current = entryId ? bz.find((item) => item.id === entryId) : undefined;
-    return `<button type="button" class="bzhm-menu-item${has ? '' : ' bzhm-is-on'}" role="menuitemradio" aria-checked="${!has}" data-choice="panel">
+    return `<button type="button" class="bzhm-menu-item bzhm-menu-pin${pinned ? ' bzhm-is-on' : ''}" role="menuitemcheckbox" aria-checked="${pinned}" data-choice="pin">
+        ${iconSlot('pin', 15)}
+        <span class="bzhm-menu-t">${t('固定')}</span>
+        <span class="bzhm-menu-sub">${pinned ? t('已固定') : t('拖不走')}</span>
+        ${pinned ? `<span class="bzhm-menu-mark">${iconHtml('check', 13)}</span>` : ''}
+      </button>
+      <button type="button" class="bzhm-menu-item" role="menuitem" data-choice="duplicate">
+        ${iconSlot('copy-plus', 15)}
+        <span class="bzhm-menu-t">${t('复制新面板')}</span>
+        <span class="bzhm-menu-sub">${t('新浮窗')}</span>
+      </button>
+      <button type="button" class="bzhm-menu-item${has ? '' : ' bzhm-is-on'}" role="menuitemradio" aria-checked="${!has}" data-choice="panel">
         ${iconSlot('layout-grid', 15)}
         <span class="bzhm-menu-t">${t('链接至首页浮窗')}</span>
         ${has ? '' : `<span class="bzhm-menu-mark">${iconHtml('check', 13)}</span>`}
-      </button>
-      <button type="button" class="bzhm-menu-item${has ? ' bzhm-is-on' : ''}" role="menuitemradio" aria-checked="${has}" data-choice="other">
-        ${iconSlot(has ? icon || TARGET_ICON.link : 'link', 15)}
-        <span class="bzhm-menu-t">${esc(otherTitle)}</span>
-        ${has ? `<span class="bzhm-menu-sub">${t('链接至其他')}</span>` : ''}
       </button>
       <div class="bzhm-menu-row" data-bz-row>
         <button type="button" class="bzhm-menu-item${current ? ' bzhm-is-on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-sub="bz">
@@ -317,7 +320,12 @@ export class IconLinkMenu {
           <span class="bzhm-menu-caret">${iconSlot('chevron-right', 13)}</span>
         </button>
         <div class="bzhm-menu bzhm-menu--bz" data-bz-flyout role="menu" aria-label="${t('bz 功能')}" hidden>${this.bzHTML()}</div>
-      </div>`;
+      </div>
+      <button type="button" class="bzhm-menu-item${has ? ' bzhm-is-on' : ''}" role="menuitemradio" aria-checked="${has}" data-choice="other">
+        ${iconSlot(has ? icon || TARGET_ICON.link : 'link', 15)}
+        <span class="bzhm-menu-t">${esc(otherTitle)}</span>
+        ${has ? `<span class="bzhm-menu-sub">${t('链接至其他')}</span>` : ''}
+      </button>`;
   }
 }
 
@@ -367,7 +375,6 @@ export class IconLinkOverlay {
   private iconTouched = false;
   private iconPickerOpen = false;
   private iconRendered = 96;
-  private icons: string[] = [];
   private candidates: PickedTarget[] = [];
 
   private onLayerClick = (e: MouseEvent): void => this.handleClick(e);
@@ -406,7 +413,7 @@ export class IconLinkOverlay {
     layer.addEventListener('input', this.onLayerInput);
     layer.addEventListener('scroll', this.onLayerScroll, true);
     document.addEventListener('keydown', this.onLayerKey, true);
-    this.hydrate(layer);
+    hydrateIconSlots(layer);
     window.setTimeout(() => {
       this.layer?.querySelector<HTMLInputElement>('[data-il-search]')?.focus();
     }, 0);
@@ -474,12 +481,6 @@ export class IconLinkOverlay {
     </div>`;
   }
 
-  private hydrate(root: HTMLElement): void {
-    for (const slot of Array.from(root.querySelectorAll<HTMLElement>('[data-il-glyph]'))) {
-      setIcon(slot, slot.dataset.ilGlyph || 'box');
-    }
-  }
-
   /** 名称：手填的 > 随目标自动的 > 空 */
   private resolvedName(): string {
     return this.nameValue.trim() || this.autoName();
@@ -525,25 +526,8 @@ export class IconLinkOverlay {
   }
 
   private iconHint(): string {
-    const total = this.allIcons().length;
+    const total = allIconIds().length;
     return t('共 {n} 个图标，输入关键词缩小范围', { n: total });
-  }
-
-  private allIcons(): string[] {
-    if (this.icons.length) return this.icons;
-    try {
-      // Obsidian 的内置图标 id 带 lucide- 前缀，和 setIcon / 入口里存的写法不一致；
-      // 统一剥掉前缀并去重，存进 iconLink 的就是 panel-left 这种干净名字。
-      const seen = new Set<string>();
-      for (const raw of getIconIds()) {
-        const id = raw.startsWith('lucide-') ? raw.slice(7) : raw;
-        if (id) seen.add(id);
-      }
-      this.icons = [...seen].sort((a, b) => a.localeCompare(b));
-    } catch {
-      this.icons = [];
-    }
-    return this.icons;
   }
 
   /* ---------------- 目标搜索 ---------------- */
@@ -682,7 +666,7 @@ export class IconLinkOverlay {
   /* ---------------- 图标网格 ---------------- */
 
   private iconsHTML(): string {
-    const all = this.allIcons();
+    const all = allIconIds();
     const q = this.iconQuery.trim().toLowerCase();
     const hits = q ? all.filter((id) => id.toLowerCase().includes(q)) : all;
     const slice = hits.slice(0, this.iconRendered);
@@ -700,7 +684,7 @@ export class IconLinkOverlay {
     if (!box) return;
     const top = box.scrollTop;
     setHtml(box, this.iconsHTML());
-    this.hydrate(box);
+    hydrateIconSlots(box);
     box.scrollTop = top;
     const hint = this.layer.querySelector<HTMLElement>('[data-il-iconhint]');
     if (hint) hint.textContent = this.iconHint();
@@ -711,7 +695,7 @@ export class IconLinkOverlay {
     const box = this.layer.querySelector<HTMLElement>('[data-il-results]');
     if (!box) return;
     setHtml(box, this.resultsHTML());
-    this.hydrate(box);
+    hydrateIconSlots(box);
     box.scrollTop = 0;
   }
 
@@ -730,14 +714,14 @@ export class IconLinkOverlay {
     if (results) {
       const top = results.scrollTop;
       setHtml(results, this.resultsHTML());
-      this.hydrate(results);
+      hydrateIconSlots(results);
       results.scrollTop = top;
     }
     const icons = this.layer.querySelector<HTMLElement>('[data-il-icons]');
     if (icons) {
       const top = icons.scrollTop;
       setHtml(icons, this.iconsHTML());
-      this.hydrate(icons);
+      hydrateIconSlots(icons);
       icons.scrollTop = top;
     }
   }
@@ -865,7 +849,7 @@ export class IconLinkOverlay {
     const box = evt.target as HTMLElement | null;
     if (!box || !this.layer?.contains(box)) return;
     if (!box.matches('[data-il-icons]')) return;
-    const all = this.allIcons();
+    const all = allIconIds();
     const q = this.iconQuery.trim().toLowerCase();
     const total = q ? all.filter((id) => id.toLowerCase().includes(q)).length : all.length;
     if (box.scrollTop + box.clientHeight < box.scrollHeight - 24) return;

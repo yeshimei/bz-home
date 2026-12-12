@@ -43,46 +43,46 @@ export class CompanionInstallModal extends Modal {
 
   onOpen(): void {
     const { contentEl, modalEl, titleEl } = this;
-    modalEl.addClass('bz-home-install-modal');
+    modalEl.addClass('bzhm-host-install-modal');
     // 标题只留在内容区的 hero 里（与 bz 首页的安装小窗同版式），原生标题栏不重复显示
-    titleEl?.addClass('bz-home-modal-title-hidden');
+    titleEl?.addClass('bzhm-host-modal-title-hidden');
     contentEl.empty();
-    contentEl.addClass('bz-home-ext');
+    contentEl.addClass('bzhm-host-ext');
     contentEl.style.setProperty('--hx-accent-base', COMPANION_COLOR[this.spec.id] || '#5f7f57');
 
     /* ---------- 头部：图标 + 名字 ---------- */
-    const hero = contentEl.createDiv('bz-home-ext-hero');
-    const iconBox = hero.createSpan('bz-home-ext-ic');
+    const hero = contentEl.createDiv('bzhm-host-ext-hero');
+    const iconBox = hero.createSpan('bzhm-host-ext-ic');
     setIcon(iconBox, this.spec.icon);
-    const meta = hero.createDiv('bz-home-ext-meta');
-    meta.createDiv({ cls: 'bz-home-ext-title', text: t(this.spec.entryName) });
+    const meta = hero.createDiv('bzhm-host-ext-meta');
+    meta.createDiv({ cls: 'bzhm-host-ext-title', text: t(this.spec.entryName) });
     meta.createDiv({
-      cls: 'bz-home-ext-sub',
+      cls: 'bzhm-host-ext-sub',
       text: this.broken
         ? t('{name} · 独立插件 · 安装不完整，重装一下', { name: this.spec.name })
         : t('{name} · 独立插件', { name: this.spec.name }),
     });
 
     /* ---------- 描述与说明 ---------- */
-    contentEl.createEl('p', { cls: 'bz-home-ext-desc', text: companionDesc(this.spec) });
+    contentEl.createEl('p', { cls: 'bzhm-host-ext-desc', text: companionDesc(this.spec) });
     contentEl.createEl('p', {
-      cls: 'bz-home-ext-note',
+      cls: 'bzhm-host-ext-note',
       text: t('已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。'),
     });
 
     /* ---------- 阶段提示（安装时才出现） ---------- */
-    this.stageEl = contentEl.createDiv('bz-home-ext-stage');
+    this.stageEl = contentEl.createDiv('bzhm-host-ext-stage');
     this.stageEl.hidden = true;
 
     /* ---------- 动作 ---------- */
-    const actions = contentEl.createDiv('bz-home-ext-actions');
-    this.repoBtn = actions.createEl('button', { cls: 'bz-home-ext-repo', text: 'GitHub' });
+    const actions = contentEl.createDiv('bzhm-host-ext-actions');
+    this.repoBtn = actions.createEl('button', { cls: 'bzhm-host-ext-repo', text: 'GitHub' });
     this.repoBtn.type = 'button';
-    actions.createSpan({ cls: 'bz-home-ext-spacer' });
-    this.laterBtn = actions.createEl('button', { cls: 'bz-home-ext-later', text: t('稍后') });
+    actions.createSpan({ cls: 'bzhm-host-ext-spacer' });
+    this.laterBtn = actions.createEl('button', { cls: 'bzhm-host-ext-later', text: t('稍后') });
     this.laterBtn.type = 'button';
     this.installBtn = actions.createEl('button', {
-      cls: 'bz-home-ext-install',
+      cls: 'bzhm-host-ext-install',
       text: this.broken ? t('重新安装并打开') : t('安装并打开'),
     });
     this.installBtn.type = 'button';

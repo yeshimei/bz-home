@@ -336,7 +336,9 @@ export function logHTML(s: AboutState, links: PageLinks): string {
 /* ---------------- 支持作者 ---------------- */
 
 function amountText(p: Patron): string {
-  return p.amount === 'patron' ? t('赞助人') : `¥${Number(p.amount).toString()}`;
+  if (p.amount === 'patron') return t('赞助人');
+  const n = Number(p.amount);
+  return Number.isFinite(n) ? `¥${n}` : esc(String(p.amount ?? ''));
 }
 
 function patronRows(list: readonly Patron[]): string {

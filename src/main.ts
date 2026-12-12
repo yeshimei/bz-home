@@ -18,6 +18,7 @@ import {
   type EntryTarget,
   type EntryTargetKind,
   type IconLink,
+  isBzMainEntry,
   isEntryTargetKind,
   normalizeIconLink,
 } from './registry';
@@ -46,7 +47,7 @@ import {
   type CompanionSpec,
 } from './companions';
 import { CompanionInstallModal } from './install-modal';
-import { ActivationGate, isActivationRecord, type ActivationRecord } from './activation';
+import { ActivationGate, isActivationRecord, sealActivationRecord, type ActivationRecord } from './activation';
 import { initLocale, isLangPref, locale, onLocaleChange, t, type LangPref } from './i18n';
 import { hasRelease } from './releases';
 import { showAnnouncement } from './announcement';
@@ -108,6 +109,8 @@ export interface CopyData {
   statusIndex?: number;
   /** 图标区入口在左侧 ribbon 里的位置 */
   ribbonIndex?: number;
+  /** 这枚图标已固定：不被拖拽换形态，留在当前图标区 */
+  pinned?: boolean;
   /** 图标区 / 状态栏 / 页眉图标这枚图标的自定义链接；缺省 = 打开入口面板 */
   iconLink?: IconLink;
 }
@@ -118,6 +121,8 @@ export interface StoredEntry {
   icon?: string;
   color?: string;
   desc?: string;
+  /** 副标题明确留空：面板与设置行都不再显示自动回退的路径 / 链接 */
+  hideDesc?: boolean;
   target: EntryTarget;
 }
 
@@ -232,7 +237,10 @@ export default class BzHomePlugin extends Plugin {
   private companionStates = new Map<string, CompanionState>();
   private companionRefreshAt = 0;
   private saveTimer: number | null = null;
-  private scriptConfirmed = false;
+  /** 启动后延迟跑的几个一次性动作：卸载时要一起撤掉 */
+  private bootTimers: number[] = [];
+  /** 卸载标记：布局就绪等外部回调可能在卸载后才到 */
+  private unloaded = false;
   /** 内测激活卡：未激活时只开它，激活后置空 */
   private activationGate: ActivationGate | null = null;
   /** 时间线：与 bz 内容首页同源的动态采集（各域数据现算，后台按域汇入） */
@@ -283,6 +291,9 @@ export default class BzHomePlugin extends Plugin {
         isProviderAllowed: (id) => this.isProviderAllowed(id),
         setProviderAllowed: (id, allowed) => this.setProviderAllowed(id, allowed),
       },
+      onEffect: (kind) => {
+        for (const rt of this.copies.values()) rt.host.applySurfaceEffect(kind);
+      },
     });
     this.surface.install();
     this.register(() => this.surface.destroy());
@@ -305,7 +316,8 @@ export default class BzHomePlugin extends Plugin {
         hasBz: this.bzPresent(),
         takeover: this.data.takeover !== false,
         onActivated: (record, takeover) => {
-          this.data.activation = record;
+          /* 只存占位 + 本库名：原文留在 data.json 会跟着同步 / 备份外泄 */
+          this.data.activation = sealActivationRecord(record, this.vaultKey());
           if (this.bzPresent()) this.data.takeover = takeover;
           this.flushData();
           this.activationGate = null;
@@ -358,6 +370,7 @@ export default class BzHomePlugin extends Plugin {
 
     // 布局就绪后再扫一次：别的插件可能比本插件晚 onload，那时命令表还没铺满
     this.app.workspace.onLayoutReady(() => {
+      if (this.unloaded) return;
       this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
       this.renderAll();
       this.warmTimeline();
@@ -396,9 +409,20 @@ export default class BzHomePlugin extends Plugin {
       this.maybeShowAnnouncement();
     }));
     this.register(onPatronsChange(() => refreshAboutPages()));
-    window.setTimeout(() => void this.refreshUpdateCheck(), 1500);
-    window.setTimeout(() => this.maybeShowChangelog(), 700);
-    window.setTimeout(() => this.maybeShowAnnouncement(), 1800);
+    /* 延迟动作统一登记：卸载时能撤，回调里也要认 unloaded */
+    const boot = (fn: () => void, ms: number): void => {
+      this.bootTimers.push(window.setTimeout(() => {
+        if (this.unloaded) return;
+        fn();
+      }, ms));
+    };
+    boot(() => void this.refreshUpdateCheck().catch(() => {
+      this.updateFailed = true;
+      this.renderAll();
+      this.refreshAboutPages();
+    }), 1500);
+    boot(() => this.maybeShowChangelog(), 700);
+    boot(() => this.maybeShowAnnouncement(), 1800);
   }
 
   /** 查一次线上版本；force 用于设置页「立即检查」 */
@@ -580,11 +604,16 @@ export default class BzHomePlugin extends Plugin {
 
   /** 清掉上一轮插件实例留在 DOM 里的外壳（浮层、缩略触发物、落点层、临时类） */
   private scrubStaleDom(): void {
+    /* 两套前缀都清：旧版是 bz-home-*，这一版起统一到 bzhm-host-* */
     const junk = [
       '.bz-home-float-layer', '.bz-home-pop-layer', '.bz-home-bottom', '.bz-home-island',
       '.bz-home-edge', '.bz-home-statusbar', '.bz-home-ribbon', '.bz-home-header-action',
       '.bz-home-drop-zone', '.bz-home-drop-hint', '.bz-home-drop-wash', '.bz-home-motion-ghost',
       '.bz-home-host', '.bzhm-mdl-layer',
+      '.bzhm-host-float-layer', '.bzhm-host-pop-layer', '.bzhm-host-bottom', '.bz-home-island-panel',
+      '.bzhm-host-edge', '.bzhm-host-statusbar', '.bzhm-host-ribbon', '.bzhm-host-header-action',
+      '.bzhm-host-drop-zone', '.bzhm-host-drop-hint', '.bzhm-host-drop-wash', '.bzhm-host-motion-ghost',
+      '.bzhm-host-host',
     ];
     for (const sel of junk) document.querySelectorAll(sel).forEach((el) => el.remove());
     const classes = ['bz-home-spot', 'bz-home-tab-glow', 'bz-home-view-content--tab',
@@ -592,12 +621,21 @@ export default class BzHomePlugin extends Plugin {
       'bz-home-trigger-enter--bottom', 'bz-home-trigger-enter--island',
       'bz-home-trigger-enter--edge-left', 'bz-home-trigger-enter--edge-right',
       'bz-home-trigger-enter--ribbon', 'bz-home-trigger-enter--statusbar',
-      'bz-home-trigger-enter--header'];
+      'bz-home-trigger-enter--header',
+      'bzhm-host-spot', 'bzhm-host-tab-glow', 'bzhm-host-view-content--tab',
+      'bzhm-host-view-content--side', 'bzhm-host-host--drag-ghost', 'bzhm-host-host--dragging',
+      'bzhm-host-trigger-enter--bottom', 'bzhm-host-trigger-enter--island',
+      'bzhm-host-trigger-enter--edge-left', 'bzhm-host-trigger-enter--edge-right',
+      'bzhm-host-trigger-enter--ribbon', 'bzhm-host-trigger-enter--statusbar',
+      'bzhm-host-trigger-enter--header'];
     for (const cls of classes) document.querySelectorAll(`.${cls}`).forEach((el) => el.classList.remove(cls));
     document.querySelectorAll('.workspace-leaf-content[data-type^="bz-home-view"]').forEach((el) => el.removeAttribute('data-type'));
   }
 
   onunload(): void {
+    this.unloaded = true;
+    for (const id of this.bootTimers) window.clearTimeout(id);
+    this.bootTimers = [];
     if (this.motionQuery) {
       this.motionQuery.removeEventListener('change', this.onMotionChange);
       this.motionQuery = null;
@@ -735,15 +773,12 @@ export default class BzHomePlugin extends Plugin {
   }
 
   /**
-   * 「链接至 bz 功能」二级菜单的数据：本副本当前可见的 bz 入口，跟面板同一顺序。
-   * 只认 bz 系（配套三件套 owner=companion，其余是插件 id 前缀 bz*），
-   * 用户自己加的内容入口不混进来。
+   * 「链接至 bz 功能」二级菜单的数据：本副本当前可见的 bz 主界面，跟面板同一顺序。
+   * 只收主界面（配套三件套 owner=companion，bz 系插件只认 known.ts 登记的主入口），
+   * 账单审核 / 视图 / 分析 / AI 对话这类子命令和用户自建入口都不混进来。
    */
   bzFeatureEntries(copyId: string): BzHomeEntry[] {
-    return this.entriesFor(copyId).filter((entry) => {
-      const owner = (entry.owner || '').toLowerCase();
-      return owner === 'companion' || owner === 'bz' || owner.startsWith('bz-');
-    });
+    return this.entriesFor(copyId).filter((entry) => isBzMainEntry(entry));
   }
 
   /** 目标换成一条 bz 入口：保持动态，名字 / 图标跟着那个入口走，不写死 */
@@ -814,6 +849,8 @@ export default class BzHomePlugin extends Plugin {
     if (!rt || !next) return;
     rt.data.name = next;
     rt.panel.setCopyName(next);
+    // 触发物标题带副本名：改名后图标区 / 状态栏 / 页眉的悬浮提示跟着换
+    rt.host.refreshIconTrigger();
     this.scheduleSave();
   }
 
@@ -908,7 +945,11 @@ export default class BzHomePlugin extends Plugin {
     const paper = new PaperOverlay(this.app, this, copy.id);
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
-      run: (entry) => { void this.runEntry(entry, copy.id); },
+      run: (entry) => {
+        void this.runEntry(entry, copy.id).catch((err: unknown) => {
+          new Notice(t('执行「{name}」失败：{err}', { name: entry.name, err: String((err as Error)?.message || err) }));
+        });
+      },
       badge: (entry) => this.badgeOf(entry),
       dim: (entry) => this.isDim(entry),
       badgeKind: (entry) => this.badgeKind(entry),
@@ -1172,7 +1213,7 @@ export default class BzHomePlugin extends Plugin {
       new Notice(t('找不到脚本：{path}', { path }));
       return;
     }
-    if (this.data.confirmScripts !== false && !this.scriptConfirmed) {
+    if (this.data.confirmScripts !== false) {
       const ok = await this.confirmScript(entry.name, path);
       if (!ok) return;
     }
@@ -1319,6 +1360,34 @@ export default class BzHomePlugin extends Plugin {
     this.refreshEntries();
   }
 
+  /** 自定义入口改名 / 改副标题 / 改图标与颜色：id、目标、排序都不动 */
+  updateCustomEntry(entryId: string, patch: {
+    name?: string;
+    desc?: string;
+    hideDesc?: boolean;
+    icon?: string;
+    color?: string;
+  }): boolean {
+    const list = this.data.custom || [];
+    const stored = list.find((entry) => entry.id === entryId);
+    if (!stored) return false;
+    const name = (patch.name ?? stored.name).trim();
+    if (!name) return false;
+
+    stored.name = name;
+    if (patch.desc !== undefined) stored.desc = patch.desc;
+    if (patch.hideDesc !== undefined) stored.hideDesc = patch.hideDesc;
+    if (patch.icon !== undefined) stored.icon = patch.icon.trim() || undefined;
+    if (patch.color && /^#[0-9a-f]{6}$/i.test(patch.color)) stored.color = patch.color;
+
+    const index = list.indexOf(stored);
+    this.registry.unregister(entryId);
+    this.registerStoredEntry(stored, index);
+    this.scheduleSave();
+    this.refreshEntries();
+    return true;
+  }
+
   isCustomEntry(entryId: string): boolean {
     return (this.data.custom || []).some((e) => e.id === entryId);
   }
@@ -1353,7 +1422,7 @@ export default class BzHomePlugin extends Plugin {
             migrated = true;
           }
         }
-        if (!entry.desc || isUrlText(entry.desc)) {
+        if (!entry.hideDesc && (!entry.desc || isUrlText(entry.desc))) {
           const friendly = descFromLink(url);
           if (friendly && friendly !== entry.desc) {
             entry.desc = friendly;
@@ -1505,7 +1574,8 @@ export default class BzHomePlugin extends Plugin {
     const intoDesc = (into.desc || '').trim();
     const fromDesc = (from.desc || '').trim();
     if (
-      fromDesc
+      !into.hideDesc
+      && fromDesc
       && fromDesc !== defaultDesc
       && (!intoDesc || intoDesc === defaultDesc || isUrlText(intoDesc))
     ) {
@@ -1522,6 +1592,7 @@ export default class BzHomePlugin extends Plugin {
       icon: entry.icon || TARGET_ICON[entry.target.kind],
       color: entry.color || TARGET_COLOR[entry.target.kind],
       desc: entry.desc,
+      hideDesc: entry.hideDesc,
       target: entry.target,
       owner: 'user',
       order: CUSTOM_ORDER + index,
@@ -1568,6 +1639,9 @@ export default class BzHomePlugin extends Plugin {
       if (!state.enabled) return t('已停用');
       return t(spec.desc);
     }
+    if (entry.hideDesc) return '';
+    /* 目标没了：先说「失效」，别让人点了才知道 */
+    if (!this.targetAlive(entry)) return t('失效');
     const desc = (entry.desc || '').trim();
     if (desc) return desc;
     return badgeOfTarget(entry);
@@ -1575,6 +1649,7 @@ export default class BzHomePlugin extends Plugin {
 
   /** 徽章状态色：未安装琥珀 / 已停用灰；其余内容入口不着色 */
   private badgeKind(entry: BzHomeEntry): BadgeKind {
+    if (!this.targetAlive(entry)) return 'off';
     if (!companionOf(entry.id)) return undefined;
     const state = this.companionStates.get(entry.id);
     if (!state) return undefined;
@@ -1593,9 +1668,27 @@ export default class BzHomePlugin extends Plugin {
 
   /** 只有「没装好」才灰（装了但禁用着不灰，与 bz 首页同判据） */
   private isDim(entry: BzHomeEntry): boolean {
-    if (!companionOf(entry.id)) return false;
-    const state = this.companionStates.get(entry.id);
-    return !!state && !isCompanionHealthy(state);
+    if (companionOf(entry.id)) {
+      const state = this.companionStates.get(entry.id);
+      return !!state && !isCompanionHealthy(state);
+    }
+    return !this.targetAlive(entry);
+  }
+
+  /** 目标还在不在：命令查命令表、文件查库、链接始终算在、功能入口查入口表 */
+  private targetAlive(entry: BzHomeEntry): boolean {
+    const target = entry.target;
+    if (!target) return false;
+    if (target.kind === 'link') return !!target.url;
+    if (target.kind === 'command') {
+      const commands = (this.app as unknown as {
+        commands?: { commands?: Record<string, unknown> };
+      }).commands;
+      if (!commands?.commands) return true;
+      return !!target.command && !!commands.commands[target.command];
+    }
+    if (target.kind === 'entry') return !!target.entryId && !!this.getEntry(target.entryId);
+    return !!target.path && !!this.app.vault.getAbstractFileByPath(target.path);
   }
 
   /** 彩点口径：今天有动静的入口才落色（读书/复习有可继续的内容，日记本就是今天） */
@@ -1672,7 +1765,7 @@ export default class BzHomePlugin extends Plugin {
         time: this.timelineTime(r.at),
         name: entry.name,
         title: verb,
-        sub: badgeOfTarget(entry) || entry.desc || t('入口'),
+        sub: entry.hideDesc ? t('入口') : (badgeOfTarget(entry) || entry.desc || t('入口')),
         color: entry.color || (target ? TARGET_COLOR[target.kind] : undefined),
         at: r.at,
       });
@@ -1823,7 +1916,9 @@ export default class BzHomePlugin extends Plugin {
     const liveCount = domains.filter((d) => d.live).length;
     const hot = Math.max(this.hotCount(copyId), liveCount);
     const now = new Date();
-    const date = `${now.getMonth() + 1}.${now.getDate()} 周${'日一二三四五六'[now.getDay()]}`;
+    const date = locale() === 'en'
+      ? `${now.getMonth() + 1}.${now.getDate()} ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][now.getDay()]}`
+      : `${now.getMonth() + 1}.${now.getDate()} 周${'日一二三四五六'[now.getDay()]}`;
     return {
       empty: !domains.some((d) => d.live) && recent.length === 0,
       date,
@@ -2034,7 +2129,13 @@ export default class BzHomePlugin extends Plugin {
 
   /** 当前激活记录；旧数据 / 被手改的 data.json 都按未激活处理 */
   activationInfo(): ActivationRecord | null {
-    return isActivationRecord(this.data.activation) ? this.data.activation : null;
+    return isActivationRecord(this.data.activation, this.vaultKey()) ? this.data.activation : null;
+  }
+
+  /** 库标识：激活记录绑在它上面，复制 data.json 到别的库不生效 */
+  private vaultKey(): string {
+    const name = this.app.vault.getName();
+    return name ? name.slice(0, 80) : 'vault';
   }
 
   /** 这个库里装了 bz 吗：装了才在激活卡里多那条「检测到 bz」 */
@@ -2344,6 +2445,11 @@ export default class BzHomePlugin extends Plugin {
           hidden: Array.isArray(item.hidden) ? item.hidden.map(String) : [],
           gripHintDone: item.gripHintDone === true,
           gripOpens: Number.isFinite(item.gripOpens) ? Math.max(0, Math.floor(item.gripOpens as number)) : 0,
+          pinned: item.pinned === true,
+          /* 三种原生宿主里的位置记忆：丢了会让用户拖好的图标回到默认位 */
+          headerIndex: Number.isFinite(item.headerIndex) ? Math.floor(item.headerIndex as number) : undefined,
+          statusIndex: Number.isFinite(item.statusIndex) ? Math.floor(item.statusIndex as number) : undefined,
+          ribbonIndex: Number.isFinite(item.ribbonIndex) ? Math.floor(item.ribbonIndex as number) : undefined,
           iconLink: normalizeIconLink(item.iconLink),
         });
       }
@@ -2364,7 +2470,15 @@ export default class BzHomePlugin extends Plugin {
     }
     data.copies = copies;
     data.custom = Array.isArray(data.custom)
-      ? data.custom.filter((e) => e && e.id && e.name && e.target && isEntryTargetKind(e.target.kind))
+      ? data.custom
+        .filter((e) => e && e.id && e.name && e.target && isEntryTargetKind(e.target.kind))
+        .map((e) => ({
+          ...e,
+          desc: typeof e.desc === 'string' ? e.desc : undefined,
+          hideDesc: e.hideDesc === true,
+          icon: typeof e.icon === 'string' ? e.icon : undefined,
+          color: typeof e.color === 'string' ? e.color : undefined,
+        }))
       : [];
     data.recent = Array.isArray(data.recent)
       ? data.recent
@@ -2405,8 +2519,14 @@ export default class BzHomePlugin extends Plugin {
     data.density = data.density === 'comfort' ? 'comfort' : 'normal';
     data.headStyle = data.headStyle === 'week' || data.headStyle === 'none' ? data.headStyle : 'plate';
     data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
-    /* 内测版：激活记录只认本机验签通过的码；手改过的 data.json 按未激活处理 */
-    if (data.activation !== undefined && !isActivationRecord(data.activation)) delete data.activation;
+    /* 激活记录：旧版存了原文的换成占位；换库复制的记录直接作废 */
+    if (data.activation !== undefined) {
+      if (isActivationRecord(data.activation, this.vaultKey())) {
+        data.activation = sealActivationRecord(data.activation, this.vaultKey());
+      } else {
+        delete data.activation;
+      }
+    }
     data.takeover = data.takeover !== false;
     data.lang = isLangPref(data.lang) ? data.lang : 'auto';
     data.changelogSeen = typeof data.changelogSeen === 'string' ? data.changelogSeen : '';

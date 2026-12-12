@@ -709,6 +709,8 @@ async function collectCinema(ctx: Ctx): Promise<TimelineDomainEvent[]> {
   const prefix = `${folder}/`;
   for (const f of ctx.mdFiles) {
     if (!f.path.startsWith(prefix)) continue;
+    /* 窗口开始前就没改过的笔记，里面不可能有窗口内的日期：先跳过，省掉一次读盘 */
+    if (f.stat && f.stat.mtime < ctx.since) continue;
     let raw = '';
     try {
       raw = await ctx.app.vault.cachedRead(f);

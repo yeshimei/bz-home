@@ -7,7 +7,7 @@
  * 四道闸：
  *   1. 准入：hello 必须带合法 id；不在白名单的第三方先问用户；
  *   2. 安全渲染：卡与块都过 normalize，未知块降级，超长文本截断；
- *   3. 资源限额：2 条/秒、单卡 16KB、最多 3 张、租约 60 秒；
+ *   3. 资源限额：2 条/秒、单卡 16KB、最多 3 张、静默超 5 分钟 live 卡下线；
  *   4. 动作安全：act 超时 6 秒 / 连续 3 次异常 → 本会话熔断。
  * ============================================================ */
 
@@ -73,7 +73,10 @@ interface ProviderSlot {
   cards: Map<string, { card: SurfaceCard; updatedAt: number }>;
   tokens: number;
   tokenAt: number;
+  /** 协议层违规（坏信封 / 太快 / 超限）：只记账，不参与动作熔断 */
   violations: number;
+  /** 动作异常连续次数：连续 3 次才熔断 */
+  actionViolations: number;
   mutedUntil: number;
   lastSeen: number;
   lastCardAt: number;
@@ -158,6 +161,7 @@ export class SurfaceRegistry {
       tokens: BURST,
       tokenAt: this.now(),
       violations: 0,
+      actionViolations: 0,
       mutedUntil: 0,
       lastSeen: this.now(),
       lastCardAt: 0,
@@ -206,25 +210,32 @@ export class SurfaceRegistry {
 
     if (slot.mutedUntil > now) return false;
     if (!message || message.v !== BSP_VERSION || message.from !== providerId) {
-      return this.punish(slot, '信封不合法');
+      return this.punish(slot, '信封不合法', 'abuse');
     }
-    if (!this.takeToken(slot)) return this.punish(slot, '发得太快');
+
+    const allowed = this.allowed(slot.provider.id);
 
     if (message.kind === 'event') {
+      /* 未授权只能握手：设置结构 / 取值都不许改 */
+      if (!allowed) return false;
+      if (!this.takeToken(slot)) return this.punish(slot, '发得太快');
       this.applyEvent(slot, message);
       this.emit();
       return true;
     }
     if (message.kind !== 'card') {
-      return this.punish(slot, `provider 不许发 ${String(message.kind)}`);
+      return this.punish(slot, `provider 不许发 ${String(message.kind)}`, 'abuse');
     }
 
-    const card = normalizeCard(message.card, slot.provider);
-    if (!card) return this.punish(slot, '卡片结构不合法');
-    if (cardBytes(card) > HOST_CAPS.maxCardBytes) return this.punish(slot, '卡片超过 16KB');
+    /* 待授权期间只留第一张：后面的直接丢，别把 CPU 花在反复 normalize 上 */
+    if (!allowed && slot.pendingCard) return false;
 
-    const allowed = this.allowed(slot.provider.id);
+    const card = normalizeCard(message.card, slot.provider);
+    if (!card) return this.punish(slot, '卡片结构不合法', 'protocol');
+    if (cardBytes(card) > HOST_CAPS.maxCardBytes) return this.punish(slot, '卡片超过 16KB', 'protocol');
+
     if (!allowed) {
+      /* 授权闸在扣配额之前：被拒的卡不该消耗自己的速率额度 */
       slot.pendingCard = card;
       if (!this.pending.has(slot.provider.id)) {
         this.pending.add(slot.provider.id);
@@ -232,12 +243,13 @@ export class SurfaceRegistry {
       }
       return false;
     }
+    if (!this.takeToken(slot)) return this.punish(slot, '发得太快');
 
     /* 单 provider 卡数上限：新的挤掉最老的 ambient，挤不掉就拒 */
     if (!slot.cards.has(card.key) && slot.cards.size >= HOST_CAPS.maxCards) {
       const victim = [...slot.cards.entries()]
         .sort((a, b) => cardScore(a[1].card, now) - cardScore(b[1].card, now))[0];
-      if (!victim || victim[1].card.sticky) return this.punish(slot, '卡片数量超限');
+      if (!victim || victim[1].card.sticky) return this.punish(slot, '卡片数量超限', 'protocol');
       slot.cards.delete(victim[0]);
     }
 
@@ -275,13 +287,29 @@ export class SurfaceRegistry {
     return true;
   }
 
-  private punish(slot: ProviderSlot, why: string): false {
+  private punish(
+    slot: ProviderSlot,
+    why: string,
+    kind: 'action' | 'abuse' | 'protocol' = 'protocol',
+  ): false {
+    if (kind === 'action') {
+      slot.actionViolations += 1;
+      if (slot.actionViolations >= VIOLATION_LIMIT) {
+        slot.mutedUntil = this.now() + MUTE_MS;
+        slot.cards.clear();
+        slot.actionViolations = 0;
+        console.warn(`[bz-home:surface] ${slot.provider.id} 动作连续异常，本会话熔断 5 分钟：${why}`);
+        this.emit();
+      }
+      return false;
+    }
     slot.violations += 1;
-    if (slot.violations >= VIOLATION_LIMIT) {
+    /* 越权行为（伪造信封 / 反发 action）三次熔断；速率和体积超限只记账，突发不该当恶意 */
+    if (kind === 'abuse' && slot.violations >= VIOLATION_LIMIT) {
       slot.mutedUntil = this.now() + MUTE_MS;
       slot.cards.clear();
       slot.violations = 0;
-      console.warn(`[bz-home:surface] ${slot.provider.id} 连续异常，本会话熔断 5 分钟：${why}`);
+      console.warn(`[bz-home:surface] ${slot.provider.id} 越权，本会话熔断 5 分钟：${why}`);
       this.emit();
     }
     return false;
@@ -326,6 +354,11 @@ export class SurfaceRegistry {
   dismissPending(providerId: string): void {
     this.pending.delete(providerId);
     this.emit();
+  }
+
+  /** 授权卡超时：只清待办，不广播（调用方正在渲染，避免递归重绘） */
+  forgetPending(providerId: string): void {
+    this.pending.delete(providerId);
   }
 
   /* ---------------- 动作 ---------------- */
@@ -391,13 +424,7 @@ export class SurfaceRegistry {
   }
 
   private fail(slot: ProviderSlot, why: string): SurfaceActionResult {
-    slot.violations += 1;
-    if (slot.violations >= VIOLATION_LIMIT) {
-      slot.mutedUntil = this.now() + MUTE_MS;
-      slot.cards.clear();
-      slot.violations = 0;
-      this.emit();
-    }
+    this.punish(slot, why, 'action');
     return { ok: false, message: why };
   }
 
@@ -457,7 +484,7 @@ export class SurfaceRegistry {
       allowed: this.allowed(slot.provider.id),
       pending: this.pending.has(slot.provider.id),
       mutedUntil: slot.mutedUntil,
-      violations: slot.violations,
+      violations: slot.violations + slot.actionViolations,
       lastSeen: slot.lastSeen,
       settings: slot.settings,
       values: { ...slot.values },
