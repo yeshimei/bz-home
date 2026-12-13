@@ -479,6 +479,8 @@ export class Panel {
     const level = root.querySelector<HTMLElement>('[data-tl-level]');
     if (level) level.textContent = this.api.timelineLevel?.() || t('L1 · 打开记录');
 
+    this.renderDial(root, items);
+
     if (!items.length) {
       this.tlKeys.clear();
       list.classList.add('bzhm-tl-list--empty');
@@ -497,15 +499,19 @@ export class Panel {
       const html: string[] = [];
       const nextKeys = new Set<string>();
       const streaming = pending && !this.selectedDay;
+      const byDay = new Map<string, PanelTimelineItem[]>();
+      for (const it of items) {
+        if (!it.day) continue;
+        const group = byDay.get(it.day);
+        if (group) group.push(it);
+        else byDay.set(it.day, [it]);
+      }
       let lastDay = '';
       for (const it of items) {
         if (it.day && it.day !== lastDay) {
           lastDay = it.day;
-          /* 顶部已经写了「今天 N 件」，今天不再重复日头；只有昨天及更早才打分隔 */
-          if (it.day !== t('今天')) {
-            const n = items.filter((x) => x.day === it.day).length;
-            html.push(`<div class="bzhm-tl-day"><span>${escapeHtml(it.day)}</span><span class="bzhm-mono">${tn(n, '{n} 件', '{n} action', '{n} actions')}</span></div>`);
-          }
+          /* 按天分组：未筛日时每天都打日头（今天也算一组）；筛了日则顶部已写日期 */
+          if (!this.selectedDay) html.push(this.timelineDayHtml(it.day, byDay.get(it.day) || [it]));
         }
         const fresh = streaming && !!it.key && this.tlKeys.size > 0 && !this.tlKeys.has(it.key);
         html.push(this.timelineItemHtml(it, fresh));
@@ -517,6 +523,47 @@ export class Panel {
       list.scrollTop = this.tlScroll;
     }
     this.refreshScrollHint(root.querySelector<HTMLElement>('.bzhm-tl-scroll'));
+  }
+
+  /** 最新一天（或选中日）的动作按真实时刻落到 0–24h 刻度带上 */
+  private renderDial(root: HTMLElement, items: PanelTimelineItem[]): void {
+    const dial = root.querySelector<HTMLElement>('[data-tl-dial]');
+    const dots = root.querySelector<HTMLElement>('[data-tl-dots]');
+    if (!dial || !dots) return;
+    /* 带子跟着列表里最上面那组日子走：今天没动作时也仍然成立 */
+    const bandDay = items.find((it) => it.day)?.day;
+    const pool = bandDay ? items.filter((it) => it.day === bandDay) : [];
+    const placed = pool
+      .filter((it): it is PanelTimelineItem & { at: number } => typeof it.at === 'number' && Number.isFinite(it.at))
+      .sort((a, b) => a.at - b.at);
+    if (!placed.length) {
+      dial.hidden = true;
+      dots.replaceChildren();
+      return;
+    }
+    dial.hidden = false;
+    setHtml(dots, placed.map((it) => {
+      const d = new Date(it.at);
+      const pct = ((d.getHours() * 60 + d.getMinutes()) / 1440) * 100;
+      return `<span class="bzhm-tl-dot" style="left:${pct.toFixed(3)}%;--c:${escapeAttr(it.color || 'var(--accent)')}" title="${escapeAttr(`${it.name} ${it.time}`)}"></span>`;
+    }).join(''));
+  }
+
+  /** 日头：日子 + 件数 + 首末时刻 */
+  private timelineDayHtml(day: string, items: PanelTimelineItem[]): string {
+    const span = this.timelineSpan(items);
+    return `<div class="bzhm-tl-day"><span>${escapeHtml(day)}</span>`
+      + `<span class="bzhm-mono">${tn(items.length, '{n} 件', '{n} action', '{n} actions')}</span>`
+      + (span ? `<span class="bzhm-tl-span">${escapeHtml(span)}</span>` : '')
+      + '</div>';
+  }
+
+  /** 一天里首末条的时刻；有非 HH:MM 的文案（L1 的「昨天」）就不显示 */
+  private timelineSpan(items: PanelTimelineItem[]): string {
+    const times = items.map((it) => it.time);
+    if (!times.length || times.some((x) => !/^\d{2}:\d{2}$/.test(x))) return '';
+    const sorted = [...times].sort();
+    return sorted[0] === sorted[sorted.length - 1] ? sorted[0] : `${sorted[0]}–${sorted[sorted.length - 1]}`;
   }
 
   /** 只重画 meta 行与两处 live dot（动静计数 / 汇入状态变化） */
@@ -646,7 +693,6 @@ export class Panel {
     const freshClass = fresh ? ' bzhm-tl-item--in' : '';
     return `<div class="bzhm-tl-item${freshClass}"${keyAttr} style="--c:${escapeAttr(color)}">`
       + `<span class="bzhm-tl-time">${escapeHtml(it.time)}</span>`
-      + '<span class="bzhm-tl-node"><i></i></span>'
       + '<div class="bzhm-tl-main">'
       + `<div class="bzhm-tl-title"><span class="bzhm-tl-en">${escapeHtml(it.name)}</span> ${escapeHtml(it.title)}</div>`
       + (it.sub ? `<div class="bzhm-tl-sub">${escapeHtml(it.sub)}</div>` : '')
@@ -716,6 +762,23 @@ export class Panel {
 
   /* ---------------- 骨架与事件绑定 ---------------- */
 
+  /** 日晷带：24 小时刻度尺；动作点由 renderTimeline 按真实时间落位 */
+  private dialHtml(): string {
+    let ticks = '';
+    for (let h = 0; h <= 24; h += 1) {
+      ticks += `<span class="bzhm-tl-${h % 3 === 0 ? 'major' : 'minor'}" style="left:${((h / 24) * 100).toFixed(3)}%"></span>`;
+    }
+    return `<div class="bzhm-tl-dial" data-tl-dial hidden aria-hidden="true">
+      <div class="bzhm-tl-plot">
+        <span class="bzhm-tl-rail"></span>${ticks}
+        <span class="bzhm-tl-hour" style="left:25%">06</span>
+        <span class="bzhm-tl-hour" style="left:50%">12</span>
+        <span class="bzhm-tl-hour" style="left:75%">18</span>
+        <span class="bzhm-tl-dots" data-tl-dots></span>
+      </div>
+    </div>`;
+  }
+
   private frameHtml(): string {
     const pct = Math.round(this.split * 100);
     return `
@@ -761,6 +824,7 @@ export class Panel {
                 <span class="bzhm-tl-cnt" data-tl-cnt>${t('今天 0 件')}</span>
                 <span class="bzhm-tl-live"><span class="bzhm-live bzhm-live--off" data-tl-dot aria-hidden="true"></span><span data-tl-live>${t('没有动静')}</span></span>
               </div>
+              ${this.dialHtml()}
               <div class="bzhm-tl-scroll bzhm-noscroll"><div class="bzhm-tl-list"></div></div>
             </div>
           </div>

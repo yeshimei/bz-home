@@ -774,23 +774,24 @@ body[data-bzhm-motion="lite"] .bzhm-host-host--enter-tab.bzhm-host-host--enter-t
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
-  padding: 12px 14px 10px;
+  padding: 14px 0 10px;
   position: relative;
   overflow: hidden;
 }
 .bzhm-tl-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
   flex: none;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line2);
+  padding: 0 15px;
+  line-height: 1.6;
 }
+.bzhm-tl-head .bzhm-lbl { font-size: 10.5px; letter-spacing: .14em; color: var(--ink2); }
 .bzhm-tl-cnt {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--dim);
-  letter-spacing: .04em;
+  letter-spacing: .03em;
   white-space: nowrap;
 }
 .bzhm-tl-cnt b { font-weight: 500; color: var(--ink2); }
@@ -799,7 +800,7 @@ body[data-bzhm-motion="lite"] .bzhm-host-host--enter-tab.bzhm-host-host--enter-t
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 10px;
   color: var(--dim);
   white-space: nowrap;
 }
@@ -808,13 +809,65 @@ body[data-bzhm-motion="lite"] .bzhm-host-host--enter-tab.bzhm-host-host--enter-t
 .bzhm-live--on { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 14%, transparent); }
 .bzhm-live--off { background: var(--line-strong); }
 .bzhm-live--err { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 14%, transparent); }
+/* 日晷带：24h 刻度 + 动作点 */
+.bzhm-tl-dial { flex: none; padding: 0 15px 3px; }
+.bzhm-tl-dial[hidden] { display: none; }
+.bzhm-tl-plot { position: relative; height: 46px; }
+.bzhm-tl-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 20px;
+  height: 1px;
+  background: color-mix(in srgb, var(--ink2) 24%, transparent);
+}
+.bzhm-tl-major {
+  position: absolute;
+  top: 14px;
+  width: 1px;
+  height: 7px;
+  background: color-mix(in srgb, var(--ink2) 38%, transparent);
+}
+.bzhm-tl-minor {
+  position: absolute;
+  top: 17px;
+  width: 1px;
+  height: 4px;
+  background: var(--line);
+  opacity: .8;
+}
+.bzhm-tl-hour {
+  position: absolute;
+  top: 29px;
+  transform: translateX(-50%);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  line-height: 1;
+  color: var(--dim);
+  letter-spacing: .04em;
+}
+.bzhm-tl-dots { position: absolute; inset: 0; }
+.bzhm-tl-dot {
+  position: absolute;
+  top: 20px;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--c, var(--accent));
+  box-shadow: 0 0 0 2px var(--card),
+    0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 20%, transparent),
+    0 4px 10px -4px color-mix(in srgb, var(--c, var(--accent)) 40%, transparent);
+  transition: transform .16s ease;
+}
+.bzhm-tl-dot:hover { transform: scale(1.45); }
 .bzhm-tl-scroll {
   position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: 2px 2px 0 0;
+  padding: 2px 15px 12px;
 }
 .bzhm-tl-scroll::-webkit-scrollbar { display: none; }
 /* 底部 16px 渐隐：仅在内容超出一屏时由 JS 加类 */
@@ -841,70 +894,58 @@ body[data-bzhm-motion="lite"] .bzhm-host-host--enter-tab.bzhm-host-host--enter-t
   pointer-events: none;
 }
 .bzhm-tl-list { position: relative; }
-.bzhm-tl-list--empty::before { display: none; }
-.bzhm-tl-list::before {
-  content: "";
-  position: absolute;
-  left: 53px;
-  top: 6px;
-  bottom: 10px;
-  width: 1px;
-  background: var(--line);
-}
 .bzhm-tl-day {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: baseline;
   gap: 7px;
-  padding: 10px 0 3px 66px;
-  background: var(--card);
+  padding: 10px 2px 4px;
+  line-height: 1.6;
 }
-.bzhm-tl-day:first-child { padding-top: 2px; }
 .bzhm-tl-day span:first-child {
-  font-size: 10px;
-  letter-spacing: .18em;
-  color: var(--dim);
+  font-size: 9.5px;
+  letter-spacing: .16em;
+  color: var(--ink2);
   font-weight: 500;
 }
-.bzhm-tl-day .bzhm-mono { font-size: 10px; color: var(--dim); opacity: .7; }
-.bzhm-tl-item {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: 40px 14px minmax(0, 1fr);
-  gap: 6px;
-  padding: 5px 0 7px;
+.bzhm-tl-day .bzhm-mono { font-size: 9px; color: var(--dim); font-weight: 400; }
+.bzhm-tl-span {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--dim);
+  opacity: .8;
+  letter-spacing: .02em;
 }
+.bzhm-tl-item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 7px;
+  padding: 6px 6px;
+  border-radius: 7px;
+}
+.bzhm-tl-item:hover { background: var(--line2); }
 .bzhm-tl-time {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--dim);
-  letter-spacing: .02em;
   text-align: right;
-  padding-top: 2px;
-}
-.bzhm-tl-node { display: flex; justify-content: center; padding-top: 4px; }
-.bzhm-tl-node i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--c, var(--accent));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 13%, transparent);
+  letter-spacing: .01em;
+  padding-top: 1px;
 }
 .bzhm-tl-main { min-width: 0; }
 .bzhm-tl-title {
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--ink2);
   letter-spacing: .01em;
+  overflow-wrap: anywhere;
 }
 .bzhm-tl-title b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-.bzhm-tl-en { color: var(--c, var(--accent)); font-weight: 500; }
+.bzhm-tl-en { color: var(--c, var(--accent)); font-weight: 500; margin-right: 3px; }
 .bzhm-tl-sub {
   margin-top: 1px;
-  font-size: 11px;
-  line-height: 1.55;
+  font-size: 10px;
+  line-height: 1.5;
   color: var(--dim);
 }
 .bzhm-tl-empty {
@@ -950,10 +991,10 @@ body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
 /* 面板密度：与原型 .p-body 的 779 / 559 / 460 / 350 一致 */
 @container (max-width: 779px) {
   .bzhm-p-body { padding: 12px 12px 10px; }
-  .bzhm-tl-time { display: none; }
-  .bzhm-tl-item { grid-template-columns: 14px minmax(0, 1fr); gap: 7px; }
-  .bzhm-tl-list::before { left: 7px; }
-  .bzhm-tl-day { padding-left: 21px; }
+  .bzhm-tl-card { padding-top: 12px; }
+  .bzhm-tl-head,
+  .bzhm-tl-dial,
+  .bzhm-tl-scroll { padding-left: 12px; padding-right: 12px; }
   .bzhm-tl-head { gap: 6px; }
   .bzhm-tl-live { display: none; }
 }
