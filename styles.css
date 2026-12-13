@@ -4680,7 +4680,9 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   background: #C9A46B;
 }
 .bzhm-island.is-empty .bzhm-island-w-live { background: rgba(255, 253, 246, .26); }
-.bzhm-island-w-close {
+/* Obsidian 原生 button 的 button:not(.clickable-icon) 比单类选择器多一级，
+   岛上按钮必须带 .bzhm-island 前缀才盖得住那层主题皮肤 */
+.bzhm-island .bzhm-island-w-close {
   position: absolute;
   top: -2px;
   right: -2px;
@@ -4697,7 +4699,7 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   cursor: pointer;
   transition: color .16s, background .16s;
 }
-.bzhm-island-w-close:hover { color: #FFFDF6; background: rgba(255, 255, 255, .07); }
+.bzhm-island .bzhm-island-w-close:hover { color: #FFFDF6; background: rgba(255, 255, 255, .07); }
 .bzhm-island-w-close svg { width: 13px; height: 13px; }
 
 /* 三个域 */
@@ -4707,7 +4709,7 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
 }
-.bzhm-island-w-domain {
+.bzhm-island .bzhm-island-w-domain {
   --w-tint: #C9A46B;
   min-width: 0;
   height: 70px;
@@ -4725,7 +4727,7 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   cursor: pointer;
   transition: background .16s, border-color .16s, transform .16s;
 }
-.bzhm-island-w-domain:hover {
+.bzhm-island .bzhm-island-w-domain:hover {
   background: rgba(255, 255, 255, .07);
   border-color: rgba(255, 255, 255, .13);
   color: #FFFDF6;
@@ -4890,7 +4892,7 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   height: 32px;
   margin-top: auto;
 }
-.bzhm-island-w-settings {
+.bzhm-island .bzhm-island-w-settings {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -4903,9 +4905,9 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   cursor: pointer;
   transition: color .16s;
 }
-.bzhm-island-w-settings:hover { color: rgba(255, 253, 246, .74); }
+.bzhm-island .bzhm-island-w-settings:hover { color: rgba(255, 253, 246, .74); }
 .bzhm-island-w-settings svg { width: 12px; height: 12px; }
-.bzhm-island-w-primary {
+.bzhm-island .bzhm-island-w-primary {
   height: 30px;
   margin-left: auto;
   display: inline-flex;
@@ -4924,7 +4926,7 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   cursor: pointer;
   transition: filter .16s, transform .16s;
 }
-.bzhm-island-w-primary:hover { filter: brightness(1.06); color: #1A1813; }
+.bzhm-island .bzhm-island-w-primary:hover { filter: brightness(1.06); color: #1A1813; }
 .bzhm-island-w-primary:active { transform: translateY(1px); }
 .bzhm-island-w-primary svg { width: 12px; height: 12px; }
 .theme-dark .bzhm-island-w-empty b { color: #FFFDF6; }
@@ -5032,7 +5034,7 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   background: var(--tint);
   animation: bzhm-island-breathe 2.4s ease-in-out infinite;
 }
-.bzhm-island-x {
+.bzhm-island .bzhm-island-x {
   width: 22px;
   height: 22px;
   border: 0;
@@ -5041,10 +5043,11 @@ body[data-bzhm-motion="off"] .bzhm-host-edge-panel { transition: none; }
   place-items: center;
   background: rgba(255, 255, 255, .08);
   color: rgba(247, 244, 234, .7);
+  box-shadow: none;
   cursor: pointer;
   flex: none;
 }
-.bzhm-island-x:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+.bzhm-island .bzhm-island-x:hover { background: rgba(255, 255, 255, .16); color: #fff; }
 .bzhm-island-x svg { width: 12px; height: 12px; }
 
 .bzhm-island-body {
