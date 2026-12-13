@@ -348,6 +348,7 @@ export const EN: Record<string, string> = {
   '先选一个库内文件': 'Pick a vault file first',
   '先选一个库内文件…': 'Pick a vault file…',
   '选择文件': 'Choose file',
+  '未选择': 'Not selected',
   '一句话说明': 'One-line description',
   '名称': 'Name',
   '面板里显示的名字': 'Name shown in the panel',

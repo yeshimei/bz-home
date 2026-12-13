@@ -1405,11 +1405,6 @@ export class HostManager {
           this.togglePinned();
           return;
         }
-        if (choice === 'duplicate') {
-          // 复制本副本：新副本按 duplicateCopy 的规矩落成浮窗并直接打开
-          this.plugin.duplicateCopy(this.copyId);
-          return;
-        }
         if (choice === 'panel') {
           if (link) {
             this.plugin.setIconLink(this.copyId, null);
@@ -1624,7 +1619,6 @@ export class HostManager {
       } else if (kind === 'header') {
         for (const el of this.headerActions) el.remove();
         this.headerActions = [];
-        this.headerViews.clear();
         this.headerViews.clear();
       }
     }

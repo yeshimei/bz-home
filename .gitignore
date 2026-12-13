@@ -18,6 +18,7 @@ docs/verify-*.md
 /video/
 /shots/
 *-shots/
+/.screens/
 docs/images/shots/
 *.mp4
 *.mov

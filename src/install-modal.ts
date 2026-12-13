@@ -5,7 +5,7 @@
  * 说明它是什么 → 点「安装并打开」→ 走 companions.ts 的安装链路（GitHub 主 → 码云备）
  * → 装好自动启用 → 关窗 → 让位并打开它。
  */
-import { Modal, setIcon } from 'obsidian';
+import { setIcon } from 'obsidian';
 import type { App } from 'obsidian';
 import {
   COMPANION_COLOR,
@@ -13,6 +13,7 @@ import {
   installCompanion,
   type CompanionSpec,
 } from './companions';
+import { PaperModal } from './paper-modal';
 import { locale, t } from './i18n';
 
 export interface InstallModalOptions {
@@ -24,7 +25,7 @@ export interface InstallModalOptions {
   onInstalled: () => void | Promise<void>;
 }
 
-export class CompanionInstallModal extends Modal {
+export class CompanionInstallModal extends PaperModal {
   private spec: CompanionSpec;
   private broken: boolean;
   private onInstalled: () => void | Promise<void>;
@@ -35,18 +36,14 @@ export class CompanionInstallModal extends Modal {
   private repoBtn!: HTMLButtonElement;
 
   constructor(opts: InstallModalOptions) {
-    super(opts.app);
+    super(opts.app, 'bzhm-host-install-modal');
     this.spec = opts.spec;
     this.broken = !!opts.broken;
     this.onInstalled = opts.onInstalled;
   }
 
-  onOpen(): void {
-    const { contentEl, modalEl, titleEl } = this;
-    modalEl.addClass('bzhm-host-install-modal');
-    // 标题只留在内容区的 hero 里（与 bz 首页的安装小窗同版式），原生标题栏不重复显示
-    titleEl?.addClass('bzhm-host-modal-title-hidden');
-    contentEl.empty();
+  protected onOpen(): void {
+    const contentEl = this.contentEl;
     contentEl.addClass('bzhm-host-ext');
     contentEl.style.setProperty('--hx-accent-base', COMPANION_COLOR[this.spec.id] || '#5f7f57');
 
@@ -92,7 +89,7 @@ export class CompanionInstallModal extends Modal {
     this.repoBtn.onclick = () => window.open(companionRepoUrl(this.spec), '_blank');
   }
 
-  onClose(): void {
+  protected onClose(): void {
     this.contentEl.empty();
   }
 

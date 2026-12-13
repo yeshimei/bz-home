@@ -89,7 +89,6 @@ import {
 import { VaultIndex } from './vault-index';
 import { FileSuggestModal } from './add-entry-modal';
 import { ConfirmModal } from './confirm-modal';
-import { CopyEntriesModal } from './copy-entries-modal';
 
 export interface CopyData {
   id: string;
@@ -389,10 +388,15 @@ export default class BzHomePlugin extends Plugin {
       this.vaultIndex.invalidate();
       this.invalidateTimeline();
     };
+    // 删除 / 改名会改变入口指针的有效性：索引置脏之外还要重画，失效标记不能等下次渲染
+    const onVaultStructureChanged = (): void => {
+      onVaultChanged();
+      this.refreshEntries();
+    };
     this.registerEvent(this.app.vault.on('create', onVaultChanged));
     this.registerEvent(this.app.vault.on('modify', onVaultChanged));
-    this.registerEvent(this.app.vault.on('delete', onVaultChanged));
-    this.registerEvent(this.app.vault.on('rename', onVaultChanged));
+    this.registerEvent(this.app.vault.on('delete', onVaultStructureChanged));
+    this.registerEvent(this.app.vault.on('rename', onVaultStructureChanged));
 
     for (const copy of this.data.copies || []) this.createRuntime(copy);
     const [firstCopy] = this.copies.keys();
@@ -1810,11 +1814,6 @@ export default class BzHomePlugin extends Plugin {
     new FileSuggestModal(this.app, (file) => {
       this.activeRuntime()?.paper.openAddForPath(file.path);
     }).open();
-  }
-
-  openCopyEntries(copyId: string): void {
-    if (!this.copies.has(copyId)) return;
-    new CopyEntriesModal(this.app, this, copyId).open();
   }
 
   /* ---------------- 内置三个配套插件 ---------------- */

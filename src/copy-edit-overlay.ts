@@ -246,7 +246,7 @@ export class CopyEditOverlay {
             <button type="button" class="bzhm-mdl-link bzhm-copy-color-auto" data-copy-color-auto>${t('跟随形态')}</button>
           </div>
         </div>
-        <div class="bzhm-il-field"><span>${t('尺寸')}</span>
+        <div class="bzhm-il-field" data-copy-size-field${this.kind === 'float' ? '' : ' hidden'}><span>${t('尺寸')}</span>
           <div class="bzhm-copy-size">
             <label>${t('宽')}<input class="bzhm-il-input" type="number" min="300" max="4000" data-copy-edit-w value="${this.width}"></label>
             <label>${t('高')}<input class="bzhm-il-input" type="number" min="260" max="3000" data-copy-edit-h value="${this.height}"></label>
@@ -289,7 +289,10 @@ export class CopyEditOverlay {
     const nameEl = this.layer.querySelector<HTMLElement>('[data-copy-preview-name]');
     if (nameEl) nameEl.textContent = this.name.trim() || t('面板');
     const subEl = this.layer.querySelector<HTMLElement>('[data-copy-preview-sub]');
-    if (subEl) subEl.textContent = `${kindLabel(this.kind as HostKind)} · ${this.width}×${this.height}`;
+    if (subEl) {
+      const kind = kindLabel(this.kind as HostKind);
+      subEl.textContent = this.kind === 'float' ? `${kind} · ${this.width}×${this.height}` : kind;
+    }
     for (const box of Array.from(this.layer.querySelectorAll<HTMLElement>('[data-copy-preview-ic], [data-copy-icon-preview]'))) {
       box.style.setProperty('--c', this.colorTouched ? this.color : 'var(--dim)');
       const slot = box.querySelector<HTMLElement>('.bzhm-il-slot') || box;
@@ -400,6 +403,8 @@ export class CopyEditOverlay {
     }
     if (el.matches('[data-copy-edit-kind]')) {
       this.kind = el.value;
+      const size = this.layer?.querySelector<HTMLElement>('[data-copy-size-field]');
+      if (size) size.hidden = this.kind !== 'float';
       this.updatePreview();
       return;
     }

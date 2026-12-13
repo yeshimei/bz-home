@@ -632,8 +632,6 @@ body[data-bzhm-motion="lite"] .bzhm-host-host--enter-tab.bzhm-host-host--enter-t
 
 /* ---------- 安装小窗（与 bz 首页外部入口安装窗同款） ---------- */
 
-.bzhm-host-install-modal .modal-content { padding: 0; }
-.bzhm-host-modal-title-hidden { display: none; }
 .bzhm-host-ext {
   --hx-ink: #17150f;
   --hx-dim: #8b8778;
@@ -716,75 +714,6 @@ body[data-bzhm-motion="lite"] .bzhm-host-host--enter-tab.bzhm-host-host--enter-t
 .bzhm-host-entries-list .setting-item.setting-item { border-top: 0; border-bottom: 0; padding-top: 7px; padding-bottom: 7px; }
 .bzhm-host-entries-list .setting-item:hover { background: var(--background-modifier-hover); border-radius: 6px; }
 
-.bzhm-host-confirm-container {
-  z-index: 1200;
-  /* 确认窗嵌在 Obsidian 原生容器里，拿不到面板令牌：就地声明一套，亮暗只换变量 */
-  --c-surface: #FBFAF6;
-  --c-card: #FFFFFF;
-  --c-ink: #302D26;
-  --c-ink2: #4E4A41;
-  --c-dim: #7C7666;
-  --c-line: #E5E1D4;
-  --c-line-strong: #D2CDBC;
-  --c-accent: #6E56CF;
-  --c-danger: #C74A2C;
-  --c-danger-h: #A83C22;
-}
-.theme-dark .bzhm-host-confirm-container {
-  --c-surface: #1D1C18;
-  --c-card: #242320;
-  --c-ink: #EFECE2;
-  --c-ink2: #D8D4C7;
-  --c-dim: #A9A391;
-  --c-line: #2B2922;
-  --c-line-strong: #3A372E;
-  --c-accent: #8B7BEA;
-  --c-danger: #D2603F;
-  --c-danger-h: #B94A2B;
-}
-.bzhm-host-confirm-modal {
-  width: 430px;
-  max-width: calc(100vw - 32px);
-  padding: 0;
-  background: var(--c-surface);
-  border: 1px solid var(--c-line);
-  border-radius: 18px;
-  box-shadow: 0 46px 100px -34px rgba(30, 25, 15, .58), 0 10px 30px -14px rgba(30, 25, 15, .22);
-}
-.bzhm-host-confirm-modal .modal-title {
-  padding: 18px 20px 6px;
-  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, SimSun, Georgia, serif;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--c-ink);
-}
-.bzhm-host-confirm-modal .modal-content { padding: 0 20px 18px; }
-.bzhm-host-confirm-modal .modal-close-button { top: 12px; right: 12px; }
-.bzhm-host-confirm p { margin: 0 0 18px; color: var(--c-dim); font-size: 12px; line-height: 1.7; }
-.bzhm-host-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.bzhm-host-confirm-modal .bzhm-host-confirm-actions button {
-  height: 28px;
-  min-height: 0;
-  padding: 0 13px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: 999px;
-  background: var(--c-card);
-  color: var(--c-ink2);
-  box-shadow: none;
-  background-image: none;
-  font-size: 11px;
-}
-.bzhm-host-confirm-modal .bzhm-host-confirm-actions button:hover { border-color: var(--c-accent); color: var(--c-accent); }
-.bzhm-host-confirm-modal .bzhm-host-confirm-actions button.mod-warning {
-  background: var(--c-danger);
-  border-color: var(--c-danger);
-  color: #FFFFFF;
-}
-.bzhm-host-confirm-modal .bzhm-host-confirm-actions button.mod-warning:hover {
-  background: var(--c-danger-h);
-  border-color: var(--c-danger-h);
-  color: #FFF;
-}
 
 
 /* ============================================================================
@@ -3318,6 +3247,35 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
 .bzhm-copy-buffer { position: fixed; left: -9999px; top: 0; opacity: 0; }
 .bzhm-hidden { display: none; }
 .bzhm-ghost-fading { transition: opacity var(--bzhm-dur-1, 120ms) ease; opacity: 0; }
+
+/* ---------- 纸感确认 / 安装小窗（自绘层，2026-12-13） ---------- */
+.bzhm-mdl-card.bzhm-host-confirm-modal,
+.bzhm-mdl-card.bzhm-host-install-modal {
+  width: 430px;
+  max-width: calc(100vw - 32px);
+  height: auto;
+  max-height: min(640px, calc(100vh - 48px));
+}
+.bzhm-mdl-card.bzhm-host-confirm-modal {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 46px 100px -34px rgba(30, 25, 15, .58), 0 10px 30px -14px rgba(30, 25, 15, .22);
+}
+.bzhm-ee-confirm-body {
+  margin: 0;
+  padding: 6px 20px 0;
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.bzhm-host-install-modal .bzhm-host-ext {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.bzhm-il-field[hidden],
+.bzhm-mdl-layer [hidden] { display: none; }
 
 /* ---------- src/panel-add.css ---------- */
 /* ============================================================================

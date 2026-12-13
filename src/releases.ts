@@ -29,6 +29,86 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '0.2.0',
+    date: '2026-12-13',
+    add: [
+      {
+        k: { zh: '副本菜单', en: 'Copies menu' },
+        t: {
+          zh: '设置页的每份副本都有「⋯」菜单，重命名、复制、复位浮窗、导出与删除都在一处。',
+          en: 'Every copy in settings has a ⋯ menu: rename, duplicate, reset float, export and delete in one place.',
+        },
+      },
+      {
+        k: { zh: '副本设置', en: 'Copy settings' },
+        t: {
+          zh: '形态、图标、颜色、宽高与两栏比例按副本单独调，只影响这一份。',
+          en: 'Form, icon, colour, width and height, and the split ratio are set per copy and only affect that copy.',
+        },
+      },
+      {
+        k: { zh: '布局导入导出', en: 'Layout import/export' },
+        t: {
+          zh: '副本布局可导出成 JSON，导入时同名更新、其余新增。',
+          en: 'Copy layouts export to JSON; importing updates same-name copies and adds the rest.',
+        },
+      },
+      {
+        k: { zh: '入口编辑', en: 'Entry editing' },
+        t: {
+          zh: '设置页的自定义入口右键即可改名、换图标与颜色，删除前先确认。',
+          en: 'Right-click a custom entry in settings to rename it, change its icon and colour; deleting asks first.',
+        },
+      },
+      {
+        k: { zh: '图标链接', en: 'Icon links' },
+        t: {
+          zh: '缩略形态的图标可右键改链接，首页浮窗、bz 功能或其他目标都能指。',
+          en: 'Compact icons can link to the home panel, a bz feature or any other target from the right-click menu.',
+        },
+      },
+      {
+        k: { zh: '图标固定', en: 'Pin' },
+        t: {
+          zh: '右键打开「固定」后，这枚图标不再响应拖拽，留在当前图标区。',
+          en: 'Turn on Pin and the icon stops responding to dragging, staying in its icon area.',
+        },
+      },
+      {
+        k: { zh: '失效标记', en: 'Unavailable mark' },
+        t: {
+          zh: '目标插件卸载或文件删除后，入口行尾直接标「失效」。',
+          en: 'Entries whose plugin or file is gone now show Unavailable at the end of the row.',
+        },
+      },
+    ],
+    imp: [
+      {
+        k: { zh: '副本行', en: 'Copy rows' },
+        t: {
+          zh: '列表显示「使用中」与最近打开时间，双击名字即可重命名。',
+          en: 'The list shows In use and the last-opened time; double-click a name to rename it.',
+        },
+      },
+      {
+        k: { zh: '图标选择', en: 'Icon picker' },
+        t: {
+          zh: '改名、换图标与改链接时可搜索 Obsidian 全部图标。',
+          en: 'Search all Obsidian icons when renaming, changing icons or editing a link.',
+        },
+      },
+    ],
+    fix: [
+      {
+        k: { zh: '首页接替', en: 'Home takeover' },
+        t: {
+          zh: 'bz 内容首页被 bz home 接替后可以再次打开，不用重启。',
+          en: 'After bz home takes over the bz content home, it can be opened again without a restart.',
+        },
+      },
+    ],
+  },
+  {
     version: '0.1.0',
     date: '2026-12-11',
     add: [

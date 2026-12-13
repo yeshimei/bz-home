@@ -1,7 +1,8 @@
 /**
  * 通用确认窗：执行库内脚本前的最后一道闸。
  */
-import { App, Modal } from 'obsidian';
+import type { App } from 'obsidian';
+import { PaperModal } from './paper-modal';
 import { t } from './i18n';
 
 export interface ConfirmOptions {
@@ -14,35 +15,40 @@ export interface ConfirmOptions {
   onCancel?: () => void;
 }
 
-export class ConfirmModal extends Modal {
+export class ConfirmModal extends PaperModal {
   private opts: ConfirmOptions;
   private settled = false;
 
   constructor(app: App, opts: ConfirmOptions) {
-    super(app);
+    super(app, 'bzhm-host-confirm-modal');
     this.opts = opts;
   }
 
-  onOpen(): void {
-    const { contentEl, titleEl } = this;
-    /* 纸感弹层是 fixed z-index 999；确认窗必须再高一档，否则会被设置卡完整盖住 */
-    this.containerEl.addClass('bzhm-host-confirm-container');
-    this.modalEl.addClass('bzhm-host-confirm-modal');
-    titleEl.setText(this.opts.title);
-    contentEl.addClass('bzhm-host-confirm');
-    contentEl.createEl('p', { text: this.opts.body });
+  open(): void {
+    this.settled = false;
+    super.open();
+  }
 
-    const bar = contentEl.createDiv({ cls: 'bzhm-host-confirm-actions' });
-    const cancel = bar.createEl('button', { text: this.opts.cancel || t('取消') });
+  protected onOpen(): void {
+    const contentEl = this.contentEl;
+    contentEl.classList.add('bzhm-ee-confirm');
+    contentEl.createEl('h3', { cls: 'bzhm-ee-confirm-title', text: this.opts.title });
+    contentEl.createEl('p', { cls: 'bzhm-ee-confirm-body', text: this.opts.body });
+
+    const bar = contentEl.createDiv({ cls: 'bzhm-ee-confirm-actions' });
+    const cancel = bar.createEl('button', { cls: 'bzhm-mdl-btn', text: this.opts.cancel || t('取消') });
+    cancel.type = 'button';
+    cancel.setAttribute('data-paper-focus', '');
     cancel.addEventListener('click', () => {
       this.settled = true;
       this.opts.onCancel?.();
       this.close();
     });
     const ok = bar.createEl('button', {
+      cls: `bzhm-mdl-btn ${this.opts.danger ? 'bzhm-mdl-btn--danger' : 'bzhm-mdl-btn--primary'}`,
       text: this.opts.cta || t('确定'),
-      cls: this.opts.danger ? 'mod-warning' : 'mod-cta',
     });
+    ok.type = 'button';
     ok.addEventListener('click', () => {
       this.settled = true;
       this.opts.onConfirm();
@@ -50,8 +56,7 @@ export class ConfirmModal extends Modal {
     });
   }
 
-  onClose(): void {
-    this.contentEl.empty();
+  protected onClose(): void {
     if (!this.settled) this.opts.onCancel?.();
   }
 }

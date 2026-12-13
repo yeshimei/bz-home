@@ -8,6 +8,7 @@ const mode = process.argv[2] === "production" ? "production" : process.argv[2] =
 const prod = mode === "production";
 const OUT_DIR = process.env.BZ_HOME_VAULT_DIR || "D:/ob/bz home/.obsidian/plugins/bz-home";
 const OUT_FILE = path.join(OUT_DIR, "main.js");
+const RELEASE_MAIN = path.join(process.cwd(), "main.js");
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 // 源码先扫一遍；产物写入后再扫一遍。任何旧码/私钥命中都直接阻断构建。
@@ -57,6 +58,8 @@ if (mode === "once") {
   await ctx.rebuild();
   await ctx.dispose();
   assertNoSecrets([OUT_FILE]);
+  fs.copyFileSync(OUT_FILE, RELEASE_MAIN);
+  console.log("[bz-home] production → 仓库根 main.js + 测试库");
   process.exit(0);
 } else {
   await ctx.watch();

@@ -72,7 +72,7 @@ export interface IconMenuState {
   pinned: boolean;
 }
 
-export type IconMenuChoice = 'pin' | 'duplicate' | 'panel' | 'other' | 'bz';
+export type IconMenuChoice = 'pin' | 'panel' | 'other' | 'bz';
 
 /**
  * 缩略形态图标上的右键菜单：三项，纸感风格。
@@ -302,11 +302,6 @@ export class IconLinkMenu {
         <span class="bzhm-menu-sub">${pinned ? t('已固定') : t('拖不走')}</span>
         ${pinned ? `<span class="bzhm-menu-mark">${iconHtml('check', 13)}</span>` : ''}
       </button>
-      <button type="button" class="bzhm-menu-item" role="menuitem" data-choice="duplicate">
-        ${iconSlot('copy-plus', 15)}
-        <span class="bzhm-menu-t">${t('复制新面板')}</span>
-        <span class="bzhm-menu-sub">${t('新浮窗')}</span>
-      </button>
       <button type="button" class="bzhm-menu-item${has ? '' : ' bzhm-is-on'}" role="menuitemradio" aria-checked="${!has}" data-choice="panel">
         ${iconSlot('layout-grid', 15)}
         <span class="bzhm-menu-t">${t('链接至首页浮窗')}</span>
@@ -439,7 +434,6 @@ export class IconLinkOverlay {
       <div class="bzhm-mdl-head">
         <div class="bzhm-mdl-title"><h3>${t('链接至其他')}</h3>
           <button type="button" class="bzhm-mdl-x" data-mdl-close aria-label="${t('关闭')}">${iconHtml('x', 16)}</button></div>
-        <p class="bzhm-mdl-sub">${t('选一条命令、笔记、文件或链接，自动带出名称与图标；名称和图标都能改。')}</p>
       </div>
       <div class="bzhm-il-shell">
         <section class="bzhm-il-pane">
@@ -466,14 +460,13 @@ export class IconLinkOverlay {
           <div class="bzhm-il-iconpick" data-il-iconpick${this.iconPickerOpen ? '' : ' hidden'}>
             <div class="bzhm-mdl-search">${iconHtml('search', 13)}<input data-il-icon-q type="search" value="${esc(this.iconQuery)}" placeholder="${t('搜索 Obsidian 全部图标…')}" aria-label="${t('搜索图标')}"></div>
             <div class="bzhm-il-icons bzhm-noscroll" data-il-icons>${this.iconsHTML()}</div>
-            <div class="bzhm-il-iconhint" data-il-iconhint>${esc(this.iconHint())}</div>
           </div>
         </aside>
       </div>
       <div class="bzhm-mdl-foot">
         ${this.plugin.getIconLink(this.copyId)
           ? `<button type="button" class="bzhm-mdl-btn" data-il-reset>${iconHtml('layout', 12)}<span>${t('恢复为首页浮窗')}</span></button>`
-          : `<span class="bzhm-il-footnote">${t('保存后，右键菜单第二项显示这个名称')}</span>`}
+          : ''}
         <span class="bzhm-il-foot-actions">
           <button type="button" class="bzhm-mdl-btn" data-il-cancel>${t('取消')}</button>
           <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-il-save>${t('保存')}</button></span>
@@ -515,7 +508,7 @@ export class IconLinkOverlay {
 
   private targetSource(): string {
     const target = this.target;
-    if (!target) return t('从左边挑一条，名称和图标会自动带出');
+    if (!target) return t('未选择');
     if (target.kind === 'command') return target.command || '';
     if (target.kind === 'entry') {
       const entry = this.plugin.getEntry(target.entryId || '');
@@ -523,11 +516,6 @@ export class IconLinkOverlay {
     }
     if (target.kind === 'link') return target.url || '';
     return target.path || '';
-  }
-
-  private iconHint(): string {
-    const total = allIconIds().length;
-    return t('共 {n} 个图标，输入关键词缩小范围', { n: total });
   }
 
   /* ---------------- 目标搜索 ---------------- */
@@ -673,7 +661,7 @@ export class IconLinkOverlay {
     if (!slice.length) return `<div class="bzhm-add-empty">${t('没有找到')}</div>`;
     const current = this.resolvedIcon();
     const more = hits.length > slice.length
-      ? `<div class="bzhm-il-iconmore">${t('还有 {n} 个，继续输入缩小范围', { n: hits.length - slice.length })}</div>`
+      ? `<div class="bzhm-il-iconmore">+${hits.length - slice.length}</div>`
       : '';
     return slice.map((id) => `<button type="button" class="bzhm-il-icon${id === current ? ' bzhm-is-on' : ''}" data-il-icon-pick="${esc(id)}" title="${esc(id)}" aria-label="${esc(id)}">${iconSlot(id, 16)}</button>`).join('') + more;
   }
@@ -686,8 +674,6 @@ export class IconLinkOverlay {
     setHtml(box, this.iconsHTML());
     hydrateIconSlots(box);
     box.scrollTop = top;
-    const hint = this.layer.querySelector<HTMLElement>('[data-il-iconhint]');
-    if (hint) hint.textContent = this.iconHint();
   }
 
   private refreshResults(): void {

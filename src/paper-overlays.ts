@@ -1947,6 +1947,9 @@ export class PaperOverlay {
       }
     }
     if (e.key === 'Escape') {
+      const layers = Array.from(document.querySelectorAll<HTMLElement>('.bzhm-mdl-layer'));
+      // 上面还压着确认窗 / 安装窗时，Esc 只关最上面那层
+      if (layers.length && layers[layers.length - 1] !== this.layer) return;
       // 关于的二级页先退一层，再按一次才关设置层
       if (this.mode === 'settings' && this.setTab === 'about' && this.aboutView !== 'home') {
         e.preventDefault();
