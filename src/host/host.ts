@@ -337,8 +337,9 @@ export class HostManager {
     const raw = String(data?.kind || '');
     const kind = (LEGACY_KIND[raw] ?? raw) as HostKind | '';
     if (!kind) return;
-    // 桌面存的 ribbon / 底栏 / 贴边，在移动端没有落脚点；下次打开直接给浮窗
-    if (Platform.isMobile && !['float', 'left', 'right', 'tab'].includes(kind)) {
+    // 桌面存的 ribbon / 底栏 / 贴边，在移动端没有落脚点；下次打开直接给浮窗。
+    // 顶部灵动岛是独立悬浮层，手机上也保留（与 place() 的白名单一致）。
+    if (Platform.isMobile && !['float', 'left', 'right', 'tab', 'island'].includes(kind)) {
       this.kind = 'float';
       return;
     }
@@ -1249,7 +1250,7 @@ export class HostManager {
       const el = this.plugin.addStatusBarItem();
       el.addClass('bzhm-host-statusbar', 'bzhm-host-pop-trigger');
       el.createSpan({ cls: 'bzhm-host-statusbar-ic' });
-      el.setAttribute('aria-label', t('入口（拖动换形态）'));
+      el.createSpan({ cls: 'bzhm-sr-only', text: t('入口') });
       el.addEventListener('click', () => {
         this.triggerAction('statusbar');
       });
@@ -1320,7 +1321,7 @@ export class HostManager {
       }
       this.bindIconMenu(el);
       this.headerActions.push(el);
-      el.setAttribute('aria-label', t('入口（拖动换形态）'));
+      el.createSpan({ cls: 'bzhm-sr-only', text: t('入口') });
       this.refreshIconTrigger();
     }
   }
@@ -1736,8 +1737,8 @@ export class HostManager {
     el.dataset.bzCompactDrag = '1';
     el.classList.add('bzhm-host-draggable');
     el.setAttribute('draggable', 'false');
-    // 只用 aria-label：title 会和 Obsidian 自己的提示叠成两条
-    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', t('入口（拖动换形态）'));
+    // 岛的可读名字用内部 sr-only 文本；这里只清掉会变成悬停气泡的 aria-label
+    el.removeAttribute('aria-label');
     el.removeAttribute('title');
     // 捕获阶段先拿 pointerdown：页眉图标由 Obsidian 的 addAction 创建，
     // 它自己的点击监听在冒泡阶段，不会影响这里的拖动起手。

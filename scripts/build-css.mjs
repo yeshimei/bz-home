@@ -11,6 +11,7 @@ const SOURCES = [
   "src/panel-add.css",
   "src/host.css",
   "src/surface/island.css",
+  "src/surface/island-reader.css",
 ];
 
 const HEADER = [

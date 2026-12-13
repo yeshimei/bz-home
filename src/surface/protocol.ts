@@ -31,7 +31,7 @@ export type CardStatus = (typeof STATUSES)[number];
 
 /** 卡片块。**未知块必须降级成 text**，这是协议对旧 host 的唯一硬要求 */
 export const BLOCK_TYPES = [
-  'title', 'progress', 'timer', 'rows', 'controls', 'form', 'series', 'badge', 'text',
+  'title', 'progress', 'timer', 'rows', 'controls', 'form', 'series', 'badge', 'text', 'image',
 ] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
@@ -227,6 +227,8 @@ export interface RowItem {
   v: string;
   mono?: boolean;
   meta?: string;
+  /** 行首缩略图（书封等）；与 image 块同一套地址白名单 */
+  cover?: string;
   /** done = 已完成 / active = 进行中 / idle = 待开始 / warn = 需要处理 */
   state?: RowState;
 }
@@ -264,6 +266,22 @@ export interface BadgeBlock {
   tone?: 'ok' | 'warn' | 'info';
 }
 
+/**
+ * 图片块（v1 可选扩展）：只收 http(s) / app:// / data:image 三种地址。
+ * 旧宿主的 isBlockType 不认识它，会按 text 降级——所以 provider 发图时
+ * 同时带 `text` 作为回退文案，旧宿主就能显示书名而不是空一块。
+ */
+export interface ImageBlock {
+  type: 'image';
+  url: string;
+  /** 回退文案（旧宿主降级成 text 时显示） */
+  text?: string;
+  alt?: string;
+  /** 宽高比，0.3–3；宿主按它留位 */
+  ratio?: number;
+  fit?: 'cover' | 'contain';
+}
+
 export interface TextBlock {
   type: 'text';
   text: string;
@@ -279,11 +297,25 @@ export type SurfaceBlock =
   | FormBlock
   | SeriesBlock
   | BadgeBlock
-  | TextBlock;
+  | TextBlock
+  | ImageBlock;
+
+/** 收起胶囊专用的一段文案；缺省由 host 从 blocks 推导 */
+export interface CardCompact {  title?: string;
+  sub?: string;
+  /** 右侧小图：百分比 / 圆环 / 细条 / 圆点 / 对勾 / 箭头 / 感叹号 */
+  tail?: 'pct' | 'ring' | 'bar' | 'dots' | 'check' | 'arrow' | 'alert';
+  /** pct / bar / dots / alert 的具体值（bar 传 0–100） */
+  value?: string;
+}
+
+const COMPACT_TAILS = ['pct', 'ring', 'bar', 'dots', 'check', 'arrow', 'alert'] as const;
 
 export interface SurfaceCard {
   /** provider 内的稳定 key；进 host 会被重写成 `<providerId>:<key>` */
   key: string;
+  /** 收起形态的文案与右侧小图；不改展开卡 */
+  compact?: CardCompact;
   /** 这张卡愿意上哪些 surface；缺省 ['island'] */
   surfaces?: SurfaceId[];
   status: CardStatus;
@@ -703,11 +735,26 @@ export function normalizeCard(raw: unknown, provider: SurfaceProvider): SurfaceC
     actions,
   };
   if (accent) card.accent = accent;
+  const compact = normalizeCompact(src.compact);
+  if (compact) card.compact = compact;
   if (isCardLayout(src.layout) && src.layout !== 'auto') card.layout = src.layout;
   if (src.extensions && typeof src.extensions === 'object') {
     card.extensions = src.extensions as Record<string, unknown>;
   }
   return card;
+}
+
+function normalizeCompact(raw: unknown): CardCompact | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const c = raw as Record<string, unknown>;
+  const out: CardCompact = {};
+  if (typeof c.title === 'string') out.title = clampText(c.title, 48);
+  if (typeof c.sub === 'string') out.sub = clampText(c.sub, 64);
+  if (typeof c.value === 'string') out.value = clampText(c.value, 24);
+  if (typeof c.tail === 'string' && (COMPACT_TAILS as readonly string[]).includes(c.tail)) {
+    out.tail = c.tail as CardCompact['tail'];
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function normalizeActions(raw: unknown): SurfaceAction[] {
@@ -779,6 +826,7 @@ export function normalizeBlock(raw: unknown): SurfaceBlock | null {
           if (o.mono === true) row.mono = true;
           if (typeof o.meta === 'string' && o.meta) row.meta = clampText(o.meta, 24);
           if (isRowState(o.state)) row.state = o.state;
+          if (typeof o.cover === 'string' && isSafeImageUrl(o.cover)) row.cover = o.cover;
           return row;
         })
         .filter((it) => it.k || it.v);
@@ -827,9 +875,35 @@ export function normalizeBlock(raw: unknown): SurfaceBlock | null {
       if (!text) return null;
       return { type, text, ...(b.dim === true ? { dim: true } : {}) };
     }
+    case 'image': {
+      const url = typeof b.url === 'string' ? b.url.trim() : '';
+      if (!isSafeImageUrl(url)) {
+        /* 不安全地址按协议降级成 text，别让坏图占位 */
+        const text = clampText(b.text ?? b.alt ?? '', 80);
+        return text ? { type: 'text', text, dim: true } : null;
+      }
+      const out: ImageBlock = { type, url };
+      if (typeof b.text === 'string') out.text = clampText(b.text, 80);
+      if (typeof b.alt === 'string') out.alt = clampText(b.alt, 80);
+      if (typeof b.ratio === 'number' && Number.isFinite(b.ratio)) {
+        out.ratio = Math.min(3, Math.max(0.3, b.ratio));
+      }
+      if (b.fit === 'contain') out.fit = 'contain';
+      return out;
+    }
     default:
       return null;
   }
+}
+
+/** 图片地址白名单：http(s) / app:// / data:image。别让 javascript: 或超长串进 DOM */
+function isSafeImageUrl(url: string): boolean {
+  if (!url) return false;
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(url)) {
+    return url.length <= 200_000;
+  }
+  if (url.length > 1000) return false;
+  return /^https?:\/\/[^\s<>"']+$/i.test(url) || /^app:\/\/[^\s<>"']+$/i.test(url);
 }
 
 /** 卡片是否过期。ttl=0 永不过期；sticky 不自动过期 */

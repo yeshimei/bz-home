@@ -593,6 +593,30 @@
 }
 .bzhm-island-glyph-ic { display: flex; }
 .bzhm-island-glyph svg { width: 17px; height: 17px; }
+/* 封面位：比图标位高一点，像书脊那样立着；坏图由 view 回退成图标 */
+.bzhm-island-glyph.is-cover {
+  width: 32px;
+  height: 44px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #0B0A07;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 30%, transparent);
+}
+.bzhm-island-glyph.is-cover svg { display: none; }
+.bzhm-island-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bzhm-island-img {
+  width: 100%;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+  background: rgba(255, 255, 255, .06);
+}
+.bzhm-island-img.is-contain { object-fit: contain; }
 .bzhm-island-headtxt {
   display: flex;
   flex-direction: column;
@@ -664,6 +688,21 @@
 .bzhm-island-body::-webkit-scrollbar { display: none; }
 
 .bzhm-island-block { margin-bottom: 8px; }
+/* 无障碍可读名字用视觉隐藏文本，不挂 aria-label / title（Obsidian 会变成悬停气泡） */
+.bzhm-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* 柱图是竖向时间序列：占满整行，别被 label 挤成一小段 */
+.bzhm-island-block.is-series { display: block; }
+.bzhm-island-block.is-series .bzhm-island-bars { width: 100%; }
 .bzhm-island-block:last-child { margin-bottom: 2px; }
 
 .bzhm-island-block.is-big {
@@ -1005,7 +1044,7 @@ body[data-bzhm-motion="lite"] .bzhm-island-live i { animation: none; }
 /* 手机上也保留顶部岛：贴着安全区，避开刘海 / 状态栏；两侧原生按钮仍在岛外 */
 body.is-mobile .bzhm-island {
   display: block;
-  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)) + 6px);
   z-index: 90;
 }
 
@@ -1403,6 +1442,7 @@ body.is-mobile .bzhm-island {
     inset 0 1px 0 rgba(255, 255, 255, .3);
 }
 .bzhm-island-glyph svg { width: 18px; height: 18px; }
+.bzhm-island-glyph.is-cover { width: 34px; height: 48px; border-radius: 6px; }
 .bzhm-island-headtxt { gap: 1px; }
 .bzhm-island-headtxt b {
   font-size: 13px;

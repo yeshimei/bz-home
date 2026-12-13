@@ -140,7 +140,6 @@ export class IslandView {
     this.el.className = 'bzhm-island bzhm-host-pop-trigger';
     this.el.setAttribute('role', 'button');
     this.el.setAttribute('tabindex', '0');
-    this.el.setAttribute('aria-label', t('灵动岛'));
     this.el.setAttribute('aria-expanded', 'false');
     this.build();
     this.bind();
@@ -150,6 +149,7 @@ export class IslandView {
 
   private build(): void {
     setHtml(this.el, `
+      <span class="bzhm-sr-only">${t('灵动岛')}</span>
       <i class="bzhm-island-halo" aria-hidden="true"></i>
       <i class="bzhm-island-tint" aria-hidden="true"></i>
       <i class="bzhm-island-sheen" aria-hidden="true"></i>
@@ -180,7 +180,7 @@ export class IslandView {
           <span class="bzhm-island-glyph" data-head-glyph></span>
           <span class="bzhm-island-headtxt"><b data-head-title></b><span data-head-sub></span></span>
           <span class="bzhm-island-live" data-head-live><i></i><span data-head-live-text></span></span>
-          <button type="button" class="bzhm-island-x" data-island-close aria-label="${t('收起')}"></button>
+          <button type="button" class="bzhm-island-x" data-island-close><span class="bzhm-sr-only">${t('收起')}</span></button>
         </div>
         <div class="bzhm-island-bar" data-island-bar><i data-island-bar-fill></i></div>
         <div class="bzhm-island-body" data-island-body></div>
@@ -193,7 +193,7 @@ export class IslandView {
             <b>${t('今天')}</b>
             <span class="bzhm-island-w-sub"><i class="bzhm-island-w-live"></i><span data-w-sub></span></span>
           </span>
-          <button type="button" class="bzhm-island-w-close" data-island-w-close aria-label="${t('收起')}"></button>
+          <button type="button" class="bzhm-island-w-close" data-island-w-close><span class="bzhm-sr-only">${t('收起')}</span></button>
         </div>
         <div class="bzhm-island-w-domains" data-w-domains></div>
         <div class="bzhm-island-w-recent" data-w-recent>
@@ -385,6 +385,7 @@ export class IslandView {
     if (isNew) this.feedback = null;
 
     this.el.dataset.style = this.opts.style();
+    this.el.dataset.skin = entry && this.isReaderSkin(entry) ? 'bzreader' : '';
     this.el.classList.toggle('is-idle', !entry);
     this.el.classList.toggle('is-card', !!entry);
     this.el.classList.toggle('is-masked', result.masked);
@@ -415,7 +416,7 @@ export class IslandView {
     if (this.expanded) {
       this.fitExpanded();
     } else {
-      this.setSize(this.collapsedWidth(entry), 40);
+      this.setSize(this.collapsedWidth(entry), this.collapsedHeight(entry));
     }
 
     if (isNew) {
@@ -505,7 +506,7 @@ export class IslandView {
     if (box) {
       setHtml(box, s.domains.map((d, i) => {
         const cls = `bzhm-island-w-domain${d.live ? ' is-live' : ''}${s.empty ? ' is-quiet' : ''}`;
-        return `<button type="button" class="${cls}" data-island-domain="${esc(d.key)}" aria-label="${esc(d.name)}">
+        return `<button type="button" class="${cls}" data-island-domain="${esc(d.key)}">
           <span class="bzhm-island-w-domain-top">
             <span class="bzhm-island-w-domain-ic"><span data-w-ic="${i}"></span></span>
             <span class="bzhm-island-w-domain-meta">${esc(d.meta)}</span>
@@ -543,7 +544,580 @@ export class IslandView {
     if (emptyBox) emptyBox.hidden = !s.empty;
   }
 
+  /* ------------------------------------------------------------------
+   * bz Reader 专属皮肤：1:1 对齐 prototype/index.html
+   * 只在 provider.id === 'bz-reader' 时走这条路径，其他域继续用通用 B1。
+   * ------------------------------------------------------------------ */
+
+  private isReaderSkin(entry: SurfaceEntry): boolean {
+    return entry.provider.id === 'bz-reader';
+  }
+
+  /** reading:<id> / voice / today / week / books / tts-task / ocr / finished / quote / selection / rest / tonight */
+  private readerKind(entry: SurfaceEntry): string {
+    const raw = entry.card.key.replace(/^bz-reader:/, '');
+    if (raw.startsWith('reading:') || raw === 'continue') {
+      return entry.card.layout === 'voice' ? 'voice' : 'reading';
+    }
+    return raw.split(':')[0];
+  }
+
+  private readerIcon(kind: string, fallback?: string): string {
+    const map: Record<string, string> = {
+      week: 'bar-chart-2',
+      finished: 'award',
+      rest: 'moon',
+      quote: 'quote',
+      selection: 'circle-help',
+      tonight: 'moon',
+    };
+    return map[kind] || fallback || 'book-open';
+  }
+
+  private readerCover(entry: SurfaceEntry, className: string): HTMLElement | null {
+    const block = entry.card.blocks.find((b) => b.type === 'image');
+    if (!block || block.type !== 'image') return null;
+    const img = createEl('img');
+    img.className = className;
+    img.src = block.url;
+    img.alt = block.alt || '';
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => {
+      const fallback = createSpan();
+      fallback.className = 'bzhm-island-glyph-ic';
+      setIcon(fallback, entry.provider.icon || 'book-open');
+      img.replaceWith(fallback);
+    };
+    return img;
+  }
+
+  private renderReaderCapsule(entry: SurfaceEntry): void {
+    const card = entry.card;
+    const icon = this.el.querySelector('[data-card-icon]') as HTMLElement;
+    const title = this.el.querySelector('[data-card-title]') as HTMLElement;
+    const sub = this.el.querySelector('[data-card-sub]') as HTMLElement;
+    const timer = this.el.querySelector('[data-card-timer]') as HTMLElement;
+    const more = this.el.querySelector('[data-card-more]') as HTMLElement;
+    const visual = this.el.querySelector('[data-card-visual]') as HTMLElement;
+    const ringWrap = this.el.querySelector('.bzhm-island-ring') as SVGSVGElement;
+
+    icon.innerHTML = '';
+    icon.classList.remove('is-cover');
+    const cover = this.readerCover(entry, 'bzhm-rd-capsule-cover');
+    if (cover) {
+      icon.classList.add('is-cover');
+      icon.appendChild(cover);
+    } else {
+      setIcon(icon, this.readerIcon(this.readerKind(entry), entry.provider.icon));
+    }
+
+    title.textContent = this.result.masked ? t('内容已隐藏') : (card.compact?.title || this.titleOf(card));
+    sub.textContent = this.result.masked ? entry.provider.name : (card.compact?.sub || this.subOf(card));
+    sub.hidden = !sub.textContent;
+
+    timer.hidden = true;
+    more.hidden = true;
+    ringWrap.classList.add('bzhm-hidden');
+    visual.innerHTML = '';
+    visual.hidden = false;
+    const tail = this.readerTail(entry);
+    if (tail) visual.appendChild(tail);
+  }
+
+  /** 收起右侧小图：pct / ring / bar / dots / ✓ / → / ! */
+  private readerTail(entry: SurfaceEntry): HTMLElement | SVGSVGElement | null {
+    const card = entry.card;
+    const compact = card.compact;
+    const tail = compact?.tail;
+    if (!tail) return null;
+    const progress = this.progressOf(card);
+    if (tail === 'pct') {
+      const span = createSpan();
+      span.className = 'bzhm-rd-pct';
+      span.textContent = compact?.value || (progress !== null ? `${Math.round(progress * 100)}%` : this.timerText(card));
+      return span;
+    }
+    if (tail === 'ring') {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 36 36');
+      svg.setAttribute('class', 'bzhm-rd-mini-ring');
+      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      bg.setAttribute('cx', '18'); bg.setAttribute('cy', '18'); bg.setAttribute('r', '15');
+      bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', 'rgba(255,255,255,.16)');
+      bg.setAttribute('stroke-width', '3');
+      const fg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      fg.setAttribute('cx', '18'); fg.setAttribute('cy', '18'); fg.setAttribute('r', '15');
+      fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', '#C9A46B');
+      fg.setAttribute('stroke-width', '3');
+      fg.setAttribute('transform', 'rotate(-90 18 18)');
+      const pct = Math.max(0, Math.min(1, progress ?? 0));
+      fg.setAttribute('stroke-dasharray', `${94.2 * pct} 94.2`);
+      svg.append(bg, fg);
+      return svg;
+    }
+    if (tail === 'bar') {
+      const bar = createDiv();
+      bar.className = 'bzhm-rd-mini-bar';
+      const fill = createEl('i');
+      const raw = parseFloat(String(compact?.value ?? '').replace('%', ''));
+      const pct = Number.isFinite(raw) ? raw : Math.round((progress ?? 0) * 100);
+      fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      bar.appendChild(fill);
+      return bar;
+    }
+    if (tail === 'dots') {
+      const dots = createDiv();
+      dots.className = 'bzhm-rd-mini-dots';
+      ['#9C7B52', '#B9A78D', '#7C7A74'].forEach((color) => {
+        const dot = createEl('i');
+        dot.style.background = color;
+        dots.appendChild(dot);
+      });
+      return dots;
+    }
+    const glyph = createSpan();
+    glyph.className = 'bzhm-rd-pct';
+    if (tail === 'alert') glyph.classList.add('is-alert');
+    glyph.textContent = compact?.value || (tail === 'check' ? '✓' : tail === 'arrow' ? '→' : tail === 'alert' ? '!' : '');
+    return glyph;
+  }
+
+  private renderReaderPanel(entry: SurfaceEntry): void {
+    const card = entry.card;
+    const kind = this.readerKind(entry);
+    const progress = this.progressOf(card);
+    this.el.dataset.scene = kind === 'reading' ? 'reader' : kind;
+    this.el.dataset.status = card.status;
+    this.panelBody.dataset.scene = kind;
+    this.el.classList.add('is-reader-panel');
+
+    const glyph = this.el.querySelector('[data-head-glyph]') as HTMLElement;
+    glyph.innerHTML = '';
+    glyph.classList.remove('is-cover');
+    const cover = this.readerCover(entry, 'bzhm-island-cover');
+    if (cover) {
+      glyph.classList.add('is-cover');
+      glyph.appendChild(cover);
+    } else {
+      const icon = createSpan();
+      icon.className = 'bzhm-island-glyph-ic';
+      setIcon(icon, this.readerIcon(kind, entry.provider.icon));
+      glyph.appendChild(icon);
+    }
+
+    const title = this.el.querySelector('[data-head-title]') as HTMLElement;
+    const sub = this.el.querySelector('[data-head-sub]') as HTMLElement;
+    title.textContent = this.result.masked ? t('内容已隐藏') : this.titleOf(card);
+    sub.textContent = this.result.masked ? entry.provider.name : this.subOf(card);
+    sub.hidden = !sub.textContent;
+
+    const live = this.el.querySelector('[data-head-live]') as HTMLElement;
+    const liveText = this.el.querySelector('[data-head-live-text]') as HTMLElement;
+    const corner = card.compact?.value || (progress !== null ? `${Math.round(progress * 100)}%` : '');
+    live.hidden = !corner || this.result.masked;
+    liveText.textContent = corner;
+    this.liveDot.hidden = true;
+    this.panelBar.hidden = progress === null || kind === 'today' || kind === 'finished' || kind === 'tts-task';
+    this.panelBarFill.style.width = `${Math.round((progress ?? 0) * 100)}%`;
+
+    this.panelBody.innerHTML = '';
+    if (this.result.masked) {
+      const lock = createDiv();
+      lock.className = 'bzhm-island-lock';
+      const ic = createSpan();
+      setIcon(ic, 'eye-off');
+      lock.append(ic, document.createTextNode(t('窗口失焦，内容先收起来')));
+      this.panelBody.appendChild(lock);
+    } else {
+      const hero = this.readerHero(entry, kind);
+      if (hero) this.panelBody.appendChild(hero);
+      const acts = this.readerActions(entry, kind);
+      if (acts) this.panelBody.appendChild(acts);
+      if (this.feedback) this.panelBody.appendChild(this.feedbackNode());
+    }
+    this.panelFoot.innerHTML = '';
+    this.el.setAttribute('aria-expanded', this.expanded ? 'true' : 'false');
+    this.fitExpanded();
+  }
+
+  private readerActions(entry: SurfaceEntry, kind: string): HTMLElement | null {
+    const actions = (entry.card.actions ?? []).slice(0, 4);
+    if (!actions.length) return null;
+    const wrap = createDiv();
+    wrap.className = `bzhm-rd-acts is-${kind}`;
+    actions.forEach((action, index) => {
+      const btn = createEl('button');
+      btn.type = 'button';
+      const primary = action.style === 'primary';
+      btn.className = `bzhm-rd-act${primary ? ' is-primary' : ''}`;
+      btn.dataset.islandAction = action.id;
+      btn.appendChild(document.createTextNode(this.confirmId === action.id ? (action.confirm || t('再点一次确认')) : action.label));
+      wrap.appendChild(btn);
+    });
+    return wrap;
+  }
+
+  private readerHero(entry: SurfaceEntry, kind: string): HTMLElement | null {
+    switch (kind) {
+      case 'reading': return this.readerReadingHero(entry, false);
+      case 'voice': return this.readerReadingHero(entry, true);
+      case 'today': return this.readerTodayHero(entry);
+      case 'week': return this.readerWeekHero(entry);
+      case 'books': return this.readerBooksHero(entry);
+      case 'tts-task': return this.readerTaskHero(entry);
+      case 'ocr': return this.readerOcrHero(entry);
+      case 'finished': return this.readerFinishedHero(entry);
+      case 'selection': return this.readerSelectionHero(entry);
+      case 'quote': return this.readerQuoteHero(entry);
+      case 'rest': return this.readerRestHero(entry);
+      case 'tonight': return this.readerTonightHero(entry);
+      default: return null;
+    }
+  }
+
+  /** 原型 .r：k / v / m 三段 */
+  private readerRows(entry: SurfaceEntry, limit = 3, offset = 0): HTMLElement {
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-rows';
+    this.rowsOf(entry.card).slice(offset, offset + limit).forEach((item) => {
+      const line = createDiv();
+      line.className = 'bzhm-rd-row';
+      const k = createSpan();
+      k.className = 'bzhm-rd-k';
+      k.textContent = item.k;
+      const v = createSpan();
+      v.className = 'bzhm-rd-v';
+      v.textContent = item.v;
+      line.append(k, v);
+      if (item.meta) {
+        const m = createSpan();
+        m.className = 'bzhm-rd-m';
+        m.textContent = item.meta;
+        line.appendChild(m);
+      }
+      wrap.appendChild(line);
+    });
+    return wrap;
+  }
+
+  private readerReadingHero(entry: SurfaceEntry, voice: boolean): HTMLElement {
+    const card = entry.card;
+    const wrap = createDiv();
+    wrap.className = `bzhm-rd-reading${voice ? ' is-voice' : ''}`;
+    if (voice) {
+      const wave = createDiv();
+      wave.className = 'bzhm-rd-wave';
+      const heights = [18, 44, 30, 62, 38, 78, 52, 24, 66, 34, 84, 46, 28, 58, 40, 72, 50, 22, 64, 36];
+      heights.forEach((height, index) => {
+        const bar = createEl('i');
+        bar.style.height = `${height}%`;
+        bar.style.animationDelay = `${index * 70}ms`;
+        wave.appendChild(bar);
+      });
+      const time = createSpan();
+      time.className = 'bzhm-rd-voice-time';
+      time.textContent = this.timerText(card);
+      const meter = createDiv();
+      meter.className = 'bzhm-rd-voice';
+      meter.append(wave, time);
+      const seg = createDiv();
+      seg.className = 'bzhm-rd-seg';
+      seg.textContent = this.rowsOf(card)[0]?.v || this.firstText(card);
+      wrap.append(meter, seg);
+      if (!seg.textContent) seg.hidden = true;
+      return wrap;
+    }
+    wrap.appendChild(this.readerRows(entry, 2));
+    return wrap;
+  }
+
+  /** 原型 01：120 圆环 + 中间分钟数 + 右侧两行文案 */
+  private readerTodayHero(entry: SurfaceEntry): HTMLElement {
+    const card = entry.card;
+    const rows = this.rowsOf(card);
+    const progress = this.progressOf(card) ?? 0;
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-today';
+    const line = createDiv();
+    line.className = 'bzhm-rd-dialwrap';
+
+    const dial = createDiv();
+    dial.className = 'bzhm-rd-dial';
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 108 108');
+    svg.setAttribute('aria-hidden', 'true');
+    const track = document.createElementNS(ns, 'circle');
+    track.setAttribute('cx', '54'); track.setAttribute('cy', '54'); track.setAttribute('r', '47');
+    track.setAttribute('fill', 'none'); track.setAttribute('stroke', 'rgba(255,255,255,.13)');
+    track.setAttribute('stroke-width', '7');
+    const fg = document.createElementNS(ns, 'circle');
+    fg.setAttribute('cx', '54'); fg.setAttribute('cy', '54'); fg.setAttribute('r', '47');
+    fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', '#C9A46B');
+    fg.setAttribute('stroke-width', '7'); fg.setAttribute('stroke-linecap', 'round');
+    fg.setAttribute('transform', 'rotate(-90 54 54)');
+    fg.setAttribute('stroke-dasharray', `${295.4 * progress} 295.4`);
+    svg.append(track, fg);
+    const mid = createDiv();
+    mid.className = 'bzhm-rd-dialtxt';
+    const big = createEl('b');
+    big.textContent = rows[0]?.k || `${Math.round(progress * 100)}`;
+    const unit = createSpan();
+    unit.textContent = rows[0]?.v || '';
+    mid.append(big, unit);
+    dial.append(svg, mid);
+
+    const side = createDiv();
+    side.className = 'bzhm-rd-dialside';
+    const copy = createEl('b');
+    copy.textContent = this.firstText(card);
+    const small = createSpan();
+    small.textContent = rows[1] ? `${rows[1].k}${rows[1].v}` : '';
+    side.append(copy, small);
+
+    line.append(dial, side);
+    wrap.append(line);
+    if (rows[2]) wrap.appendChild(this.readerRows(entry, 1, 2));
+    return wrap;
+  }
+
+  /** 原型 02：本周总分钟 + 7 根柱 + 周标签 */
+  private readerWeekHero(entry: SurfaceEntry): HTMLElement {
+    const card = entry.card;
+    const series = this.seriesOf(card);
+    const total = Math.round(series.reduce((sum, v) => sum + v, 0));
+    const max = Math.max(1, ...series);
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-week';
+
+    const top = createDiv();
+    top.className = 'bzhm-rd-metric-top';
+    const num = createEl('b');
+    num.textContent = String(total);
+    const unit = createSpan();
+    unit.textContent = '分钟';
+    top.append(num, unit);
+
+    const spark = createDiv();
+    spark.className = 'bzhm-rd-spark';
+    series.slice(0, 7).forEach((value, index) => {
+      const bar = createEl('i');
+      bar.style.height = `${Math.max(12, Math.round((value / max) * 100))}%`;
+      if (index === series.slice(0, 7).length - 1) bar.classList.add('is-last');
+      spark.appendChild(bar);
+    });
+
+    const labels = createDiv();
+    labels.className = 'bzhm-rd-spark-x';
+    ['一', '二', '三', '四', '五', '六', '日'].forEach((label) => {
+      const day = createSpan();
+      day.textContent = label;
+      labels.appendChild(day);
+    });
+
+    wrap.append(top, spark, labels);
+    return wrap;
+  }
+
+  /** 原型 03：每行 25×38 封面 + 48 宽进度条 + 百分比 */
+  private readerBooksHero(entry: SurfaceEntry): HTMLElement {
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-qrows';
+    this.rowsOf(entry.card).slice(0, 3).forEach((item) => {
+      const row = createDiv();
+      row.className = 'bzhm-rd-qrow';
+      if (item.cover) {
+        const img = createEl('img');
+        img.className = 'bzhm-rd-cover-thumb';
+        img.src = item.cover;
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        img.onerror = () => img.remove();
+        row.appendChild(img);
+      }
+      const name = createSpan();
+      name.className = 'bzhm-rd-qn';
+      name.textContent = item.k;
+      const bar = createDiv();
+      bar.className = 'bzhm-rd-qbar';
+      const fill = createEl('i');
+      fill.style.width = `${item.v || '0%'}`;
+      bar.appendChild(fill);
+      const pct = createSpan();
+      pct.className = 'bzhm-rd-qm';
+      pct.textContent = item.v;
+      row.append(name, bar, pct);
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }
+
+  /** 原型 06：轨道 + 5 节点 + 两行说明 */
+  private readerTaskHero(entry: SurfaceEntry): HTMLElement {
+    const card = entry.card;
+    const progress = this.progressOf(card) ?? 0;
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-rail';
+
+    const line = createDiv();
+    line.className = 'bzhm-rd-rail-line';
+    const fill = createEl('i');
+    fill.style.width = `${Math.round(progress * 100)}%`;
+    line.appendChild(fill);
+    const dots = createDiv();
+    dots.className = 'bzhm-rd-rail-dots';
+    for (let i = 0; i < 5; i += 1) {
+      const dot = createEl('em');
+      const at = i / 4;
+      dot.className = at < progress - 0.02 ? 'is-done' : Math.abs(at - progress) <= 0.12 ? 'is-now' : '';
+      dots.appendChild(dot);
+    }
+    wrap.append(line, dots, this.readerRows(entry, 2));
+    return wrap;
+  }
+
+  /** 原型 07：27/40 + 12 根扫描柱 + 两行说明 */
+  private readerOcrHero(entry: SurfaceEntry): HTMLElement {
+    const card = entry.card;
+    const rows = this.rowsOf(card);
+    const progress = this.progressOf(card) ?? 0;
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-ocr';
+
+    const top = createDiv();
+    top.className = 'bzhm-rd-pulse-top';
+    const num = createEl('b');
+    num.textContent = rows[0]?.k || `${Math.round(progress * 100)}%`;
+    const unit = createSpan();
+    unit.textContent = rows[0]?.v || '';
+    top.append(num, unit);
+
+    const bars = createDiv();
+    bars.className = 'bzhm-rd-pulse-bars';
+    const series = this.seriesOf(card);
+    const data = series.length ? series.slice(0, 12) : [30, 48, 22, 66, 40, 74, 34, 58, 46, 82, 38, 62];
+    const max = Math.max(1, ...data);
+    data.forEach((value, index) => {
+      const bar = createEl('i');
+      bar.style.height = `${Math.max(10, Math.round((value / max) * 100))}%`;
+      bar.style.animationDelay = `${index * 60}ms`;
+      bars.appendChild(bar);
+    });
+
+    wrap.append(top, bars, this.readerRows(entry, 2, 1));
+    return wrap;
+  }
+
+  /** 原型 08：60 圆徽章 + 读完了 + 统计行 */
+  private readerFinishedHero(entry: SurfaceEntry): HTMLElement {
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-finished';
+    const hero = createDiv();
+    hero.className = 'bzhm-rd-done-hero';
+    const badge = createDiv();
+    badge.className = 'bzhm-rd-done-badge';
+    setIcon(badge, 'award');
+    const copy = createDiv();
+    copy.className = 'bzhm-rd-done-copy';
+    const b = createEl('b');
+    b.textContent = this.firstText(entry.card) || this.titleOf(entry.card);
+    const s = createSpan();
+    s.textContent = this.subOf(entry.card);
+    copy.append(b, s);
+    hero.append(badge, copy);
+    wrap.append(hero, this.readerRows(entry, 2));
+    return wrap;
+  }
+
+  /** 原型 09：引文块 + 三个动作（按钮由 readerActions 渲染） */
+  private readerSelectionHero(entry: SurfaceEntry): HTMLElement {
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-selection';
+    const line = createDiv();
+    line.className = 'bzhm-rd-quote-line';
+    line.textContent = this.firstText(entry.card);
+    wrap.appendChild(line);
+    return wrap;
+  }
+
+  /** 原型 10：金色竖线 + 15/1.85 引文 + 来源 */
+  private readerQuoteHero(entry: SurfaceEntry): HTMLElement {
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-quote';
+    const mark = createSpan();
+    mark.className = 'bzhm-rd-quote-mark';
+    const body = createDiv();
+    body.className = 'bzhm-rd-quote-body';
+    const text = createDiv();
+    text.className = 'bzhm-rd-quote-text';
+    text.textContent = this.firstText(entry.card);
+    const src = createDiv();
+    src.className = 'bzhm-rd-quote-src';
+    src.textContent = `—— ${this.subOf(entry.card)}`;
+    body.append(text, src);
+    wrap.append(mark, body);
+    return wrap;
+  }
+
+  /** 原型 11：月亮徽章 + 两行说明 + 统计 */
+  private readerRestHero(entry: SurfaceEntry): HTMLElement {
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-rest';
+    const hero = createDiv();
+    hero.className = 'bzhm-rd-alert-hero';
+    const badge = createDiv();
+    badge.className = 'bzhm-rd-moon-badge';
+    setIcon(badge, 'moon');
+    const copy = createDiv();
+    copy.className = 'bzhm-rd-alert-copy';
+    const b = createEl('b');
+    b.textContent = this.firstText(entry.card);
+    const s = createSpan();
+    s.textContent = this.subOf(entry.card);
+    copy.append(b, s);
+    hero.append(badge, copy);
+    wrap.append(hero, this.readerRows(entry, 2));
+    return wrap;
+  }
+
+  /** 原型 12：三行 25×38 封面 + 书名/说明 + 右侧金色动作字 */
+  private readerTonightHero(entry: SurfaceEntry): HTMLElement {
+    const wrap = createDiv();
+    wrap.className = 'bzhm-rd-tonight';
+    this.rowsOf(entry.card).slice(0, 3).forEach((item) => {
+      const row = createDiv();
+      row.className = 'bzhm-rd-list-row';
+      if (item.cover) {
+        const img = createEl('img');
+        img.className = 'bzhm-rd-cover-thumb';
+        img.src = item.cover;
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        img.onerror = () => img.remove();
+        row.appendChild(img);
+      }
+      const copy = createDiv();
+      copy.className = 'bzhm-rd-list-copy';
+      const b = createEl('b');
+      b.textContent = item.k;
+      const s = createSpan();
+      s.textContent = item.meta || '';
+      copy.append(b, s);
+      const tail = createSpan();
+      tail.className = 'bzhm-rd-list-tail';
+      tail.textContent = item.v;
+      row.append(copy, tail);
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }
+
   private renderCapsule(entry: SurfaceEntry): void {
+    if (this.isReaderSkin(entry)) {
+      this.renderReaderCapsule(entry);
+      return;
+    }
     const card = entry.card;
     const scene = this.sceneOf(entry);
     const spec = sceneSpec(scene);
@@ -724,6 +1298,10 @@ export class IslandView {
   }
 
   private renderPanel(entry: SurfaceEntry): void {
+    if (this.isReaderSkin(entry)) {
+      this.renderReaderPanel(entry);
+      return;
+    }
     const card = entry.card;
     const tint = this.tintOf(entry);
     const scene = this.sceneOf(entry);
@@ -736,10 +1314,34 @@ export class IslandView {
 
     const glyph = this.el.querySelector('[data-head-glyph]') as HTMLElement;
     glyph.innerHTML = '';
-    const icon = createSpan();
-    icon.className = 'bzhm-island-glyph-ic';
-    setIcon(icon, entry.provider.icon || 'sparkles');
-    glyph.appendChild(icon);
+    glyph.classList.remove('is-cover');
+    /* 卡里带 image 块时，卡头把图标位让给封面（书封 / PDF 页缩略图） */
+    const coverIndex = this.result.masked ? -1 : card.blocks.findIndex((b) => b.type === 'image');
+    const cover = coverIndex >= 0 ? card.blocks[coverIndex] : null;
+    if (cover && cover.type === 'image') {
+      const img = createEl('img');
+      img.className = 'bzhm-island-cover';
+      img.src = cover.url;
+      img.alt = cover.alt || '';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = () => {
+        glyph.classList.remove('is-cover');
+        glyph.innerHTML = '';
+        const fallback = createSpan();
+        fallback.className = 'bzhm-island-glyph-ic';
+        setIcon(fallback, entry.provider.icon || 'sparkles');
+        glyph.appendChild(fallback);
+      };
+      glyph.classList.add('is-cover');
+      glyph.appendChild(img);
+      this.consumed.add(coverIndex);
+    } else {
+      const icon = createSpan();
+      icon.className = 'bzhm-island-glyph-ic';
+      setIcon(icon, entry.provider.icon || 'sparkles');
+      glyph.appendChild(icon);
+    }
 
     const title = this.el.querySelector('[data-head-title]') as HTMLElement;
     const sub = this.el.querySelector('[data-head-sub]') as HTMLElement;
@@ -772,6 +1374,8 @@ export class IslandView {
       : progress !== null && progress > 0 ? `${Math.round(progress * 100)}%` : this.timerText(card);
     live.hidden = scene === 'focus' || !liveLabel;
     liveText.textContent = liveLabel || t('进行中');
+    this.el.classList.remove('is-reader-panel');
+    this.liveDot.hidden = false;
     this.liveDot.style.background = card.status === 'live' ? tint : 'currentColor';
 
     this.panelBar.hidden = progress === null;
@@ -1488,7 +2092,7 @@ export class IslandView {
     const minH = sceneSpec(scene).minHeight;
     const max = Math.max(minH, Math.min(window.innerHeight - 96, 560));
     const height = Math.max(minH, Math.min(max, Math.round(wanted + 2)));
-    if (Math.abs(height - this.el.clientHeight) > 1) this.setSize(EXPANDED_W, height);
+    this.setSize(this.expandedWidth(this.current()), height);
   }
 
   private renderFoot(entry: SurfaceEntry): void {
@@ -1701,6 +2305,19 @@ export class IslandView {
         row.appendChild(p);
         return row;
       }
+      case 'image': {
+        const img = createEl('img');
+        img.className = 'bzhm-island-img';
+        img.src = block.url;
+        img.alt = block.alt || '';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        if (block.fit === 'contain') img.classList.add('is-contain');
+        img.style.aspectRatio = String(block.ratio ?? 0.72);
+        img.onerror = () => row.remove();
+        row.appendChild(img);
+        return row;
+      }
       default:
         return null;
     }
@@ -1769,7 +2386,7 @@ export class IslandView {
     this.el.classList.add('is-expanded');
     this.el.setAttribute('aria-expanded', 'true');
     this.el.querySelector('.bzhm-island-panel')?.setAttribute('aria-hidden', 'false');
-    this.setSize(EXPANDED_W, sceneSpec(this.sceneOf(this.result.active)).minHeight);
+    this.setSize(this.expandedWidth(this.result.active), this.isReaderSkin(this.result.active) ? 240 : sceneSpec(this.sceneOf(this.result.active)).minHeight);
     this.renderPanel(this.result.active);
     if (byUser) this.opts.onInteract();
     if (!byUser) this.armDwell();
@@ -1790,12 +2407,22 @@ export class IslandView {
     this.el.classList.remove('is-expanded');
     this.el.setAttribute('aria-expanded', 'false');
     this.el.querySelector('.bzhm-island-panel')?.setAttribute('aria-hidden', 'true');
-    this.setSize(this.result.active ? this.collapsedWidth(this.result.active) : COLLAPSED_IDLE, 40);
+    this.setSize(this.result.active ? this.collapsedWidth(this.result.active) : COLLAPSED_IDLE, this.collapsedHeight(this.result.active));
     if (interactive) this.opts.onCollapse();
   }
 
   private collapsedWidth(entry: SurfaceEntry): number {
+    if (this.isReaderSkin(entry)) return 260;
     return sceneSpec(this.sceneOf(entry)).compactWidth;
+  }
+
+  private collapsedHeight(entry: SurfaceEntry | null): number {
+    return entry && this.isReaderSkin(entry) ? 48 : 40;
+  }
+
+  private expandedWidth(entry: SurfaceEntry | null): number {
+    if (entry && this.isReaderSkin(entry)) return Math.min(430, Math.max(300, window.innerWidth - 24));
+    return EXPANDED_W;
   }
 
   private cycle(): void {

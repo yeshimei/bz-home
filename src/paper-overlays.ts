@@ -1009,7 +1009,7 @@ export class PaperOverlay {
 
     clone.style.width = `${width}px`;
 
-    return `<div class="bzhm-island-preview" role="img" aria-label="${t('灵动岛实时预览')}">${clone.outerHTML}</div>`;
+    return `<div class="bzhm-island-preview" role="img"><span class="bzhm-sr-only">${t('灵动岛实时预览')}</span>${clone.outerHTML}</div>`;
   }
 
   private islandPreviewFallback(live: ArbiterResult, on: boolean): string {
@@ -1029,7 +1029,7 @@ export class PaperOverlay {
           <span class="bzhm-island-div"></span>
           <span class="bzhm-island-sub">${escapeHtml(idleText)}</span>
         </div>`;
-    return `<div class="bzhm-island-preview" role="img" aria-label="${t('灵动岛实时预览')}">
+    return `<div class="bzhm-island-preview" role="img"><span class="bzhm-sr-only">${t('灵动岛实时预览')}</span>
       <div class="bzhm-island is-preview ${isCard ? 'is-card' : 'is-idle'}" data-style="${style}" data-scene="${scene}" data-status="${active?.card.status || 'idle'}" aria-hidden="true" style="--tint:${escapeHtml(tint)};width:${width}px;height:40px">
         <i class="bzhm-island-tint" aria-hidden="true"></i>
         <i class="bzhm-island-sheen" aria-hidden="true"></i>
@@ -1137,6 +1137,7 @@ export class PaperOverlay {
         <span class="bzhm-island-master-copy"><b>${t('状态卡上岛')}</b><span>${t('关掉后所有应用暂停上岛，细化设置保留。')}</span></span>
         ${this.switchHTML('island-enabled', this.plugin.islandEnabled, t('状态卡上岛总开关'))}
       </div>
+      ${this.islandSettingRow('island-privacy', '失焦打码', '窗口失焦时，所有卡片的正文打码', this.plugin.islandPrivacy, !this.plugin.islandEnabled)}
       <div class="bzhm-island-filter-row">
         <div class="bzhm-island-filters" role="group" aria-label="${t('应用筛选')}">
           ${this.islandFilterHTML('all', t('全部'), apps.length)}
