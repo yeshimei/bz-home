@@ -1882,7 +1882,8 @@ export default class BzHomePlugin extends Plugin {
 
   /** 目标还在不在：命令查命令表、文件查库、链接始终算在、功能入口查入口表 */
   private targetAlive(entry: BzHomeEntry): boolean {
-    const target = entry.target;
+    // 自动发现的 BZ 入口只带扁平 command、没有 target：走 targetOf 回退，否则全被误判失效
+    const target = targetOf(entry);
     if (!target) return false;
     if (target.kind === 'link') return !!target.url;
     if (target.kind === 'command') {
