@@ -5,12 +5,14 @@
  * 样式统一走 bzhm-mdl-layer / bzhm-mdl-card，不再往 body 上挂原生 .modal-container。
  */
 import type { App } from 'obsidian';
+import { bindMaskDismiss } from './mask-dismiss';
 
 export class PaperModal {
   protected app: App;
   protected layer: HTMLElement | null = null;
   protected card: HTMLElement | null = null;
   private readonly cardClass: string;
+  private unbindMask: (() => void) | null = null;
 
   constructor(app: App, cardClass = '') {
     this.app = app;
@@ -33,7 +35,7 @@ export class PaperModal {
     this.layer = layer;
     this.card = card;
     document.body.appendChild(layer);
-    layer.addEventListener('click', this.onClick);
+    this.unbindMask = bindMaskDismiss(layer, () => this.close());
     document.addEventListener('keydown', this.onKey, true);
     this.onOpen();
     queueMicrotask(() => this.focusFirst());
@@ -51,8 +53,9 @@ export class PaperModal {
   protected onClose(): void {}
 
   private teardown(): void {
+    this.unbindMask?.();
+    this.unbindMask = null;
     if (this.layer) {
-      this.layer.removeEventListener('click', this.onClick);
       this.layer.remove();
     }
     document.removeEventListener('keydown', this.onKey, true);
@@ -68,10 +71,6 @@ export class PaperModal {
       root.querySelector<HTMLElement>('button:not(:disabled), input, select, textarea');
     target?.focus();
   }
-
-  private onClick = (evt: MouseEvent): void => {
-    if (evt.target === this.layer) this.close();
-  };
 
   private onKey = (evt: KeyboardEvent): void => {
     if (evt.key === 'Escape') {

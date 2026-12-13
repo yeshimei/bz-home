@@ -1273,7 +1273,7 @@ export class PaperOverlay {
   }
 
   private entriesPaneHTML(): string {
-    const all = this.plugin.registry.all();
+    const all = this.plugin.orderedEntries();
     const rows = all.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const sub = entrySubText(e);

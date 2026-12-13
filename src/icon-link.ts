@@ -30,6 +30,7 @@ import { setHtml } from './ui/dom';
 import type { IndexEntry } from './vault-index';
 import { debounce } from './vault-index';
 import { allIconIds, hydrateIconSlots, iconSlotHtml as iconSlot } from './icon-catalog';
+import { bindMaskDismiss } from './mask-dismiss';
 
 function esc(s: unknown): string {
   return (typeof s === 'string' || typeof s === 'number' ? String(s) : '')
@@ -360,6 +361,7 @@ export class IconLinkOverlay {
   private onSaved?: () => void;
 
   private layer: HTMLElement | null = null;
+  private unbindMask: (() => void) | null = null;
   private query = '';
   private iconQuery = '';
   private target: EntryTarget | null = null;
@@ -407,6 +409,7 @@ export class IconLinkOverlay {
     layer.addEventListener('click', this.onLayerClick);
     layer.addEventListener('input', this.onLayerInput);
     layer.addEventListener('scroll', this.onLayerScroll, true);
+    this.unbindMask = bindMaskDismiss(layer, () => this.close());
     document.addEventListener('keydown', this.onLayerKey, true);
     hydrateIconSlots(layer);
     window.setTimeout(() => {
@@ -417,6 +420,8 @@ export class IconLinkOverlay {
   close(): void {
     this.searchLater.cancel();
     this.iconSearchLater.cancel();
+    this.unbindMask?.();
+    this.unbindMask = null;
     if (this.layer) {
       this.layer.removeEventListener('click', this.onLayerClick);
       this.layer.removeEventListener('input', this.onLayerInput);
@@ -718,10 +723,6 @@ export class IconLinkOverlay {
     const target = evt.target as HTMLElement | null;
     if (!target) return;
 
-    if (target === this.layer) {
-      this.close();
-      return;
-    }
     if (target.closest('[data-mdl-close], [data-il-cancel]')) {
       evt.preventDefault();
       this.close();

@@ -11,6 +11,7 @@ import { brandHtml, iconHtml } from './panel';
 import type { BzrAnnouncement, BzrL10n } from './data/bzr-data';
 import { locale, t } from './i18n';
 import { setHtml } from './ui/dom';
+import { bindMaskDismiss } from './mask-dismiss';
 
 export interface AnnouncementOptions {
   app: App;
@@ -91,9 +92,12 @@ export function showAnnouncement(opts: AnnouncementOptions): void {
     img.addEventListener('error', () => img.classList.add('bzhm-ann-img--broken'), { once: true });
   }
   let closed = false;
+  let unbindMask: (() => void) | null = null;
   const close = (): void => {
     if (closed) return;
     closed = true;
+    unbindMask?.();
+    unbindMask = null;
     window.removeEventListener('keydown', onKey, true);
     layer.remove();
     if (previous?.isConnected) previous.focus();
@@ -123,8 +127,9 @@ export function showAnnouncement(opts: AnnouncementOptions): void {
   };
   layer.addEventListener('click', (e) => {
     const el = e.target as HTMLElement;
-    if (el.closest('[data-ann-close]') || el === layer) close();
+    if (el.closest('[data-ann-close]')) close();
   });
+  unbindMask = bindMaskDismiss(layer, close);
   window.addEventListener('keydown', onKey, true);
   window.setTimeout(() => layer.querySelector<HTMLElement>('[data-ann-close]')?.focus(), 30);
 }

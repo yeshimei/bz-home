@@ -15,6 +15,7 @@ import { brandHtml, iconHtml } from './panel';
 import { t } from './i18n';
 import { VIDEO_URL } from './data/plugin-update';
 import { setHtml } from './ui/dom';
+import { bindMaskDismiss } from './mask-dismiss';
 
 export type ActivationKind = 'beta' | 'patron';
 
@@ -276,6 +277,7 @@ export interface ActivationGateOptions {
 export class ActivationGate {
   private layer: HTMLElement | null = null;
   private onKey: ((e: KeyboardEvent) => void) | null = null;
+  private unbindMask: (() => void) | null = null;
 
   constructor(private readonly opts: ActivationGateOptions) {}
 
@@ -373,9 +375,7 @@ export class ActivationGate {
       }
     });
     layer.querySelector('[data-act-close]')?.addEventListener('click', () => this.dismiss());
-    layer.addEventListener('click', (e) => {
-      if (e.target === layer) this.dismiss();
-    });
+    this.unbindMask = bindMaskDismiss(layer, () => this.dismiss());
     // Esc / 点遮罩都能关。关掉后插件仍是未激活状态，命令里随时能再打开。
     this.onKey = (e: KeyboardEvent): void => {
       if (!this.layer || e.key !== 'Escape') return;
@@ -412,6 +412,8 @@ export class ActivationGate {
 
   /** activated = true 表示是输对码之后的关闭，不再回 onDismiss */
   destroy(activated = false): void {
+    this.unbindMask?.();
+    this.unbindMask = null;
     if (this.onKey) window.removeEventListener('keydown', this.onKey, true);
     this.onKey = null;
     this.layer?.remove();

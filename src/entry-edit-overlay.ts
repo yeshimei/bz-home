@@ -11,6 +11,7 @@ import { iconHtml } from './panel';
 import { setHtml } from './ui/dom';
 import { allIconIds, hydrateIconSlots, iconSlotHtml } from './icon-catalog';
 import { debounce } from './vault-index';
+import { bindMaskDismiss } from './mask-dismiss';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const PALETTE = ['#E67341', '#C9A46B', '#7C5CD6', '#5F7F57', '#3F6FA8', '#B4553F', '#8A7A5E', '#6E56CF'];
@@ -122,6 +123,7 @@ export class EntryRowMenu {
 export class EntryDeleteDialog {
   private layer: HTMLElement | null = null;
   private onConfirm: (() => void) | null = null;
+  private unbindMask: (() => void) | null = null;
 
   open(name: string, onConfirm: () => void): void {
     this.close();
@@ -138,6 +140,7 @@ export class EntryDeleteDialog {
     document.body.appendChild(layer);
     this.layer = layer;
     layer.addEventListener('click', this.onClick);
+    this.unbindMask = bindMaskDismiss(layer, () => this.close());
     document.addEventListener('keydown', this.onKey, true);
     layer.querySelector<HTMLElement>('[data-ee-confirm-cancel]')?.focus();
   }
@@ -145,6 +148,8 @@ export class EntryDeleteDialog {
   close(): void {
     if (!this.layer) return;
     this.layer.removeEventListener('click', this.onClick);
+    this.unbindMask?.();
+    this.unbindMask = null;
     document.removeEventListener('keydown', this.onKey, true);
     this.layer.remove();
     this.layer = null;
@@ -154,7 +159,7 @@ export class EntryDeleteDialog {
   private onClick = (evt: MouseEvent): void => {
     const target = evt.target as HTMLElement | null;
     if (!target) return;
-    if (target === this.layer || target.closest('[data-ee-confirm-cancel]')) {
+    if (target.closest('[data-ee-confirm-cancel]')) {
       this.close();
       return;
     }
@@ -190,6 +195,7 @@ export class EntryEditOverlay {
   private onDone?: (saved: boolean) => void;
 
   private layer: HTMLElement | null = null;
+  private unbindMask: (() => void) | null = null;
   private nameValue = '';
   private descValue = '';
   private iconValue = '';
@@ -222,6 +228,10 @@ export class EntryEditOverlay {
     layer.addEventListener('click', this.onClick);
     layer.addEventListener('input', this.onInput);
     layer.addEventListener('scroll', this.onScroll, true);
+    this.unbindMask = bindMaskDismiss(layer, () => {
+      this.close();
+      this.onDone?.(false);
+    });
     document.addEventListener('keydown', this.onKey, true);
     hydrateIconSlots(layer);
     this.refreshIcons();
@@ -231,6 +241,8 @@ export class EntryEditOverlay {
 
   close(): void {
     this.iconSearchLater.cancel();
+    this.unbindMask?.();
+    this.unbindMask = null;
     if (this.layer) {
       this.layer.removeEventListener('click', this.onClick);
       this.layer.removeEventListener('input', this.onInput);
@@ -368,11 +380,6 @@ export class EntryEditOverlay {
   private onClick = (evt: MouseEvent): void => {
     const target = evt.target as HTMLElement | null;
     if (!target) return;
-    if (target === this.layer) {
-      this.close();
-      this.onDone?.(false);
-      return;
-    }
     if (target.closest('[data-ee-cancel]')) {
       evt.preventDefault();
       this.close();

@@ -769,16 +769,21 @@ export default class BzHomePlugin extends Plugin {
     this.scheduleSave();
   }
 
-  /** 这份副本实际显示的入口：全局注册表减去本副本隐藏的 id */
-  entriesFor(copyId: string): BzHomeEntry[] {
-    const hidden = new Set(this.getCopyData(copyId).hidden || []);
-    const list = this.registry.list().filter((e) => !hidden.has(e.id));
+  /** 全部入口按用户排位排好（含本副本隐藏的）：设置页与面板共用同一套顺序 */
+  orderedEntries(): BzHomeEntry[] {
+    const list = this.registry.all();
     const order = this.data.entryOrder || [];
     if (!order.length) return list;
     const rank = new Map(order.map((id, i) => [id, i]));
     // 稳定排序：用户排过的按用户顺序，没排过的保持原 order（新装的入口落在末尾）
     return list.sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER)
       - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+  }
+
+  /** 这份副本实际显示的入口：全局注册表减去本副本隐藏的 id */
+  entriesFor(copyId: string): BzHomeEntry[] {
+    const hidden = new Set(this.getCopyData(copyId).hidden || []);
+    return this.orderedEntries().filter((e) => !hidden.has(e.id));
   }
 
   /** 设置页「入口」拖动排序后写回；全局生效，所有副本的入口列同步重画 */

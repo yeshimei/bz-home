@@ -11,6 +11,7 @@ import { iconHtml, shapesForUi } from './panel';
 import { allIconIds, hydrateIconSlots, iconSlotHtml } from './icon-catalog';
 import { setHtml } from './ui/dom';
 import { kindLabel, type HostKind } from './host/host';
+import { bindMaskDismiss } from './mask-dismiss';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const PALETTE = ['#E67341', '#C9A46B', '#7C5CD6', '#5F7F57', '#3F6FA8', '#B4553F', '#8A7A5E', '#6E56CF'];
@@ -141,6 +142,7 @@ export class CopyEditOverlay {
   private copyId: string;
   private onDone: () => void;
   private layer: HTMLElement | null = null;
+  private unbindMask: (() => void) | null = null;
   private name = '';
   private icon = '';
   private color = '#E67341';
@@ -184,6 +186,10 @@ export class CopyEditOverlay {
     this.layer = layer;
     layer.addEventListener('click', this.onClick);
     layer.addEventListener('input', this.onInput);
+    this.unbindMask = bindMaskDismiss(layer, () => {
+      this.close();
+      this.onDone();
+    });
     document.addEventListener('keydown', this.onKey, true);
     hydrateIconSlots(layer);
     this.updatePreview();
@@ -198,6 +204,8 @@ export class CopyEditOverlay {
 
   close(): void {
     if (!this.layer) return;
+    this.unbindMask?.();
+    this.unbindMask = null;
     this.layer.removeEventListener('click', this.onClick);
     this.layer.removeEventListener('input', this.onInput);
     document.removeEventListener('keydown', this.onKey, true);
@@ -335,7 +343,7 @@ export class CopyEditOverlay {
   private onClick = (evt: MouseEvent): void => {
     const target = evt.target as HTMLElement | null;
     if (!target) return;
-    if (target === this.layer || target.closest('[data-copy-edit-cancel]')) {
+    if (target.closest('[data-copy-edit-cancel]')) {
       evt.preventDefault();
       this.close();
       this.onDone();
