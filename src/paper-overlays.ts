@@ -9,7 +9,7 @@ import type BzHomePlugin from './main';
 import { entryGlyphHtml, hasIcon, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
 import { EntryDeleteDialog, EntryEditOverlay, EntryRowMenu } from './entry-edit-overlay';
-import { aboutPageHTML, type AboutState, type AboutView, type LogView, type PageLinks } from './pages';
+import { aboutPageHTML, type AboutState, type AboutView, type PageLinks } from './pages';
 import { t } from './i18n';
 import { REPO_URL, RELEASES_URL, VIDEO_URL } from './data/plugin-update';
 import { isBzMainEntry, type EntryTargetKind } from './registry';
@@ -128,9 +128,8 @@ export class PaperOverlay {
   private islandFilter: 'all' | 'builtin' | 'third' = 'all';
   private islandRevokeConfirm = false;
   private islandFootTimer = 0;
-  /** 设置页「关于」的内部二级页 / 更新日志的视图与版本下标 */
+  /** 设置页「关于」的内部二级页 / 更新日志的版本下标 */
   private aboutView: AboutView = 'home';
-  private logView: LogView = 'log';
   private logIndex = 0;
   private settingsScroll = 0;
   private addResultsScroll = 0;
@@ -215,9 +214,8 @@ export class PaperOverlay {
   }
 
   /** 直接落到「关于」的某个二级页：更新提示 / 首开日志都走这里 */
-  openAbout(view: AboutView = 'home', logView: LogView = 'log'): void {
+  openAbout(view: AboutView = 'home'): void {
     this.aboutView = view;
-    this.logView = logView;
     this.logIndex = 0;
     this.openSettings('about', null, { quiet: true });
   }
@@ -842,7 +840,6 @@ export class PaperOverlay {
     return {
       version: this.plugin.manifest.version,
       view: this.aboutView,
-      logView: this.logView,
       logIndex: this.logIndex,
       latest: update.latest,
       checking: update.checking,
@@ -1597,21 +1594,12 @@ export class PaperOverlay {
     const go = target.closest<HTMLElement>('[data-abt-go]');
     if (go) {
       const view = (go.dataset.abtGo || 'home') as AboutView;
-      const logView = go.dataset.logView as LogView | undefined;
       this.aboutView = view === 'log' || view === 'support' ? view : 'home';
-      if (logView) this.logView = logView;
       this.renderSettings();
       return;
     }
     if (target.closest('[data-abt-back]')) {
       this.aboutView = 'home';
-      this.renderSettings();
-      return;
-    }
-    const logView = target.closest<HTMLElement>('[data-log-view]');
-    if (logView) {
-      this.logView = (logView.dataset.logView || 'log') as LogView;
-      this.aboutView = 'log';
       this.renderSettings();
       return;
     }

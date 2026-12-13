@@ -547,7 +547,7 @@ export default class BzHomePlugin extends Plugin {
         window.open(`${REPO_URL}/releases/tag/${encodeURIComponent(latest)}`, '_blank', 'noopener');
         return;
       }
-      this.activeRuntime()?.paper.openAbout('log', 'log');
+      this.activeRuntime()?.paper.openAbout('log');
     }
   }
 
@@ -563,7 +563,7 @@ export default class BzHomePlugin extends Plugin {
     if (seen === version) return;
     this.data.changelogSeen = version;
     this.scheduleSave();
-    if (hasRelease(version)) this.activeRuntime()?.paper.openAbout('log', 'log');
+    if (hasRelease(version)) this.activeRuntime()?.paper.openAbout('log');
   }
 
   /** 公告：按 id 只弹一次，过期由 currentAnnouncement 过滤 */
