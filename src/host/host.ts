@@ -41,7 +41,7 @@ function installTabGuard(): void {
   const headerOf = (target: EventTarget | null): HTMLElement | null => {
     const el = target as Element | null;
     if (!el || typeof el.closest !== 'function') return null;
-    const header = el.closest<HTMLElement>('.workspace-tab-header[data-bzhm-host-tab="1"]');
+    const header = el.closest<HTMLElement>('.workspace-tab-header[data-bz-home-tab="1"]');
     return header && tabGuardOwners.has(header) ? header : null;
   };
   const ownerOf = (el: HTMLElement): HostManager | undefined => tabGuardOwners.get(el);
@@ -197,8 +197,12 @@ export class HostManager {
   private dragPaperRect: { x: number; y: number; w: number; h: number } | null = null;
   /** 纸片当前宽高/圆角：宽高只在落点切换时写，move 帧只动 transform */
   private paperMetrics: { w: number; h: number; radius: string } | null = null;
-  /** 首次拖动引导：提示条 2 秒后收起的定时器 */
+  /** 首次拖动引导：提示与横杠常显的清理 */
   private gripHintTimer = 0;
+  /** 浮窗横杠感应：默认隐藏，接近只提透明度，贴上才居中放大 */
+  private gripState: 'hidden' | 'near' | 'hover' = 'hidden';
+  private gripHideTimer = 0;
+  private gripMoveHandler: ((e: PointerEvent) => void) | null = null;
   /** 弹层离场动画定时器：先加 --leaving 再摘 DOM */
   private popLeaveTimer = 0;
   /** 长按面板空白处移动浮窗：按住计时与手势状态 */
@@ -292,6 +296,9 @@ export class HostManager {
       }
     };
     window.addEventListener('resize', this.resizeHandler);
+    // 横杠的接近感应：只算浮窗，靠指针坐标驱动透明度与放大，不动面板布局
+    this.gripMoveHandler = (e: PointerEvent) => this.onGripMove(e);
+    document.addEventListener('pointermove', this.gripMoveHandler, { passive: true });
   }
 
   private get viewType(): string {
@@ -2183,24 +2190,27 @@ export class HostManager {
     return this.plugin.getCopyData(this.copyId) as HostData;
   }
 
-  /** 前 3 次打开：grip 常显 60%，下方浮一条 2 秒提示；成功拖过一次后永久收起 */
+  /** 每个副本第一次打开：横杠常显一次 + 浮出「拖到任意落点」提示；拖过一次后不再出现 */
   private armGripHint(): void {
     if (Platform.isMobile || this.disposed) return;
-    /* 侧栏 / 标签页里的面板很窄，浮条会压住头行；这些形态靠 grip 的 title 提示即可 */
+    /* 侧栏 / 标签页里的面板很窄，气泡会压住头行；这些形态靠横杠本身即可 */
     if (this.kind !== 'float') return;
     if (this.hintData.gripHintDone) return;
     const root = this.panel.get();
     if (!root) return;
     const opens = (this.hintData.gripOpens ?? 0) + 1;
-    if (opens > 3) return;
     this.plugin.patchCopy(this.copyId, { gripOpens: opens });
+    // 每份副本只在第一次打开时主动提示；之后回到「接近才渐显」
+    if (opens > 1) return;
+    const grip = root.querySelector<HTMLElement>('.bzhm-grip');
+    if (grip) grip.style.opacity = '.62';
+    grip?.classList.remove('bzhm-grip--hover');
+    this.gripState = 'hidden';
     this.ensureGripTip(root);
-    root.classList.add('bzhm-host-grip-hint', 'bzhm-host-grip-hint-tip');
-    if (this.gripHintTimer) window.clearTimeout(this.gripHintTimer);
-    this.gripHintTimer = window.setTimeout(() => {
-      this.gripHintTimer = 0;
-      root.classList.remove('bzhm-host-grip-hint-tip');
-    }, 2000);
+    root.classList.add('bzhm-host-grip-hint');
+    // 浮窗贴顶时气泡会出屏，改为落在面板内部顶行
+    const tip = root.querySelector<HTMLElement>('.bzhm-host-grip-tip');
+    tip?.classList.toggle('bzhm-host-grip-tip--inside', root.getBoundingClientRect().top < 84);
   }
 
   private ensureGripTip(root: HTMLElement): HTMLElement {
@@ -2208,9 +2218,11 @@ export class HostManager {
     if (!tip) {
       tip = createDiv();
       tip.className = 'bzhm-host-grip-tip';
-      tip.textContent = t('拖住这里，停靠到任意位置');
       root.appendChild(tip);
     }
+    setHtml(tip, '<span class="bzhm-tip-ic"><i></i></span>'
+      + `<span class="bzhm-tip-tx"><b>${t('按住横杠，拖到任意落点')}</b>`
+      + `<span>${t('左栏 · 底栏 · 灵动岛 · 贴边')}</span></span>`);
     return tip;
   }
 
@@ -2220,6 +2232,73 @@ export class HostManager {
     this.plugin.patchCopy(this.copyId, { gripHintDone: true });
     const root = this.panel.get();
     root?.classList.remove('bzhm-host-grip-hint', 'bzhm-host-grip-hint-tip');
+    const grip = root?.querySelector<HTMLElement>('.bzhm-grip');
+    grip?.classList.remove('bzhm-grip--hover');
+    grip?.style.setProperty('opacity', '0');
+    this.gripState = 'hidden';
+  }
+
+  /** 指针移动：椭圆感应区（上方宽、下方窄），进入 / 退出用不同阈值；接近只插值透明度 */
+  private onGripMove(e: PointerEvent): void {
+    if (this.disposed || Platform.isMobile || this.drag) return;
+    if (this.kind !== 'float') return;
+    const root = this.panel.get();
+    if (!root?.isConnected || !this.isVisible()) return;
+    const grip = root.querySelector<HTMLElement>('.bzhm-grip');
+    const bar = grip?.querySelector<HTMLElement>('.bzhm-grip-bar');
+    if (!grip || !bar) return;
+    const rect = bar.getBoundingClientRect();
+    const dx = e.clientX - (rect.left + rect.width / 2);
+    const dy = e.clientY - (rect.top + rect.height / 2);
+    const hint = root.classList.contains('bzhm-host-grip-hint');
+    const hover = Math.abs(dx) < 26 && Math.abs(dy) < 18;
+
+    if (hover) {
+      this.cancelGripHide();
+      grip.classList.add('bzhm-grip--hover');
+      grip.style.opacity = hint ? '.95' : '1';
+      this.gripState = 'hover';
+      return;
+    }
+    grip.classList.remove('bzhm-grip--hover');
+    if (hint) {
+      grip.style.opacity = '.62';
+      this.gripState = 'hidden';
+      return;
+    }
+
+    const ry = dy < 0 ? 110 : 48;
+    const ellipse = (dx * dx) / (220 * 220) + (dy * dy) / (ry * ry);
+    const inside = (this.gripState === 'near' || this.gripState === 'hover')
+      ? ellipse < 1.35
+      : ellipse < 0.92;
+    if (inside) {
+      this.cancelGripHide();
+      this.gripState = 'near';
+      const k = Math.min(1, Math.max(0, (1 - Math.sqrt(ellipse)) / 0.78));
+      const sm = k * k * (3 - 2 * k);
+      grip.style.opacity = (0.05 + 0.53 * sm).toFixed(3);
+      return;
+    }
+    this.scheduleGripHide(grip);
+  }
+
+  private cancelGripHide(): void {
+    if (this.gripHideTimer) {
+      window.clearTimeout(this.gripHideTimer);
+      this.gripHideTimer = 0;
+    }
+  }
+
+  private scheduleGripHide(grip: HTMLElement): void {
+    if (this.gripState === 'hidden' || this.gripHideTimer) return;
+    // 边缘来回晃：先等 280ms 再熄灭
+    this.gripHideTimer = window.setTimeout(() => {
+      this.gripHideTimer = 0;
+      grip.classList.remove('bzhm-grip--hover');
+      grip.style.opacity = '0';
+      this.gripState = 'hidden';
+    }, 280);
   }
 
   beginDrag(e: PointerEvent, fromTabHeader = false, fromCompact = false, sourceEl?: HTMLElement | null): void {
@@ -2227,6 +2306,14 @@ export class HostManager {
     if (e.type === 'pointerdown' && e.button !== 0) return;
     const root = this.panel.ensure();
     if (!root) return;
+    // 开始拖动即收掉首开提示：引导结束
+    if (!fromCompact && !fromTabHeader && root.classList.contains('bzhm-host-grip-hint')) {
+      root.classList.remove('bzhm-host-grip-hint');
+      const hintGrip = root.querySelector<HTMLElement>('.bzhm-grip');
+      hintGrip?.classList.remove('bzhm-grip--hover');
+      hintGrip?.style.setProperty('opacity', '0');
+      this.gripState = 'hidden';
+    }
     this.markActive();
     // 标签头还要负责「点击激活」、缩略形态还要负责「点击展开」，pointerdown 不能拦
     if (!fromTabHeader && !fromCompact) {
@@ -2914,6 +3001,11 @@ export class HostManager {
       this.saveTimer = null;
     }
     if (this.gripHintTimer) window.clearTimeout(this.gripHintTimer);
+    if (this.gripHideTimer) window.clearTimeout(this.gripHideTimer);
+    if (this.gripMoveHandler) {
+      document.removeEventListener('pointermove', this.gripMoveHandler);
+      this.gripMoveHandler = null;
+    }
     if (this.popLeaveTimer) window.clearTimeout(this.popLeaveTimer);
     if (this.dragRaf) window.cancelAnimationFrame(this.dragRaf);
     this.removeEsc();

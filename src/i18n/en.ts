@@ -174,6 +174,8 @@ export const EN: Record<string, string> = {
     'Drag: float / left / right / tab / bottom bar / island',
   '拖住顶部横杠，可停靠到任意落点': 'Drag the top bar to dock anywhere',
   '拖住这里，停靠到任意位置': 'Drag here to dock anywhere',
+  '按住横杠，拖到任意落点': 'Hold the bar and drag to any target',
+  '左栏 · 底栏 · 灵动岛 · 贴边': 'Left · bottom · island · edge',
   '拖到落点停靠': 'Drop to dock',
   '松手停靠': 'Release to dock',
   '拖动标签换形态': 'Drag the tab to change form',

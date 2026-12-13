@@ -194,17 +194,31 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
 }
 .bzhm-grip-bar {
   display: block;
-  width: 40px;
+  width: 34px;
   height: 4px;
   border-radius: 999px;
   background: var(--line-strong);
-  transition: width var(--bzhm-dur-1), background var(--bzhm-dur-1);
+  transform: scale(1, 1);
+  transform-origin: center;
+  transition: transform var(--bzhm-dur-2, 220ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
+              background var(--bzhm-dur-2, 220ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1));
+  will-change: transform, opacity;
 }
+/* 侧栏 / 标签页等非浮窗形态沿用旧的悬停显示；浮窗由接近感应接管 */
 .bzhm-panel:hover .bzhm-grip { opacity: 1; }
-.bzhm-host-host--float .bzhm-panel .bzhm-grip { opacity: .6; }
-.bzhm-host-host--float .bzhm-panel .bzhm-grip:hover { opacity: 1; }
-.bzhm-host-host--float .bzhm-panel .bzhm-grip:hover .bzhm-grip-bar { width: 56px; background: var(--dim); }
+.bzhm-host-host--float .bzhm-panel .bzhm-grip { opacity: 0; }
+.bzhm-host-host--float .bzhm-grip.bzhm-grip--hover { opacity: 1; }
+.bzhm-host-host--float .bzhm-grip.bzhm-grip--hover .bzhm-grip-bar {
+  transform: scale(1.25, 1.1);
+  background: var(--dim);
+}
 .bzhm-grip:active { cursor: grabbing; }
+body[data-bzhm-motion="off"] .bzhm-grip,
+body[data-bzhm-motion="off"] .bzhm-grip-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .bzhm-grip,
+  .bzhm-grip-bar { transition: none; }
+}
 /* 给读屏留的名字；不做成 Obsidian / 原生 tooltip，拖拽时不会在旧位置冒提示 */
 .bzhm-sr {
   position: absolute;
@@ -4031,37 +4045,102 @@ body[data-bzhm-motion="off"] .bzhm-host-host--pop--leaving { animation-name: bzh
 }
 .bzhm-host-pop-layer .bzhm-grip { opacity: .6; }
 
-/* ---------- 首次拖动引导：前几次打开 grip 常显，下方浮一条提示 ---------- */
-.bzhm-host-grip-hint .bzhm-grip { opacity: .6; }
-.bzhm-host-grip-tip {
-  display: none;
+/* ---------- 首次拖动引导：每个副本第一次打开时横杠常显一次 ---------- */
+.bzhm-host-host--float.bzhm-host-grip-hint .bzhm-grip { opacity: .62; }
+.bzhm-host-grip-hint .bzhm-grip { opacity: .62; }
+.bzhm-host-grip-hint .bzhm-grip-bar { transform: scale(1.5, 1.08); }
+.bzhm-host-grip-hint .bzhm-grip.bzhm-grip--hover { opacity: .95; }
+.bzhm-host-grip-hint .bzhm-grip.bzhm-grip--hover .bzhm-grip-bar { transform: scale(1.68, 1.16); }
+/* 呼吸光晕：以横杠为中心向外扩一圈 */
+.bzhm-host-grip-hint .bzhm-grip::before {
+  content: "";
   position: absolute;
-  top: 16px;
   left: 50%;
-  transform: translateX(-50%);
+  top: 2px;
+  width: 64px;
+  height: 14px;
+  margin-left: -32px;
+  border-radius: 999px;
+  opacity: 0;
+  animation: bzhm-grip-halo 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes bzhm-grip-halo {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(122, 107, 214, .18); opacity: .55; }
+  50% { box-shadow: 0 0 0 9px rgba(122, 107, 214, 0); opacity: 1; }
+}
+body[data-bzhm-motion="off"] .bzhm-host-grip-hint .bzhm-grip::before { animation: none; opacity: .8; }
+@media (prefers-reduced-motion: reduce) {
+  .bzhm-host-grip-hint .bzhm-grip::before { animation: none; opacity: .8; }
+}
+
+/* 提示气泡：浮在面板上方，圆角白卡 + 下方指向横杠的小箭头 */
+.bzhm-host-grip-tip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  position: absolute;
+  top: -64px;
+  left: 50%;
+  transform: translate(-50%, 6px);
   z-index: 6;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--ink2, var(--dim));
-  background: var(--card, var(--surface));
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 5px 10px;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, .12);
+  padding: 10px 13px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--card, var(--surface));
+  box-shadow: 0 14px 36px -22px rgba(60, 50, 30, .45);
+  opacity: 0;
+  transition: opacity .28s var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
+              transform .28s var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1));
 }
-.bzhm-host-grip-hint-tip .bzhm-host-grip-tip {
+.bzhm-host-grip-tip--inside { top: 16px; }
+.bzhm-host-grip-tip--inside::after { display: none; }
+.bzhm-host-grip-tip .bzhm-tip-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--bg2, #ece5d6);
+}
+.bzhm-host-grip-tip .bzhm-tip-ic i {
   display: block;
-  animation: bzhm-tip-in var(--bzhm-dur-2, 200ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)) both;
+  width: 16px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--dim);
 }
-@keyframes bzhm-tip-in {
-  from { opacity: 0; transform: translate(-50%, -4px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+.bzhm-host-grip-tip .bzhm-tip-tx b {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  color: var(--ink);
 }
-body[data-bzhm-motion="off"] .bzhm-host-grip-tip { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .bzhm-host-grip-tip { animation: none; }
+.bzhm-host-grip-tip .bzhm-tip-tx span {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+.bzhm-host-grip-tip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: var(--card, var(--surface));
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transform: translateX(-50%) rotate(45deg);
+}
+.bzhm-host-grip-hint .bzhm-host-grip-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 /* 正文跟随：原型 noteSink / noteSettleR·L */

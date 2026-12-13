@@ -186,17 +186,31 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
 }
 .bzhm-grip-bar {
   display: block;
-  width: 40px;
+  width: 34px;
   height: 4px;
   border-radius: 999px;
   background: var(--line-strong);
-  transition: width var(--bzhm-dur-1), background var(--bzhm-dur-1);
+  transform: scale(1, 1);
+  transform-origin: center;
+  transition: transform var(--bzhm-dur-2, 220ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1)),
+              background var(--bzhm-dur-2, 220ms) var(--bzhm-ease-out, cubic-bezier(.22,.8,.24,1));
+  will-change: transform, opacity;
 }
+/* 侧栏 / 标签页等非浮窗形态沿用旧的悬停显示；浮窗由接近感应接管 */
 .bzhm-panel:hover .bzhm-grip { opacity: 1; }
-.bzhm-host-host--float .bzhm-panel .bzhm-grip { opacity: .6; }
-.bzhm-host-host--float .bzhm-panel .bzhm-grip:hover { opacity: 1; }
-.bzhm-host-host--float .bzhm-panel .bzhm-grip:hover .bzhm-grip-bar { width: 56px; background: var(--dim); }
+.bzhm-host-host--float .bzhm-panel .bzhm-grip { opacity: 0; }
+.bzhm-host-host--float .bzhm-grip.bzhm-grip--hover { opacity: 1; }
+.bzhm-host-host--float .bzhm-grip.bzhm-grip--hover .bzhm-grip-bar {
+  transform: scale(1.25, 1.1);
+  background: var(--dim);
+}
 .bzhm-grip:active { cursor: grabbing; }
+body[data-bzhm-motion="off"] .bzhm-grip,
+body[data-bzhm-motion="off"] .bzhm-grip-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .bzhm-grip,
+  .bzhm-grip-bar { transition: none; }
+}
 /* 给读屏留的名字；不做成 Obsidian / 原生 tooltip，拖拽时不会在旧位置冒提示 */
 .bzhm-sr {
   position: absolute;
