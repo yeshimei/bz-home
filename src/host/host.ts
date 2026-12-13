@@ -476,7 +476,10 @@ export class HostManager {
     // 首开也按视口收敛：小视口下标题、关闭/设置钮与右下 resize 把手都必须留在视口内
     this.applyFloatSize(root, this.displayFloatSize());
     // 移动端整屏，桌面留下的坐标不能再用（否则会把面板推出屏幕）
-    if (!Platform.isMobile && this.floatPos) this.applyFloatPos(root, this.clampFloatPos(root, this.floatPos));
+    if (!Platform.isMobile && this.floatPos) {
+      this.floatPos = this.clampFloatPos(root, this.floatPos);
+      this.applyFloatPos(root, this.floatPos);
+    }
     else {
       root.classList.remove('bzhm-host-host--positioned');
       root.style.removeProperty('left');
@@ -757,9 +760,13 @@ export class HostManager {
 
   /** 恢复记忆位置时夹回视口：换过显示器 / 改过缩放后，旧坐标可能整块落在屏幕外 */
   private clampFloatPos(root: HTMLElement, pos: { x: number; y: number }): { x: number; y: number } {
-    const r = root.getBoundingClientRect();
-    const w = r.width || 840;
-    const h = r.height || 600;
+    // 用面板自己的尺寸：浮窗根（fixed）在部分布局下会撑到视口宽，
+    // 拿根的 rect 会把 574 宽的面板当成整屏，坐标被夹到最左边。
+    const panel = root.querySelector<HTMLElement>('.bzhm-panel');
+    const styleW = panel ? parseFloat(panel.style.width) : NaN;
+    const styleH = panel ? parseFloat(panel.style.height) : NaN;
+    const w = Number.isFinite(styleW) && styleW >= 300 ? styleW : (panel?.offsetWidth || 840);
+    const h = Number.isFinite(styleH) && styleH >= 260 ? styleH : (panel?.offsetHeight || 600);
     const maxX = Math.max(8, window.innerWidth - w - 8);
     const maxY = Math.max(8, window.innerHeight - h - 8);
     return {
@@ -914,8 +921,7 @@ export class HostManager {
     const home = createEl('button');
     home.type = 'button';
     home.className = 'bzhm-host-bottom-home bzhm-host-pop-trigger';
-    home.setAttribute('aria-label', t('入口'));
-    setHtml(home, '<span class="bzhm-host-tdots"><i></i><i></i><i></i></span>');
+    setHtml(home, `<span class="bzhm-sr">${t('入口')}</span><span class="bzhm-host-tdots"><i></i><i></i><i></i></span>`);
     home.addEventListener('click', (ev) => {
       ev.stopPropagation();
       if (!this.clickAllowed()) return;
@@ -1868,7 +1874,9 @@ export class HostManager {
     el.classList.add('bzhm-host-draggable');
     this.applyPinnedState();
     el.setAttribute('draggable', 'false');
-    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', t('入口（拖动换形态）'));
+    if (!el.classList.contains('bzhm-host-bottom-home') && !el.getAttribute('aria-label')) {
+      el.setAttribute('aria-label', t('入口（拖动换形态）'));
+    }
     el.removeAttribute('title');
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
@@ -2872,12 +2880,12 @@ export class HostManager {
   /* ==================== 持久化 ==================== */
 
   private persist(): void {
-    if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
-      const data: HostData = { kind: this.kind, float: this.floatPos, floatSize: this.floatSize };
-      this.plugin.patchCopy(this.copyId, data);
-    }, 250);
+    }
+    const data: HostData = { kind: this.kind, float: this.floatPos, floatSize: this.floatSize };
+    this.plugin.patchCopy(this.copyId, data);
   }
 
   /** 切 tab 时把「右上角图标」补到新的激活视图 */
@@ -2895,6 +2903,7 @@ export class HostManager {
 
   /** 插件卸载：摘掉所有自绘宿主 */
   dispose(): void {
+    this.persist();
     this.disposed = true;
     this.dragCleanup?.();
     this.dragCleanup = null;

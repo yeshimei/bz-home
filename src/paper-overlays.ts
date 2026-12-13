@@ -821,7 +821,7 @@ export class PaperOverlay {
       </div>
       <div class="bzhm-mdl-foot">
         <span class="bzhm-set-footnote" data-set-footnote></span>
-        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-mdl-close>${t('完成')}</button></div>
+      </div>
     </div>`;
   }
 
@@ -2018,7 +2018,7 @@ export class PaperOverlay {
     });
   }
 
-  /** 换语言后外壳（标题 / 左侧导航 / 完成 / 关闭）也要跟着换，正文由 renderSettings 重绘 */
+  /** 换语言后外壳（标题 / 左侧导航 / 关闭）也要跟着换，正文由 renderSettings 重绘 */
   private syncSettingsChrome(): void {
     const layer = this.layer;
     if (!layer) return;
@@ -2046,8 +2046,6 @@ export class PaperOverlay {
         if (count) count.textContent = String(this.plugin.copies.size);
       }
     });
-    const done = layer.querySelector<HTMLElement>('.bzhm-mdl-foot .bzhm-mdl-btn--primary');
-    if (done) done.textContent = t('完成');
     const close = layer.querySelector<HTMLElement>('.bzhm-mdl-x');
     if (close) close.setAttribute('aria-label', t('关闭'));
     layer.querySelector<HTMLElement>('.bzhm-set-nav')?.setAttribute('aria-label', t('设置分组'));

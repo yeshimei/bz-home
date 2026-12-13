@@ -573,7 +573,6 @@ export class Panel {
     if (entriesLbl) entriesLbl.textContent = t('入口');
     const tlLbl = root.querySelector<HTMLElement>('.bzhm-tl-head .bzhm-lbl');
     if (tlLbl) tlLbl.textContent = t('时间线');
-    root.querySelector<HTMLElement>('.bzhm-entries')?.setAttribute('aria-label', t('入口'));
   }
 
   /**
@@ -678,7 +677,7 @@ export class Panel {
     const color = e.color || 'var(--accent)';
 
     row.classList.toggle('bzhm-erow--dim', dim);
-    row.title = e.hideDesc ? e.name : (e.desc || e.name);
+    row.removeAttribute('title');
 
     const dot = row.querySelector<HTMLElement>('.bzhm-dot');
     dot?.classList.toggle('bzhm-dot--on', hot);
@@ -748,7 +747,7 @@ export class Panel {
                 <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="${t('添加入口')}">${icon('plus', 13)}</button>
               </div>
             </div>
-            <div class="bzhm-entries bzhm-noscroll" aria-label="${t('入口')}"></div>
+            <div class="bzhm-entries bzhm-noscroll"></div>
             <div class="bzhm-meta">
               <span class="bzhm-live bzhm-live--off" data-meta-dot aria-hidden="true"></span>
               <span class="bzhm-meta-t" data-meta-t>${t('今天还没有动静')}</span>

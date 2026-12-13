@@ -3492,6 +3492,9 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
   transform: translate(-50%, -50%);
   left: 50%;
   top: 50%;
+  /* 宽度收到面板本身：否则 fixed 根会撑到视口宽，恢复坐标时按整屏算，位置被夹到左边 */
+  width: fit-content;
+  height: fit-content;
 }
 
 /* 与原型默认一致：840×600；尺寸由浏览器内联到面板上，左下 / 右下角隐藏把手可拉 */
