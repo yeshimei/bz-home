@@ -7,16 +7,6 @@
  * ============================================================ */
 import { brandHtml, iconHtml } from './panel';
 import { RELEASES, type Release } from './releases';
-import {
-  HOME_ROADMAP_FALLBACK,
-  currentBzrData,
-  feedbackCommitUrl,
-  safeFeedbackUrl,
-  type BzrFeedback,
-  type RoadmapItem,
-  type RoadmapState,
-  type RoadmapTheme,
-} from './data/bzr-data';
 import { currentPatrons, patronsStatus, type Patron } from './data/patrons';
 import { formatRewardDate } from './data/reward';
 import { hasUpdate } from './data/plugin-update';
@@ -24,12 +14,10 @@ import { locale, t } from './i18n';
 import { REWARD_CODE } from './reward-code';
 
 export type AboutView = 'home' | 'log' | 'support';
-export type LogView = 'log' | 'roadmap' | 'feature' | 'bug';
 
 export interface AboutState {
   version: string;
   view: AboutView;
-  logView: LogView;
   logIndex: number;
   latest: string;
   checking: boolean;
@@ -89,7 +77,6 @@ function noteText(note: { zh: string; en: string }): string {
 
 export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
   const patronCount = currentPatrons().length;
-  const roadmapCount = roadmapThemes().reduce((n, th) => n + th.items.length, 0);
   const logCount = RELEASES.length;
   const canUpdate = Boolean(s.latest && hasUpdate(s.version, s.latest));
   const updateLine = s.failed && !s.checking
@@ -127,12 +114,6 @@ export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
         <span class="bzhm-pg-cell-ic bzhm-pg-cell-ic--heart">${svg(IC.heart, 16)}</span>
         <span class="bzhm-pg-cell-t"><b>${t('支持作者')}</b></span>
         <span class="bzhm-pg-cell-n">${patronCount || ''}</span>
-        <span class="bzhm-pg-cell-go">${iconHtml('chevRight', 12)}</span>
-      </button>
-      <button type="button" class="bzhm-pg-cell" data-abt-go="log" data-log-view="roadmap">
-        <span class="bzhm-pg-cell-ic">${iconHtml('graph', 16)}</span>
-        <span class="bzhm-pg-cell-t"><b>${t('路线图')}</b></span>
-        <span class="bzhm-pg-cell-n">${roadmapCount || ''}</span>
         <span class="bzhm-pg-cell-go">${iconHtml('chevRight', 12)}</span>
       </button>
     </div>
@@ -207,129 +188,14 @@ function changelogHTML(s: AboutState, links: PageLinks): string {
       </div>`;
 }
 
-/* ---------------- 路线图 ---------------- */
-
-function stateLabel(state: RoadmapState): string {
-  if (state === 'done') return t('已做');
-  if (state === 'doing') return t('在做');
-  return t('计划');
-}
-
-function roadmapThemes(): RoadmapTheme[] {
-  const data = currentBzrData();
-  const mine = data.roadmap
-    .map((theme) => ({
-      ...theme,
-      items: theme.items.filter((it) => it.plugin === 'home'),
-    }))
-    .filter((theme) => theme.items.length > 0)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  // 远程数据还没补上首页条目时用内置兜底，测试版也不至于空着
-  return mine.length ? mine : HOME_ROADMAP_FALLBACK;
-}
-
-function roadmapItemHTML(it: RoadmapItem): string {
-  const fb = it.fb;
-  const href = fb?.href ? safeFeedbackUrl(fb.href) : null;
-  const label = fb?.label ? esc(t(fb.label)) : '';
-  const fbHTML = href
-    ? `<a class="bzhm-road-fb" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${label || t('进展')} ↗</a>`
-    : label
-      ? `<span class="bzhm-road-fb">${label}</span>`
-      : '';
-  return `<div class="bzhm-road-item bzhm-road-item--${it.state}">
-    <span class="bzhm-road-dot bzhm-road-dot--${it.state}" title="${stateLabel(it.state)}" aria-label="${stateLabel(it.state)}"></span>
-    <span class="bzhm-road-t">${esc(t(it.title))}</span>
-    ${fbHTML}
-  </div>`;
-}
-
-function roadmapHTML(): string {
-  const themes = roadmapThemes();
-  if (!themes.length) {
-    return `<div class="bzhm-pg-empty">${t('路线图还没拉到。联网后会自动补上，也可以稍后再打开这一页。')}</div>`;
-  }
-  return `<div class="bzhm-pg-road">
-    <p class="bzhm-pg-hint">${t('按主题排。状态点：绿=已做，琥珀=在做，灰=计划。右侧标签是它落地或讨论的位置。')}</p>
-    ${themes.map((theme) => `<section class="bzhm-road-theme">
-      <h4 class="bzhm-road-thead"><i class="bzhm-road-swatch" style="background:${esc(theme.color || 'var(--accent)')}"></i>${esc(t(theme.theme))}<span>${t('{n} 项', { n: theme.items.length })}</span></h4>
-      <div class="bzhm-road-list">${theme.items.map(roadmapItemHTML).join('')}</div>
-    </section>`).join('')}
-  </div>`;
-}
-
-/* ---------------- 反馈 ---------------- */
-
-function feedbackStateLabel(state: string | undefined): string {
-  switch (state) {
-    case 'accepted': return t('已采纳');
-    case 'rejected': return t('暂不做');
-    case 'done': return t('已做');
-    case 'doing': return t('在做');
-    case 'invalid': return t('无效');
-    default: return t('已收到');
-  }
-}
-
-function feedbackItemHTML(it: BzrFeedback): string {
-  const commit = feedbackCommitUrl(it);
-  const href = it.href ? safeFeedbackUrl(it.href) : null;
-  const link = href || (commit ? safeFeedbackUrl(commit) : null);
-  const scheme = link ? `<a class="bzhm-fb-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${t('查看')} ↗</a>` : '';
-  const date = it.submittedAt ? esc(it.submittedAt) : '';
-  return `<div class="bzhm-fb-item">
-    <span class="bzhm-fb-state bzhm-fb-state--${esc(it.state || 'accepted')}">${feedbackStateLabel(it.state)}</span>
-    <span class="bzhm-fb-t">${esc(it.summary || it.title || '')}</span>
-    <span class="bzhm-fb-meta">${esc(date)}${scheme}</span>
-  </div>`;
-}
-
-function homeFeedback(kind: 'feature' | 'bug'): BzrFeedback[] {
-  const group = (currentBzrData().feedback || []).find((g) => g.key === kind);
-  return (group?.items || []).filter((it) => it.plugin === 'home' || it.domain === 'home');
-}
-
-function feedbackHTML(kind: 'feature' | 'bug'): string {
-  const items = homeFeedback(kind);
-  if (!items.length) {
-    return `<div class="bzhm-pg-empty">${kind === 'feature'
-      ? t('还没有功能建议。发到 QQ 频道或 GitHub issue 的都会被收进来。')
-      : t('还没有问题反馈。遇到问题在 QQ 频道或 GitHub issue 里说一声。')}</div>`;
-  }
-  return `<div class="bzhm-pg-fb">
-    <p class="bzhm-pg-hint">${kind === 'feature'
-      ? t('按提交时间倒序；状态由作者标注。')
-      : t('按提交时间倒序；已修的在提交链接里能看到改动。')}</p>
-    <div class="bzhm-fb-list">${items.map(feedbackItemHTML).join('')}</div>
-  </div>`;
-}
-
 /* ---------------- 日志页外壳 ---------------- */
 
 export function logHTML(s: AboutState, links: PageLinks): string {
-  const views: Array<{ id: LogView; label: string; count: number }> = [
-    { id: 'log', label: t('更新日志'), count: RELEASES.length },
-    { id: 'roadmap', label: t('路线图'), count: roadmapThemes().reduce((n, th) => n + th.items.length, 0) },
-    { id: 'feature', label: t('功能建议'), count: homeFeedback('feature').length },
-    { id: 'bug', label: t('问题反馈'), count: homeFeedback('bug').length },
-  ];
-  const view = s.logView;
-  const body = view === 'roadmap'
-    ? roadmapHTML()
-    : view === 'feature'
-      ? feedbackHTML('feature')
-      : view === 'bug'
-        ? feedbackHTML('bug')
-        : null;
   return `<div class="bzhm-pg bzhm-pg-log">
     <div class="bzhm-pg-nav">
       <button type="button" class="bzhm-pg-back" data-abt-back>${iconHtml('chevLeft', 13)}${t('关于')}</button>
-      <div class="bzhm-pg-views" role="tablist">
-        ${views.map((v) => `<button type="button" role="tab" aria-selected="${view === v.id}" class="bzhm-pg-view${view === v.id ? ' bzhm-is-on' : ''}" data-log-view="${v.id}">${v.label}${v.count ? `<i>${v.count}</i>` : ''}</button>`).join('')}
-      </div>
     </div>
-    ${body ? `<div class="bzhm-pg-body bzhm-pg-body--box bzhm-noscroll">${body}</div>`
-      : `<div class="bzhm-pg-body bzhm-pg-body--chgn bzhm-noscroll"><div class="bzhm-pg-chgn">${changelogHTML(s, links)}</div></div>`}
+    <div class="bzhm-pg-body bzhm-pg-body--chgn bzhm-noscroll"><div class="bzhm-pg-chgn">${changelogHTML(s, links)}</div></div>
   </div>`;
 }
 
