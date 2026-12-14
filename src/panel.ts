@@ -483,7 +483,6 @@ export class Panel {
 
     if (!items.length) {
       this.tlKeys.clear();
-      list.classList.add('bzhm-tl-list--empty');
       list.replaceChildren();
       if (pending) {
         setHtml(list, `<div class="bzhm-tl-empty bzhm-tl-empty--loading">`
@@ -495,7 +494,6 @@ export class Panel {
       }
       list.scrollTop = 0;
     } else {
-      list.classList.remove('bzhm-tl-list--empty');
       const html: string[] = [];
       const nextKeys = new Set<string>();
       const streaming = pending && !this.selectedDay;

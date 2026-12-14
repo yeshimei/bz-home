@@ -207,6 +207,8 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
 /* 侧栏 / 标签页等非浮窗形态沿用旧的悬停显示；浮窗由接近感应接管 */
 .bzhm-panel:hover .bzhm-grip { opacity: 1; }
 .bzhm-host-host--float .bzhm-panel .bzhm-grip { opacity: 0; }
+/* 接近感应：透明度由 --bzhm-grip-o 插值，悬停类压在最上面 */
+.bzhm-host-host--float .bzhm-grip.bzhm-grip--near { opacity: var(--bzhm-grip-o, .05); }
 .bzhm-host-host--float .bzhm-grip.bzhm-grip--hover { opacity: 1; }
 .bzhm-host-host--float .bzhm-grip.bzhm-grip--hover .bzhm-grip-bar {
   transform: scale(1.25, 1.1);

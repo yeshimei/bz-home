@@ -29,6 +29,72 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '0.2.1',
+    date: '2026-12-14',
+    add: [
+      {
+        k: { zh: '时间线日晷', en: 'Timeline sundial' },
+        t: {
+          zh: '时间线顶部换成 24 小时刻度带，当天的动静按时间落点，日头写件数与首末时刻。',
+          en: 'The timeline head is now a 24-hour band: today’s activity lands at its time, and the day head shows the count with first and last times.',
+        },
+      },
+      {
+        k: { zh: '横杠渐显', en: 'Fading grip' },
+        t: {
+          zh: '浮窗横杠默认收起，指针靠近才淡入，悬停时居中放大。',
+          en: 'The float grip stays hidden until the pointer comes near; hovering centres and enlarges it.',
+        },
+      },
+    ],
+    imp: [
+      {
+        k: { zh: '设置收尾', en: 'Settings footer' },
+        t: {
+          zh: '设置层去掉右下「完成」，改由右上关闭与 Esc 收起。',
+          en: 'The settings layer drops the Done button; close it from the top-right × or Esc.',
+        },
+      },
+      {
+        k: { zh: '入口排序', en: 'Shared entry order' },
+        t: {
+          zh: '面板与设置页共用一套入口排序，位置不再对不上。',
+          en: 'The panel and settings share one entry order, so positions no longer disagree.',
+        },
+      },
+    ],
+    fix: [
+      {
+        k: { zh: '遮罩关闭', en: 'Mask click' },
+        t: {
+          zh: '弹层点遮罩即可关闭，拖动后松手不再误关。',
+          en: 'Clicking the mask closes overlays; releasing a drag on it no longer closes them by mistake.',
+        },
+      },
+      {
+        k: { zh: '浮窗位置', en: 'Float position' },
+        t: {
+          zh: '重开浮窗回到上次的位置，不再被夹到最左边。',
+          en: 'Reopening the float returns to its last position instead of snapping to the far left.',
+        },
+      },
+      {
+        k: { zh: '失效误标', en: 'False invalid flag' },
+        t: {
+          zh: '自动发现的 bz 入口不再被判成「失效」，装了插件就能正常打开。',
+          en: 'Auto-discovered bz entries are no longer flagged invalid; they open normally once the plugin is installed.',
+        },
+      },
+      {
+        k: { zh: '岛内按钮', en: 'Island buttons' },
+        t: {
+          zh: '灵动岛卡片上的小部件按钮不再被原生皮肤压住，浅色卡片上也能看清。',
+          en: 'Widget buttons on island cards are no longer covered by the native skin and stay legible on light cards.',
+        },
+      },
+    ],
+  },
+  {
     version: '0.2.0',
     date: '2026-12-13',
     add: [

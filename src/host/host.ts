@@ -2204,8 +2204,7 @@ export class HostManager {
     // 每份副本只在第一次打开时主动提示；之后回到「接近才渐显」
     if (opens > 1) return;
     const grip = root.querySelector<HTMLElement>('.bzhm-grip');
-    if (grip) grip.style.opacity = '.62';
-    grip?.classList.remove('bzhm-grip--hover');
+    if (grip) this.setGripState(grip, 'hidden');
     this.gripState = 'hidden';
     this.ensureGripTip(root);
     root.classList.add('bzhm-host-grip-hint');
@@ -2232,11 +2231,17 @@ export class HostManager {
     if (this.hintData.gripHintDone) return;
     this.plugin.patchCopy(this.copyId, { gripHintDone: true });
     const root = this.panel.get();
-    root?.classList.remove('bzhm-host-grip-hint', 'bzhm-host-grip-hint-tip');
+    root?.classList.remove('bzhm-host-grip-hint');
     const grip = root?.querySelector<HTMLElement>('.bzhm-grip');
-    grip?.classList.remove('bzhm-grip--hover');
-    grip?.style.setProperty('opacity', '0');
+    if (grip) this.setGripState(grip, 'hidden');
     this.gripState = 'hidden';
+  }
+
+  /** 横杠三态：hidden / hover / near；near 的插值透明度写进 --bzhm-grip-o，样式由 CSS 类接管 */
+  private setGripState(grip: HTMLElement, state: 'hidden' | 'hover' | 'near', nearOpacity?: number): void {
+    grip.classList.toggle('bzhm-grip--hover', state === 'hover');
+    grip.classList.toggle('bzhm-grip--near', state === 'near');
+    grip.style.setProperty('--bzhm-grip-o', state === 'near' && nearOpacity !== undefined ? nearOpacity.toFixed(3) : '');
   }
 
   /** 指针移动：椭圆感应区（上方宽、下方窄），进入 / 退出用不同阈值；接近只插值透明度 */
@@ -2256,14 +2261,12 @@ export class HostManager {
 
     if (hover) {
       this.cancelGripHide();
-      grip.classList.add('bzhm-grip--hover');
-      grip.style.opacity = hint ? '.95' : '1';
+      this.setGripState(grip, 'hover');
       this.gripState = 'hover';
       return;
     }
-    grip.classList.remove('bzhm-grip--hover');
     if (hint) {
-      grip.style.opacity = '.62';
+      this.setGripState(grip, 'hidden');
       this.gripState = 'hidden';
       return;
     }
@@ -2278,7 +2281,7 @@ export class HostManager {
       this.gripState = 'near';
       const k = Math.min(1, Math.max(0, (1 - Math.sqrt(ellipse)) / 0.78));
       const sm = k * k * (3 - 2 * k);
-      grip.style.opacity = (0.05 + 0.53 * sm).toFixed(3);
+      this.setGripState(grip, 'near', 0.05 + 0.53 * sm);
       return;
     }
     this.scheduleGripHide(grip);
@@ -2296,8 +2299,7 @@ export class HostManager {
     // 边缘来回晃：先等 280ms 再熄灭
     this.gripHideTimer = window.setTimeout(() => {
       this.gripHideTimer = 0;
-      grip.classList.remove('bzhm-grip--hover');
-      grip.style.opacity = '0';
+      this.setGripState(grip, 'hidden');
       this.gripState = 'hidden';
     }, 280);
   }
@@ -2311,8 +2313,7 @@ export class HostManager {
     if (!fromCompact && !fromTabHeader && root.classList.contains('bzhm-host-grip-hint')) {
       root.classList.remove('bzhm-host-grip-hint');
       const hintGrip = root.querySelector<HTMLElement>('.bzhm-grip');
-      hintGrip?.classList.remove('bzhm-grip--hover');
-      hintGrip?.style.setProperty('opacity', '0');
+      if (hintGrip) this.setGripState(hintGrip, 'hidden');
       this.gripState = 'hidden';
     }
     this.markActive();
