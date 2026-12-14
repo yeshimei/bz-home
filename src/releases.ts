@@ -33,6 +33,20 @@ export const RELEASES: Release[] = [
     date: '2026-12-14',
     add: [
       {
+        k: { zh: '岛上阅读皮肤', en: 'Island reading skin' },
+        t: {
+          zh: 'bz Reader 的卡片上岛换成专属皮肤，阅读、今日、本周、群岛、听书、预生成、扫描、读完、选词、金句、久读、今晚 12 组场景各有收起胶囊与展开卡。',
+          en: 'bz Reader cards get their own island skin: reading, today, week, books, listening, pre-generate, scan, finished, selection, quote, long read and tonight — 12 scenes, each with a capsule and an expanded card.',
+        },
+      },
+      {
+        k: { zh: '书封与尾巴', en: 'Covers and tails' },
+        t: {
+          zh: '卡片能带书封，群岛与今晚每行带小封面；收起胶囊右侧按状态显示百分比、圆环、细条、圆点、对勾、箭头或感叹号。',
+          en: 'Cards can carry a book cover, and every row in books and tonight shows a thumbnail; the capsule tail shows a percentage, ring, bar, dots, check, arrow or exclamation as the case fits.',
+        },
+      },
+      {
         k: { zh: '时间线日晷', en: 'Timeline sundial' },
         t: {
           zh: '时间线顶部换成 24 小时刻度带，当天的动静按时间落点，日头写件数与首末时刻。',
