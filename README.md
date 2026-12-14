@@ -23,6 +23,10 @@
   <p><sub><b>简体中文</b> · <a href="#english">English</a></sub></p>
 
   <p><img src="docs/images/intro.gif" width="720" alt="bz home 片头：拖动面板换 11 种形态，收进灵动岛，点开小组件"></p>
+
+  <p><sub>bz Reader 上岛</sub></p>
+
+  <p><img src="docs/images/reader-island.webp" width="720" alt="bz Reader 上岛：今日目标、本周阅读、多书在岛、阅读封面、听书遥控、整本预生成、扫描识别、读完一本、选词 AI、金句、久读提醒、今晚读什么"></p>
 </div>
 
 ## 它做什么
