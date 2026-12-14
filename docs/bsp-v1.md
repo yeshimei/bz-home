@@ -127,6 +127,12 @@ interface SurfaceCard {
     | 'review' | 'agent' | 'publish' | 'alert' | 'queue' | 'minimal';
                             // 场景模板；缺省 auto，host 按 blocks 推导
   blocks: SurfaceBlock[];   // 最多 12 个
+  compact?: {               // 收起胶囊的文案与右侧小图；不改展开卡，缺省由 host 推导
+    title?: string;         // ≤ 48 字
+    sub?: string;           // ≤ 64 字
+    tail?: 'pct' | 'ring' | 'bar' | 'dots' | 'check' | 'arrow' | 'alert';
+    value?: string;         // pct / bar / dots / alert 的具体值（bar 传 0–100），≤ 24 字
+  };
   actions?: SurfaceAction[];// 卡底按钮，最多 4 个
   extensions?: Record<string, unknown>; // 宿主不认识就忽略
 }
@@ -195,20 +201,25 @@ id 规则：`^[a-z0-9][a-z0-9._-]{1,47}$`。
 
 ## 4. Block
 
-九种块，全部有长度 / 数量上限。**未知块必须降级成 `text`**，这是协议对旧宿主的唯一硬要求。
+十种块，全部有长度 / 数量上限。**未知块必须降级成 `text`**，这是协议对旧宿主的唯一硬要求。
 
 ```ts
 type SurfaceBlock =
   | { type: 'title'; text: string; sub?: string }
   | { type: 'progress'; value: number; label?: string; indeterminate?: boolean }
   | { type: 'timer'; mode: 'up' | 'down'; since?: number; seconds?: number; running?: boolean; label?: string }
-  | { type: 'rows'; items: { k: string; v: string; mono?: boolean; meta?: string; state?: 'done' | 'active' | 'idle' | 'warn' }[] }
+  | { type: 'rows'; items: { k: string; v: string; mono?: boolean; meta?: string; cover?: string; state?: 'done' | 'active' | 'idle' | 'warn' }[] }
   | { type: 'controls'; actions: SurfaceAction[] }
   | { type: 'form'; fields: FormField[]; submit: SurfaceAction }
   | { type: 'series'; label?: string; values: number[]; caption?: string }
   | { type: 'badge'; text: string; tone?: 'ok' | 'warn' | 'info' }
+  | { type: 'image'; url: string; text?: string; alt?: string; ratio?: number; fit?: 'cover' | 'contain' }
   | { type: 'text'; text: string; dim?: boolean };
 ```
+
+`image` 与 `rows[].cover` 只收 http(s) / `app://` / `data:image`（≤ 200 KB）三种地址，其余按 `text` 降级；
+`image` 没写 `text` 且地址不安全时整块丢弃。`ratio` 限 0.3–3，缺省 0.72。
+发图时同时带 `text` 作回退文案，旧宿主把 `image` 降级成 `text` 后还能显示书名。
 
 上限：每块文本 240 字（title 80 / badge 32 / 行值 64），`rows` 最多 8 行，
 `series` 最多 14 根柱，`form` 最多 4 个字段，`controls` 最多 4 个动作。

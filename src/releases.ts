@@ -35,8 +35,8 @@ export const RELEASES: Release[] = [
       {
         k: { zh: '岛上阅读皮肤', en: 'Island reading skin' },
         t: {
-          zh: 'bz Reader 的卡片上岛换成专属皮肤，阅读、今日、本周、群岛、听书、预生成、扫描、读完、选词、金句、久读、今晚 12 组场景各有收起胶囊与展开卡。',
-          en: 'bz Reader cards get their own island skin: reading, today, week, books, listening, pre-generate, scan, finished, selection, quote, long read and tonight — 12 scenes, each with a capsule and an expanded card.',
+          zh: 'bz reader 的卡片上岛换成专属皮肤，阅读、今日、本周、群岛、听书、预生成、扫描、读完、选词、金句、久读、今晚 12 组场景各有收起胶囊与展开卡。',
+          en: 'bz reader cards get their own island skin: reading, today, week, books, listening, pre-generate, scan, finished, selection, quote, long read and tonight — 12 scenes, each with a capsule and an expanded card.',
         },
       },
       {

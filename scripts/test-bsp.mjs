@@ -142,6 +142,45 @@ test('rows 的 state 只收四个语义值，未知值丢掉', () => {
   assert.equal(rows.items[2].state, undefined);
 });
 
+test('rows 的封面只认白名单地址', () => {
+  const rows = proto.normalizeBlock({
+    type: 'rows',
+    items: [
+      { k: '书', v: '60%', cover: 'https://example.com/a.jpg' },
+      { k: '坏', v: '1%', cover: 'javascript:alert(1)' },
+    ],
+  });
+  assert.equal(rows.items[0].cover, 'https://example.com/a.jpg');
+  assert.equal(rows.items[1].cover, undefined);
+});
+
+test('image 块：白名单、ratio 夹紧、坏图降级成 text', () => {
+  const ok = proto.normalizeBlock({ type: 'image', url: 'https://example.com/c.png', text: '书名', ratio: 9 });
+  assert.equal(ok.type, 'image');
+  assert.equal(ok.ratio, 3);
+  const bad = proto.normalizeBlock({ type: 'image', url: 'javascript:alert(1)', text: '书名' });
+  assert.deepEqual(bad, { type: 'text', text: '书名', dim: true });
+  assert.equal(proto.normalizeBlock({ type: 'image', url: 'javascript:alert(1)' }), null);
+});
+
+test('compact 只收已知 tail，并截断文案', () => {
+  const card = proto.normalizeCard({
+    key: 'k',
+    status: 'live',
+    blocks: [],
+    compact: { title: 'x'.repeat(80), sub: '读《书》', tail: 'ring', value: '60%' },
+  }, provider());
+  assert.equal(card.compact.title.length, 48);
+  assert.equal(card.compact.tail, 'ring');
+  const bad = proto.normalizeCard({
+    key: 'k2',
+    status: 'live',
+    blocks: [],
+    compact: { tail: 'hologram' },
+  }, provider());
+  assert.equal(bad.compact, undefined);
+});
+
 test('SceneKit 覆盖所有 layout，且 44px 呼吸点只有 minimal', () => {
   assert.deepEqual(kit.missingSceneLayouts(), []);
   assert.equal(kit.sceneSpec('minimal').compactWidth, 44);

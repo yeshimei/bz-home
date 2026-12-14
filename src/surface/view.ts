@@ -639,14 +639,16 @@ export class IslandView {
       return span;
     }
     if (tail === 'ring') {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      /* Obsidian 的类型声明里没有 createSvg，这里跟同文件日晷一样走 ns 常量 */
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
       svg.setAttribute('viewBox', '0 0 36 36');
       svg.setAttribute('class', 'bzhm-rd-mini-ring');
-      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      const bg = document.createElementNS(ns, 'circle');
       bg.setAttribute('cx', '18'); bg.setAttribute('cy', '18'); bg.setAttribute('r', '15');
       bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', 'rgba(255,255,255,.16)');
       bg.setAttribute('stroke-width', '3');
-      const fg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      const fg = document.createElementNS(ns, 'circle');
       fg.setAttribute('cx', '18'); fg.setAttribute('cy', '18'); fg.setAttribute('r', '15');
       fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', '#C9A46B');
       fg.setAttribute('stroke-width', '3');
@@ -1138,6 +1140,13 @@ export class IslandView {
     this.el.style.setProperty('--tint-ink', tint);
 
     const iconName = entry.provider.icon || 'sparkles';
+    /* reader 皮肤把图标位换成了书封：切到别的域时必须把这个壳摘干净，
+       否则图标同名的下一个域会继承 .is-cover，svg 被藏掉只剩空框 */
+    if (icon.classList.contains('is-cover')) {
+      icon.classList.remove('is-cover');
+      icon.innerHTML = '';
+      this.lastIcon = '';
+    }
     if (iconName !== this.lastIcon) {
       this.lastIcon = iconName;
       icon.innerHTML = '';
