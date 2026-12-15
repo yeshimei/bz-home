@@ -138,4 +138,6 @@ ribbon / 状态栏 / 页眉图标）。完整面板头行的形态图标是 11 �
   可用 `BZ_HOME_VAULT_DIR` 覆盖）
 - 样式：`node scripts/build-css.mjs`
 - 类型：`node node_modules/typescript/bin/tsc --noEmit`
+- 测试：`npm test`（vitest，`tests/**/*.test.ts`；obsidian 用 `tests/mocks/obsidian.ts` 桩）
+- 覆盖率：`npm run test:coverage`（v8，报告在 `coverage/`，不入库；门禁要求行/语句/函数 ≥80%、分支 ≥75%）
 - 真机：`node C:\Users\PC\.agents\skills\obsidian-visual-test\scripts\obs-test.mjs`

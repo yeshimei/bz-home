@@ -29,6 +29,9 @@ docs/images/shots/
 # README 展示用片头动图：唯一放行的 gif，由 video/out/intro15-video.mp4 转出
 !docs/images/intro.gif
 
+# 测试覆盖率报告
+coverage/
+
 # 激活码签发私钥：绝不入库
 patron-signing-key.json
 *-secrets/

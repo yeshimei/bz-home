@@ -1,0 +1,403 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Platform } from 'obsidian';
+import { Panel, type PanelApi } from '../src/panel';
+import { t } from '../src/i18n';
+
+function entry(id: string, name: string, over: Record<string, unknown> = {}) {
+  return {
+    id,
+    owner: 'user',
+    name,
+    desc: '',
+    target: { kind: 'entry', entryId: id },
+    ...over,
+  } as never;
+}
+
+function api(over: Partial<PanelApi> = {}): PanelApi {
+  return {
+    entries: () => [entry('bz-reader', '读书', { icon: 'book', color: '#C9A46B' })],
+    run: vi.fn(),
+    ...over,
+  };
+}
+
+const NOW = Date.now();
+const todayKey = (() => {
+  const d = new Date(NOW);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+})();
+
+function mount(over: Partial<PanelApi> = {}) {
+  const panel = new Panel(api(over));
+  const root = panel.ensure();
+  document.body.appendChild(root);
+  return { panel, root };
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+  Platform.isMobile = false;
+});
+
+describe('面板骨架与入口列', () => {
+  it('建根幂等，入口行带名字、计数与图标', () => {
+    const { panel, root } = mount();
+    expect(panel.ensure()).toBe(root);
+    expect(root.querySelectorAll('.bzhm-erow')).toHaveLength(1);
+    expect(root.querySelector('[data-count="entries"]')?.textContent).toBe('01');
+    expect(root.querySelector('.bzhm-enm')?.textContent).toBe('读书');
+    expect(root.querySelector('.bzhm-eic svg')).not.toBeNull();
+    expect(root.querySelector('.bzhm-panel')?.getAttribute('data-head')).toBe('plate');
+  });
+
+  it('未知入口用 Lucide 槽位补图标；徽章、灰化、动点都落到行上', () => {
+    const e = entry('user:1', '我的', { icon: 'star' });
+    const { root } = mount({
+      entries: () => [e],
+      badge: () => '未安装',
+      badgeKind: () => 'warn',
+      badgeAction: () => '去安装',
+      dim: () => true,
+      hot: () => true,
+    });
+    const row = root.querySelector('.bzhm-erow') as HTMLElement;
+    expect(row.classList.contains('bzhm-erow--dim')).toBe(true);
+    expect(row.querySelector('.bzhm-dot')?.classList.contains('bzhm-dot--on')).toBe(true);
+    expect(row.querySelector('.bzhm-ect-badge')?.textContent).toBe('未安装');
+    expect(row.querySelector('.bzhm-ect-act')?.textContent).toBe('去安装');
+    expect(row.querySelector('.bzhm-ect')?.classList.contains('bzhm-ect--warn')).toBe(true);
+    expect(row.querySelector('.bzhm-eic [data-lucide]')?.getAttribute('data-icon')).toBe('star');
+  });
+
+  it('空列表显示添加入口，点按钮把面板交给 add', () => {
+    const add = vi.fn();
+    const { root } = mount({ entries: () => [], add });
+    expect(root.querySelector('.bzhm-empty-t')?.textContent).toBe(t('还没有入口'));
+    (root.querySelector('[data-add]') as HTMLElement).click();
+    expect(add).toHaveBeenCalledWith(root.querySelector('.bzhm-panel'));
+  });
+
+  it('点行运行入口，Enter / 空格同样能开', () => {
+    const run = vi.fn();
+    const { root } = mount({ run });
+    const row = root.querySelector('.bzhm-erow') as HTMLElement;
+    row.click();
+    expect(run).toHaveBeenCalledTimes(1);
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it('入口减少时旧行被删掉，顺序跟 entries 走', () => {
+    const a = entry('a', 'A');
+    const b = entry('b', 'B');
+    let list = [a, b];
+    const panel = new Panel(api({ entries: () => list }));
+    const root = panel.ensure();
+    document.body.appendChild(root);
+    expect(Array.from(root.querySelectorAll('.bzhm-enm')).map((x) => x.textContent)).toEqual(['A', 'B']);
+    list = [b];
+    panel.renderEntries();
+    expect(Array.from(root.querySelectorAll('.bzhm-enm')).map((x) => x.textContent)).toEqual(['B']);
+    expect(root.querySelector('[data-count="entries"]')?.textContent).toBe('01');
+  });
+
+  it('头部四个动作各走各的出口', () => {
+    const duplicate = vi.fn();
+    const close = vi.fn();
+    const settings = vi.fn();
+    const { root } = mount({ duplicate, close, settings });
+    (root.querySelector('[data-home-copy]') as HTMLElement).click();
+    (root.querySelector('[data-home-close]') as HTMLElement).click();
+    (root.querySelector('[data-settings-open]') as HTMLElement).click();
+    expect(duplicate).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(settings).toHaveBeenCalledWith(root.querySelector('.bzhm-panel'));
+  });
+});
+
+describe('更新提示', () => {
+  it('没有新版本时整条隐藏', () => {
+    const { root } = mount();
+    expect((root.querySelector('[data-upd]') as HTMLElement).hidden).toBe(true);
+  });
+
+  it('有新版本显示版本号，两个按钮回调', () => {
+    const updateAction = vi.fn();
+    const { panel, root } = mount({
+      update: () => ({ latest: '1.2.0', current: '1.1.0' }),
+      updateAction,
+    });
+    panel.renderUpdate();
+    const box = root.querySelector('[data-upd]') as HTMLElement;
+    expect(box.hidden).toBe(false);
+    expect(box.textContent).toContain('1.2.0');
+    expect(box.textContent).toContain('1.1.0');
+    (box.querySelector('[data-upd-notes]') as HTMLElement).click();
+    (box.querySelector('[data-upd-ignore]') as HTMLElement).click();
+    expect(updateAction.mock.calls).toEqual([['notes'], ['ignore']]);
+  });
+});
+
+describe('时间线', () => {
+  it('空态 + 汇入中分别显示', () => {
+    const { panel, root } = mount({ timeline: () => [], timelinePending: () => false });
+    expect(root.querySelector('.bzhm-tl-empty')?.textContent).toContain(t('还没有动作'));
+    expect(root.querySelector('[data-tl-cnt]')?.textContent).toBe(t('全部 0 件'));
+
+    const pending = mount({ timeline: () => [], timelinePending: () => true });
+    pending.panel.renderTimeline();
+    expect(pending.root.querySelector('.bzhm-tl-empty')?.textContent).toContain(t('正在汇入…'));
+    expect(pending.root.querySelector('[data-tl-cnt]')?.textContent).toBe(t('汇入中'));
+    expect(pending.root.querySelector('[data-meta-t]')?.textContent).toBe(t('正在汇入中'));
+  });
+
+  it('有动作时按天分组、写首末时刻、日晷落点', () => {
+    const { panel, root } = mount({
+      timeline: () => [
+        { day: '今天', time: '09:00', name: '读书', title: '读了一会', sub: 'abc', at: NOW - 1000 },
+        { day: '今天', time: '10:30', name: '复习', title: '复习了 3 条', at: NOW },
+      ],
+    });
+    panel.renderTimeline();
+    expect(root.querySelectorAll('.bzhm-tl-item')).toHaveLength(2);
+    expect(root.querySelector('.bzhm-tl-day')?.textContent).toContain('今天');
+    expect(root.querySelector('.bzhm-tl-span')?.textContent).toBe('09:00–10:30');
+    const dial = root.querySelector('[data-tl-dial]') as HTMLElement;
+    expect(dial.hidden).toBe(false);
+    expect(root.querySelectorAll('.bzhm-tl-dot')).toHaveLength(2);
+  });
+
+  it('没有 timeline 时回退到最近打开记录', () => {
+    const recent = [
+      { entry: entry('a', '甲'), time: '昨天' },
+      { entry: entry('b', '乙', { hideDesc: true }), time: '昨天' },
+    ];
+    const { panel, root } = mount({ timeline: undefined, recent: () => recent });
+    panel.renderTimeline();
+    expect(root.querySelectorAll('.bzhm-tl-item')).toHaveLength(2);
+    const subs = Array.from(root.querySelectorAll('.bzhm-tl-sub')).map((x) => x.textContent);
+    expect(subs).toEqual([t('最近动作'), t('最近动作')]);
+    expect(root.querySelector('.bzhm-tl-span')).toBeNull();
+  });
+
+  it('点周历筛到那一天，再点一次取消；筛选日没有记录给对应空态', () => {
+    const { panel, root } = mount({
+      timeline: () => [{ day: '今天', time: '09:00', name: '读书', title: '读了一会', at: NOW }],
+      headStyle: () => 'week',
+    });
+    panel.renderHead();
+    panel.renderTimeline();
+    const today = root.querySelector(`.bzhm-wk[data-day="${todayKey}"]`) as HTMLElement;
+    expect(today).not.toBeNull();
+    today.click();
+    expect(today.classList.contains('bzhm-wk--sel')).toBe(true);
+    expect(today.getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelectorAll('.bzhm-tl-item')).toHaveLength(1);
+    expect(root.querySelector('[data-tl-cnt]')?.textContent).toContain('1 件');
+
+    today.click();
+    expect(today.classList.contains('bzhm-wk--sel')).toBe(false);
+    expect(root.querySelectorAll('.bzhm-tl-item')).toHaveLength(1);
+  });
+
+  it('筛选到没动作的日期显示「这一天没有记录」', () => {
+    const old = new Date(2020, 0, 1, 9).getTime();
+    const { panel, root } = mount({
+      timeline: () => [{ day: '很早', time: '09:00', name: '读书', title: '读', at: old }],
+    });
+    panel.renderTimeline();
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const key = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    (root.querySelector(`.bzhm-wk[data-day="${key}"]`) as HTMLElement).click();
+    expect(root.querySelector('.bzhm-tl-empty')?.textContent).toBe(t('这一天没有记录'));
+  });
+
+  it('meta 行：有动静 / 读取失败 / 进度', () => {
+    const hot = mount({ timelineHot: () => 3, timeline: () => [] });
+    expect(hot.root.querySelector('[data-meta-t]')?.textContent).toBe(t('{n} 个域今天有动静', { n: 3 }));
+    expect(hot.root.querySelector('[data-meta-dot]')?.className).toContain('bzhm-live--on');
+
+    const err = mount({ timelineError: () => true, timeline: () => [] });
+    expect(err.root.querySelector('[data-meta-t]')?.textContent).toBe(t('时间线读取失败'));
+    expect(err.root.querySelector('[data-meta-dot]')?.className).toContain('bzhm-live--err');
+
+    const busy = mount({ timelinePending: () => true, timelineProgress: () => '3/12', timeline: () => [] });
+    expect(busy.root.querySelector('[data-meta-t]')?.textContent).toBe(t('正在汇入 {p}', { p: '3/12' }));
+  });
+});
+
+describe('形态菜单', () => {
+  it('打开列出所有形态、当前项选中；点别的形态回调 place', () => {
+    const place = vi.fn();
+    const { root } = mount({ place });
+    const trigger = root.querySelector('[data-form-menu]') as HTMLElement;
+    trigger.click();
+    const menu = document.querySelector('.bzhm-fmenu') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(menu.querySelectorAll('.bzhm-fmi')).toHaveLength(11);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const current = menu.querySelector('.bzhm-fmi.on') as HTMLElement;
+    expect(current.dataset.menuForm).toBe('float');
+    expect(menu.querySelectorAll('.bzhm-fmi.on')).toHaveLength(1);
+
+    (menu.querySelector('[data-menu-form="left"]') as HTMLElement).click();
+    expect(place).toHaveBeenCalledWith('left');
+    expect(document.querySelector('.bzhm-fmenu')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('再点触发钮收起；Esc、外部点击也收起', () => {
+    const { root } = mount();
+    const trigger = root.querySelector('[data-form-menu]') as HTMLElement;
+    trigger.click();
+    trigger.click();
+    expect(document.querySelector('.bzhm-fmenu')).toBeNull();
+
+    trigger.click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(document.querySelector('.bzhm-fmenu')).toBeNull();
+
+    trigger.click();
+    document.body.click();
+    expect(document.querySelector('.bzhm-fmenu')).toBeNull();
+  });
+
+  it('方向键 / Home / End 在形态间移动焦点，点当前形态不调 place', () => {
+    const place = vi.fn();
+    const { root } = mount({ place });
+    const trigger = root.querySelector('[data-form-menu]') as HTMLElement;
+    trigger.click();
+    const menu = document.querySelector('.bzhm-fmenu') as HTMLElement;
+    const items = Array.from(menu.querySelectorAll<HTMLElement>('.bzhm-fmi'));
+    expect(document.activeElement).toBe(menu.querySelector('.bzhm-fmi.on'));
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    expect(document.activeElement).toBe(items[1]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    expect(document.activeElement).toBe(items[0]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    expect(document.activeElement).toBe(items[items.length - 1]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    expect(document.activeElement).toBe(items[0]);
+
+    items[0].click();
+    expect(place).not.toHaveBeenCalled();
+  });
+
+  it('移动端只列 5 种形态', () => {
+    Platform.isMobile = true;
+    const { root } = mount();
+    (root.querySelector('[data-form-menu]') as HTMLElement).click();
+    expect(document.querySelectorAll('.bzhm-fmi')).toHaveLength(5);
+  });
+
+  it('setHost 同步头像图标与菜单选中；setCopyName 改菜单标题', () => {
+    const { panel, root } = mount();
+    panel.setCopyName('侧栏');
+    (root.querySelector('[data-form-menu]') as HTMLElement).click();
+    expect(document.querySelector('.bzhm-fmenu-copy')?.textContent).toBe('侧栏');
+
+    panel.setCopyName('改名');
+    expect(document.querySelector('.bzhm-fmenu-copy')?.textContent).toBe('改名');
+    panel.setHost('island', '灵动岛');
+    expect(root.querySelector('[data-form-glyph] svg')).not.toBeNull();
+    expect(document.querySelector('.bzhm-fmenu')).toBeNull();
+    (root.querySelector('[data-form-menu]') as HTMLElement).click();
+    expect(document.querySelector('[data-menu-form="island"]')?.classList.contains('on')).toBe(true);
+    expect(document.querySelector('[data-menu-form="float"]')?.classList.contains('on')).toBe(false);
+    panel.closeShapeMenu();
+    expect(document.querySelector('.bzhm-fmenu')).toBeNull();
+  });
+
+  it('设置页行内入口打开时向上展开', () => {
+    const { panel, root } = mount();
+    panel.toggleFormMenuAt(root.querySelector('[data-form-menu]') as HTMLElement);
+    expect(document.querySelector('.bzhm-fmenu')?.classList.contains('bzhm-fmenu--above')).toBe(true);
+  });
+});
+
+describe('两栏比例', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('默认 0.46，setSplit 夹在 0.2–0.8', () => {
+    const { panel, root } = mount();
+    expect(panel.getSplit()).toBeCloseTo(0.46, 5);
+    expect((root.querySelector('.bzhm-p-body') as HTMLElement).style.getPropertyValue('--bzhm-p-left')).toBe('46.00%');
+    panel.setSplit(0.95);
+    expect(panel.getSplit()).toBe(0.8);
+    panel.setSplit(0.05);
+    expect(panel.getSplit()).toBe(0.2);
+    panel.setSplit(Number.NaN);
+    expect(panel.getSplit()).toBeCloseTo(0.46, 5);
+  });
+
+  it('方向键微调 2% 并回写，双击复位', () => {
+    const onSplitChange = vi.fn();
+    const { panel, root } = mount({ onSplitChange, split: 0.5 });
+    const split = root.querySelector('.bzhm-p-split') as HTMLElement;
+    split.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(panel.getSplit()).toBeCloseTo(0.52, 5);
+    expect(onSplitChange).toHaveBeenLastCalledWith(0.52);
+    split.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(panel.getSplit()).toBeCloseTo(0.5, 5);
+    expect(split.getAttribute('aria-valuenow')).toBe('50');
+    expect(split.getAttribute('aria-valuetext')).toBe(t('入口 {a}% · 时间线 {b}%', { a: 50, b: 50 }));
+
+    panel.setSplit(0.7);
+    split.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(panel.getSplit()).toBeCloseTo(0.46, 5);
+  });
+
+  it('持久化的比例会被读回，越界值回默认', () => {
+    localStorage.setItem('bzhm-host-panel-split', '0.65');
+    expect(new Panel(api()).getSplit()).toBeCloseTo(0.65, 5);
+    localStorage.setItem('bzhm-host-panel-split', '0.9');
+    expect(new Panel(api()).getSplit()).toBeCloseTo(0.46, 5);
+  });
+});
+
+describe('头行形态与销毁', () => {
+  it('无头时动作组搬进入口列，再切回周历搬回头行', () => {
+    let style: 'week' | 'plate' | 'none' = 'none';
+    const { panel, root } = mount({ headStyle: () => style });
+    panel.renderHead();
+    const acts = root.querySelector('.bzhm-head-acts') as HTMLElement;
+    expect(acts.parentElement?.classList.contains('bzhm-col-acts')).toBe(true);
+
+    style = 'week';
+    panel.renderHead();
+    expect(acts.parentElement?.classList.contains('bzhm-head')).toBe(true);
+    expect(root.querySelector('.bzhm-panel')?.getAttribute('data-head')).toBe('week');
+  });
+
+  it('从头行形态切走时清掉周历筛选', () => {
+    let style: 'week' | 'plate' | 'none' = 'week';
+    const { panel, root } = mount({
+      headStyle: () => style,
+      timeline: () => [{ day: '今天', time: '09:00', name: '读书', title: '读', at: NOW }],
+    });
+    panel.renderHead();
+    panel.renderTimeline();
+    (root.querySelector(`.bzhm-wk[data-day="${todayKey}"]`) as HTMLElement).click();
+    expect(root.querySelectorAll('.bzhm-wk--sel')).toHaveLength(1);
+    style = 'plate';
+    panel.renderHead();
+    expect(root.querySelectorAll('.bzhm-wk--sel')).toHaveLength(0);
+    expect(root.querySelector('.bzhm-panel')?.getAttribute('data-head')).toBe('plate');
+  });
+
+  it('markDirty 不改 DOM，destroy 收掉根并回调宿主', () => {
+    const destroy = vi.fn();
+    const { panel, root } = mount({ destroy });
+    panel.markDirty();
+    expect(root.isConnected).toBe(true);
+    panel.destroy();
+    expect(root.isConnected).toBe(false);
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(panel.get()).toBeNull();
+  });
+});

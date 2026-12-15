@@ -206,6 +206,9 @@ export function _resetRemoteSourceForTests(): void {
   badUntil.github = 0;
   badUntil.proxy = 0;
   badUntil.gitee = 0;
+  badCount.github = 0;
+  badCount.proxy = 0;
+  badCount.gitee = 0;
   probeAt = 0;
   probeOk = null;
   probeInflight = null;
