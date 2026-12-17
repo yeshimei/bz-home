@@ -8,7 +8,7 @@
     <a href="https://github.com/yeshimei/bz-home/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-home?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="版本"></a>
     <a href="https://github.com/yeshimei/bz-home/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-home/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="下载量"></a>
     <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="桌面 + 移动">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-home?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-home?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -144,7 +144,7 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
 
 ## 许可
 
-本项目以 [MIT](LICENSE) 许可发布。
+本项目以 [GPL-3.0](LICENSE) 许可发布。
 
 ---
 
@@ -162,7 +162,7 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
     <a href="https://github.com/yeshimei/bz-home/releases/latest"><img src="https://img.shields.io/github/v/release/yeshimei/bz-home?style=flat-square&label=VERSION&labelColor=1f1f1e&color=6a6861" alt="Version"></a>
     <a href="https://github.com/yeshimei/bz-home/releases"><img src="https://img.shields.io/github/downloads/yeshimei/bz-home/total?style=flat-square&label=DOWNLOADS&labelColor=1f1f1e&color=6d8795" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/PLATFORM-DESKTOP%20%2B%20MOBILE-5f7f57?style=flat-square&labelColor=1f1f1e" alt="Desktop + mobile">
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-home?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="MIT"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/yeshimei/bz-home?style=flat-square&label=LICENSE&labelColor=1f1f1e&color=5f7f57" alt="GPL-3.0"></a>
   </p>
 
   <p>
@@ -185,7 +185,7 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
 
 bz home is a dockable home panel for Obsidian. It renders no domain content of its own: it
 collects entries from notes, files, commands and companion plugins, and lets one panel dock
-wherever you want it. Free and open source (MIT); interface languages: **English / Chinese**.
+wherever you want it. Free and open source (GPL-3.0); interface languages: **English / Chinese**.
 
 ### What it does
 
