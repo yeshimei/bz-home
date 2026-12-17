@@ -144,6 +144,19 @@
   overflow: visible;
 }
 .bzhm-island[data-skin="bzreader"] .bzhm-island-foot { display: none; }
+/* 队列里还有别的卡（本周 / 多书 / 选词…）时，阅读皮肤也露出底栏的「下一张」 */
+.bzhm-island[data-skin="bzreader"].has-queue .bzhm-island-foot {
+  display: flex;
+  padding: 0 19px 14px;
+  background: transparent;
+}
+.bzhm-island[data-skin="bzreader"].has-queue .bzhm-island-btn.is-ghost {
+  color: rgba(243, 240, 230, .62);
+  font-size: 12px;
+  padding: 0 4px;
+  height: 24px;
+}
+.bzhm-island[data-skin="bzreader"].has-queue .bzhm-island-btn.is-ghost:hover { color: #F3F0E6; }
 
 /* ---------------- 通用行 ---------------- */
 

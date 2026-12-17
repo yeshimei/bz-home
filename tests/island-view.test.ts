@@ -424,6 +424,34 @@ describe('bz Reader 皮肤', () => {
     expect((view as unknown as { opts: IslandViewOptions }).opts.onAction).toHaveBeenCalled();
   });
 
+  it('队列多于一张时阅读皮肤也露出「下一张」，能翻到后面的卡', () => {
+    const view = make();
+    const reading = entryOf({
+      status: 'live',
+      blocks: [
+        { type: 'title', text: '围城' },
+        { type: 'rows', items: [{ k: '今日', v: '0 / 18' }] },
+      ],
+      actions: [{ id: 'pause', label: '暂停' }],
+    }, 'bz-reader:reading:1', READER);
+    const week = entryOf({
+      status: 'ambient',
+      blocks: [{ type: 'title', text: '本周阅读' }],
+    }, 'bz-reader:week', READER);
+    view.update(result(reading, [week]));
+    view.expand(true);
+    const next = view.el.querySelector('[data-island-next]') as HTMLElement | null;
+    expect(next).not.toBeNull();
+    expect(view.el.classList.contains('has-queue')).toBe(true);
+    next?.click();
+    expect(view.el.querySelector('[data-head-title]')?.textContent).toBe('本周阅读');
+
+    /* 单卡时不再露底栏 */
+    view.update(result(reading));
+    expect(view.el.querySelector('[data-island-next]')).toBeNull();
+    expect(view.el.classList.contains('has-queue')).toBe(false);
+  });
+
   it('封面图坏掉时回退成图标', () => {
     const view = make();
     const entry = entryOf({

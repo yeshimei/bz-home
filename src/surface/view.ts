@@ -739,6 +739,22 @@ export class IslandView {
       if (this.feedback) this.panelBody.appendChild(this.feedbackNode());
     }
     this.panelFoot.innerHTML = '';
+    /* 阅读皮肤默认藏底栏；队列里还有别的卡时补一颗「下一张」，否则本周 / 多书 /
+       选词这几张分低的卡永远翻不到（真机 2026-12-17）。单卡时类名摘掉，底栏继续藏。 */
+    const hasQueue = this.all().length > 1;
+    this.el.classList.toggle('has-queue', hasQueue);
+    if (hasQueue) {
+      const next = createEl('button');
+      next.type = 'button';
+      next.className = 'bzhm-island-btn is-ghost';
+      next.dataset.islandNext = '1';
+      const ic = createSpan();
+      ic.className = 'bzhm-island-btn-ic';
+      setIcon(ic, 'chevrons-right');
+      next.append(ic, document.createTextNode(t('下一张')));
+      next.addEventListener('click', (ev) => { ev.stopPropagation(); this.cycle(); });
+      this.panelFoot.appendChild(next);
+    }
     this.el.setAttribute('aria-expanded', this.expanded ? 'true' : 'false');
     this.fitExpanded();
   }
