@@ -12,6 +12,11 @@ const SOURCES = [
   "src/host.css",
   "src/surface/island.css",
   "src/surface/island-reader.css",
+  "src/workbench/workbench.css",
+  "src/workbench/widgets-reader.css",
+  "src/workbench/widgets-review.css",
+  "src/workbench/widgets-bill.css",
+  "src/workbench/widgets-home.css",
 ];
 
 const HEADER = [

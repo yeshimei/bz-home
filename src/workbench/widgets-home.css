@@ -1,0 +1,605 @@
+/* ============================================================
+ * bz home · 工作台 · 「首页」域小组件样式
+ * 纸感编辑语言：只复用 --wb-* 令牌与 color-mix 派生，不写死颜色。
+ * 前缀 bzhm-wb-home-，与宿主卡片基础样式（workbench.css）配套。
+ * ============================================================ */
+
+.bzhm-wb-home-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* ---------------- 时钟 ---------------- */
+
+.bzhm-wb-home-clock {
+  justify-content: center;
+  gap: 12px;
+}
+
+.bzhm-wb-home-clock-time {
+  white-space: nowrap;
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: 40px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--wb-ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+/* 窄卡（8 列档 span 2 ≈ 110px）时收缩数字，避免时分被裁切 */
+.bzhm-wb-card[data-span="2"] .bzhm-wb-home-clock-time { font-size: 26px; }
+.bzhm-wb-card[data-span="3"] .bzhm-wb-home-clock-time { font-size: 32px; }
+
+.bzhm-wb-home-clock-colon {
+  display: inline-block;
+  margin: 0 1px;
+}
+
+.bzhm-wb-home-clock-meta {
+  margin-top: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.bzhm-wb-home-clock-sec {
+  flex: none;
+  white-space: nowrap;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-ink2);
+}
+
+.bzhm-wb-home-clock-date {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  color: var(--wb-dim);
+}
+
+/* ---------------- 番茄钟 ---------------- */
+
+.bzhm-wb-home-pomo {
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+}
+
+.bzhm-wb-home-pomo-ring {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  flex: none;
+}
+
+.bzhm-wb-home-pomo-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  display: block;
+}
+
+.bzhm-wb-home-pomo-track {
+  stroke: var(--wb-line2);
+}
+
+.bzhm-wb-home-pomo-prog {
+  stroke: var(--wb-c-home);
+}
+
+.bzhm-wb-home-pomo-time {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+  color: var(--wb-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bzhm-wb-home-pomo-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bzhm-wb-home-pomo-status {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-home-pomo-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bzhm-wb-home-pomo-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--wb-line);
+  background: transparent;
+  color: var(--wb-ink2);
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 160ms, border-color 160ms, color 160ms;
+}
+
+.bzhm-wb-home-pomo-btn:hover {
+  border-color: var(--wb-line-strong);
+  color: var(--wb-ink);
+  background: var(--wb-mini);
+}
+
+.bzhm-wb-home-pomo-btn.is-primary {
+  background: var(--wb-ink);
+  border-color: var(--wb-ink);
+  color: var(--wb-card);
+}
+
+.bzhm-wb-home-pomo-btn.is-primary:hover {
+  background: var(--wb-ink2);
+  border-color: var(--wb-ink2);
+}
+
+.bzhm-wb-home-pomo-done {
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+}
+
+/* ---------------- 待办 ---------------- */
+
+.bzhm-wb-home-todo-list {
+  flex: 1;
+  overflow: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bzhm-wb-home-todo-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  min-width: 0;
+  border-radius: 9px;
+}
+
+.bzhm-wb-home-todo-item:hover {
+  background: var(--wb-line2);
+}
+
+.bzhm-wb-home-todo-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--wb-line-strong);
+  background: transparent;
+  color: var(--wb-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 160ms, border-color 160ms;
+}
+
+.bzhm-wb-home-todo-item.is-done .bzhm-wb-home-todo-check {
+  background: var(--wb-green);
+  border-color: var(--wb-green);
+}
+
+.bzhm-wb-home-todo-check svg {
+  opacity: 0;
+}
+
+.bzhm-wb-home-todo-item.is-done .bzhm-wb-home-todo-check svg {
+  opacity: 1;
+}
+
+.bzhm-wb-home-todo-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  color: var(--wb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bzhm-wb-home-todo-item.is-done .bzhm-wb-home-todo-text {
+  color: var(--wb-dim);
+  text-decoration: line-through;
+}
+
+.bzhm-wb-home-todo-del {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  color: var(--wb-dim);
+  border-radius: 7px;
+  cursor: pointer;
+  opacity: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bzhm-wb-home-todo-item:hover .bzhm-wb-home-todo-del {
+  opacity: 1;
+}
+
+.bzhm-wb-home-todo-del:hover {
+  color: var(--wb-red);
+}
+
+.bzhm-wb-home-todo-inputrow {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.bzhm-wb-home-todo-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--wb-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--wb-ink);
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  outline: none;
+}
+
+.bzhm-wb-home-todo-input::placeholder {
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-home-todo-input:focus {
+  border-color: var(--wb-line-strong);
+}
+
+.bzhm-wb-home-todo-add {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--wb-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--wb-ink2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bzhm-wb-home-todo-add:hover {
+  border-color: var(--wb-line-strong);
+  color: var(--wb-ink);
+  background: var(--wb-mini);
+}
+
+.bzhm-wb-home-todo-foot {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+}
+
+/* ---------------- 速记 ---------------- */
+
+.bzhm-wb-home-note-area {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--wb-ink);
+  min-width: 0;
+  padding: 0;
+}
+
+.bzhm-wb-home-note-area::placeholder {
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-home-note-foot {
+  margin-top: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-home-note-status {
+  color: var(--wb-green);
+}
+
+.bzhm-wb-home-note-words {
+  font-family: var(--wb-mono);
+}
+
+/* ---------------- 快捷入口 ---------------- */
+
+.bzhm-wb-home-launch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bzhm-wb-home-launch-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid var(--wb-line2);
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+  transition: background 160ms, border-color 160ms;
+}
+
+.bzhm-wb-home-launch-cell:hover {
+  background: color-mix(in srgb, var(--wb-c-home) 7%, transparent);
+  border-color: var(--wb-line);
+}
+
+.bzhm-wb-home-launch-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bzhm-wb-home-launch-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.bzhm-wb-home-launch-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--wb-sans);
+  font-size: 12.5px;
+  color: var(--wb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bzhm-wb-home-launch-arrow {
+  color: var(--wb-dim);
+  flex: none;
+}
+
+/* ---------------- 今日概览 ---------------- */
+
+.bzhm-wb-home-overview {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.bzhm-wb-home-overview-stat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+}
+
+.bzhm-wb-home-overview-stat + .bzhm-wb-home-overview-stat {
+  border-left: 1px solid var(--wb-line2);
+  padding-left: 8px;
+}
+
+.bzhm-wb-home-overview-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.bzhm-wb-home-overview-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: 26px;
+  letter-spacing: -0.03em;
+  color: var(--wb-ink);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bzhm-wb-home-overview-unit {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+}
+
+/* ---------------- 倒计时 ---------------- */
+
+.bzhm-wb-home-count {
+  justify-content: center;
+  gap: 6px;
+}
+
+.bzhm-wb-home-count-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bzhm-wb-home-count-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bzhm-wb-home-count-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bzhm-wb-home-count-label {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bzhm-wb-home-count-nav {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+
+.bzhm-wb-home-count-arrow {
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  color: var(--wb-ink2);
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bzhm-wb-home-count-arrow:hover {
+  background: var(--wb-mini);
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-home-count-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: 36px;
+  letter-spacing: -0.03em;
+  color: var(--wb-ink);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bzhm-wb-home-count-sub {
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-dim);
+}
+
+/* ---------------- 今日动静 ---------------- */
+
+.bzhm-wb-home-today-list {
+  flex: 1;
+  overflow: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bzhm-wb-home-today-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-radius: 9px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.bzhm-wb-home-today-item:hover {
+  background: var(--wb-line2);
+}
+
+.bzhm-wb-home-today-time {
+  flex: none;
+  width: 38px;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-home-today-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.bzhm-wb-home-today-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  color: var(--wb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bzhm-wb-home-today-foot {
+  margin-top: 8px;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-home-today-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}

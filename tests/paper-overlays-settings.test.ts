@@ -335,10 +335,10 @@ describe('添加入口', () => {
 });
 
 describe('设置 · 常规', () => {
-  it('六个分组齐全，当前值选中', () => {
+  it('七个分组齐全，当前值选中', () => {
     const { overlay } = mountSettings('general');
     const tabs = Array.from(document.querySelectorAll('[data-set-tab]')).map((x) => (x as HTMLElement).dataset.setTab);
-    expect(tabs).toEqual(['general', 'island', 'entries', 'copies', 'timeline', 'about']);
+    expect(tabs).toEqual(['general', 'island', 'entries', 'copies', 'timeline', 'workbench', 'about']);
     expect(document.querySelector('[data-set-tab="general"]')?.classList.contains('bzhm-is-on')).toBe(true);
     expect(document.querySelector('[data-set-seg="form"][data-value="float"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector('[data-set-seg="head"][data-value="plate"]')?.getAttribute('aria-pressed')).toBe('true');

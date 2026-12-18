@@ -13,6 +13,9 @@ import { Platform, setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
 import { t, tn, locale } from './i18n';
 import { setHtml, replaceHtml } from './ui/dom';
+import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
+import type { PageId } from './workbench/types';
+import { singlePageFor, visiblePages } from './workbench/model';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -97,6 +100,10 @@ export interface PanelApi {
   headStyle?(): HeadStyle;
   /** 形态下拉：直接切到另一种宿主 */
   place?(kind: string): void;
+  /** 工作台桥；缺省时面板退回旧的「入口 + 时间线」两栏 */
+  workbench?: WorkbenchBridge;
+  /** 一次性页面覆盖（入口行为 mode=page 时只显示指定页）；空数组 = 不覆盖 */
+  workbenchOverridePages?: PageId[];
 }
 
 const SHAPES: Array<[string, string]> = [
@@ -198,6 +205,8 @@ function weekdayAria(index: number): string {
 
 const SPLIT_KEY = 'bzhm-host-panel-split';
 const DEFAULT_SPLIT = 0.46;
+/** 面板内宽低于此值时三栏纵向堆叠 */
+const NARROW_WIDTH = 760;
 
 function initialSplit(): number {
   try {
@@ -278,6 +287,11 @@ export class Panel {
   private selectedDay: string | null = null;
   /** 不可见期间被标脏：下次显示时整份重画 */
   private dirty = false;
+  /** 当前形态下可见的页（入口 / 时间线 / 工作台） */
+  private pages: PageId[] = ['entries', 'timeline'];
+  private wbView: WorkbenchView | null = null;
+  /** 窄宽监听：面板内宽 < 760 时三栏纵向堆叠 */
+  private bodyRO: ResizeObserver | null = null;
 
   private formMenu: HTMLElement | null = null;
   private formMenuTrigger: HTMLElement | null = null;
@@ -303,8 +317,21 @@ export class Panel {
     setHtml(root, this.frameHtml());
     this.root = root;
     this.bind(root);
+    const body = root.querySelector<HTMLElement>('.bzhm-p-body');
+    if (body && typeof ResizeObserver !== 'undefined') {
+      this.bodyRO = new ResizeObserver(() => this.syncNarrow());
+      this.bodyRO.observe(body);
+    }
     this.render();
     return root;
+  }
+
+  /** 面板内宽不足时切到纵向堆叠布局 */
+  private syncNarrow(): void {
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    if (!body) return;
+    const w = body.clientWidth;
+    body.classList.toggle('bzhm-p-body--narrow', w > 0 && w < NARROW_WIDTH);
   }
 
   /** 已建好的根（可能不在 DOM 里） */
@@ -325,6 +352,10 @@ export class Panel {
     this.closeFormMenu();
     this.endSplitDrag();
     window.removeEventListener('resize', this.onResize);
+    this.bodyRO?.disconnect();
+    this.bodyRO = null;
+    this.wbView?.destroy();
+    this.wbView = null;
     this.api.destroy?.();
     this.root?.remove();
     this.root = null;
@@ -374,6 +405,17 @@ export class Panel {
     this.closeFormMenu();
   }
 
+  /** 一次性页面覆盖：入口行为 mode=page 时只显示指定页；undefined 清除覆盖 */
+  setWorkbenchOverride(pages: PageId[] | undefined): void {
+    this.api.workbenchOverridePages = pages && pages.length ? [...pages] : undefined;
+    this.render();
+  }
+
+  /** 打开工作台组件库画廊 */
+  openWorkbenchPicker(): void {
+    this.wbView?.openPicker();
+  }
+
   setCopyName(name: string): void {
     this.copyName = name;
     const menuCopy = this.formMenu?.querySelector<HTMLElement>('.bzhm-fmenu-copy');
@@ -385,18 +427,60 @@ export class Panel {
 
   /* ---------------- 分块重渲染 ---------------- */
 
+  /** 当前形态下该显示哪些页；无工作台桥时退回旧两栏 */
+  private resolvePages(): PageId[] {
+    const wb = this.api.workbench;
+    if (!wb) return ['entries', 'timeline'];
+    const override = this.api.workbenchOverridePages;
+    if (override && override.length) return override;
+    const cfg = wb.config();
+    const kind = this.hostKind;
+    if (kind === 'float') return visiblePages(cfg, 'float');
+    if (kind === 'tab') return visiblePages(cfg, 'tab');
+    if (kind === 'left' || kind === 'right' || kind === 'edge-left' || kind === 'edge-right') {
+      return [singlePageFor(cfg, kind)];
+    }
+    return ['entries', 'timeline'];
+  }
+
   /** 整份重画：入口 + 时间线 + meta。宿主 show 流程调用 */
   render(): void {
     const root = this.root;
     if (!root) return;
+    this.pages = this.resolvePages();
+    root.dataset.pages = this.pages.join(' ');
+    const body = root.querySelector<HTMLElement>('.bzhm-p-body');
+    if (body) body.dataset.pages = this.pages.join(' ');
+    this.syncNarrow();
     // 先把后台采集踢起来，再画时间线：这一帧就能显示「正在汇入…」而不是先闪一下空态
     this.api.timelineKick?.();
     this.dirty = false;
     this.renderHead();
-    this.renderEntries();
-    this.renderTimeline();
+    if (this.pages.includes('entries')) this.renderEntries();
+    if (this.pages.includes('timeline')) this.renderTimeline();
+    this.renderWorkbench();
     this.renderMeta();
     this.renderUpdate();
+  }
+
+  /** 工作台栏：可见时建 / 复用视图，不可见时销毁 */
+  private renderWorkbench(): void {
+    const root = this.root;
+    const host = root?.querySelector<HTMLElement>('.bzhm-wb-host');
+    const wb = this.api.workbench;
+    const visible = this.pages.includes('workspace');
+    if (!wb || !visible || !host) {
+      this.wbView?.destroy();
+      this.wbView = null;
+      host?.replaceChildren();
+      return;
+    }
+    if (!this.wbView) {
+      this.wbView = new WorkbenchView(host, wb);
+    } else {
+      this.wbView.setConfig(wb.config());
+    }
+    void wb.service.load();
   }
 
   /** 只重画入口列（注册表 / 显隐 / 顺序 / 徽章状态变化） */
@@ -798,7 +882,7 @@ export class Panel {
           </div>
         </div>
         <div class="bzhm-upd" data-upd hidden></div>
-        <div class="bzhm-p-body" style="--bzhm-p-left:${(this.split * 100).toFixed(2)}%">
+        <div class="bzhm-p-body" data-pages="entries timeline" style="--bzhm-p-left:${(this.split * 100).toFixed(2)}%">
           <div class="bzhm-entries-col bzhm-p-entries">
             <div class="bzhm-col-head">
               <span class="bzhm-lbl">${t('入口')}</span>
@@ -825,6 +909,15 @@ export class Panel {
               ${this.dialHtml()}
               <div class="bzhm-tl-scroll bzhm-noscroll"><div class="bzhm-tl-list"></div></div>
             </div>
+          </div>
+          <div class="bzhm-wb-col">
+            <div class="bzhm-col-head">
+              <span class="bzhm-lbl">${t('工作台')}</span>
+              <div class="bzhm-col-acts">
+                <button type="button" class="bzhm-icb bzhm-icb-sm" data-wb-add aria-label="${t('添加组件')}">${icon('plus', 13)}</button>
+              </div>
+            </div>
+            <div class="bzhm-wb-host"></div>
           </div>
         </div>
       </div>`;
@@ -940,6 +1033,10 @@ export class Panel {
       if (target.closest('[data-add]')) {
         const panel = this.panelEl();
         if (panel) this.api.add?.(panel);
+        return;
+      }
+      if (target.closest('[data-wb-add]')) {
+        this.wbView?.openPicker();
         return;
       }
       if (target.closest('[data-upd-notes]')) {
