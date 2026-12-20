@@ -216,20 +216,40 @@ describe('loadReader 状态分支', () => {
     expect(snap.bookmarks).toEqual([]);
   });
 
-  it('按天汇总：今日分钟、连续天数落到 week/heat', async () => {
+  it('按天汇总：checkins 是秒，与同天会话取较大值不重复累加', async () => {
     const app = makeApp(
       {
         'bz-reader/storage/bz-reader.json': readerJson([sampleBook()], {
-          checkins: { '2026-12-17': 18, '2026-12-18': 19 },
+          // bz-reader 的 checkins 存秒；今天 checkins 19 分钟 + 同一本书今天 57 秒会话
+          checkins: { '2026-12-17': 18 * 60, '2026-12-18': 19 * 60 },
         }),
       },
       true,
     );
     const snap = await loadReader(makeDeps(app));
-    expect(snap.minutesToday).toBeGreaterThan(0);
+    expect(snap.minutesToday).toBe(19);
     expect(snap.streak).toBe(2);
-    expect(snap.weekMinutes[6]).toBeGreaterThan(0);
-    expect(snap.heat[27]).toBeGreaterThan(0);
+    expect(snap.weekMinutes[6]).toBe(19);
+    expect(snap.heat[27]).toBe(19);
+  });
+
+  it('字数与速度：进度增量 × 全书字数，近 7 天汇总', async () => {
+    const book = sampleBook({
+      meta: { title: '有字数的书', author: '作者', wordCount: 10000 },
+      reading: {
+        position: { percent: 0.15 },
+        stats: { lastReadTime: NOW - 1000 },
+        sessions: [
+          { start: NOW - 600_000, durationSeconds: 600, percent: 0.1 },
+          { start: NOW - 86_400_000, durationSeconds: 600, percent: 0.05 },
+        ],
+      },
+    });
+    const app = makeApp({ 'bz-reader/storage/bz-reader.json': readerJson([book]) }, true);
+    const snap = await loadReader(makeDeps(app));
+    // 昨天 0→0.05 计 500 字，今天 0.05→0.10 计 500 字；近 7 天共 1000 字 / 20 分钟
+    expect(snap.wordsToday).toBe(500);
+    expect(snap.wpm).toBe(50);
   });
 });
 
@@ -402,12 +422,12 @@ function click(el: HTMLElement, selector: string): void {
 describe('组件注册', () => {
   it('10 个组件 id / 尺寸与契约一致', () => {
     const expectSizes: Record<string, [number, number, number, number]> = {
-      'reader-continue': [4, 3, 3, 2],
-      'reader-goal': [3, 2, 2, 2],
-      'reader-shelf': [4, 3, 3, 2],
+      'reader-continue': [6, 3, 4, 3],
+      'reader-goal': [4, 3, 3, 3],
+      'reader-shelf': [4, 3, 3, 3],
       'reader-highlight': [4, 3, 3, 2],
       'reader-heat': [4, 3, 3, 2],
-      'reader-stats': [4, 2, 3, 2],
+      'reader-stats': [4, 2, 4, 2],
       'reader-tts': [4, 2, 3, 2],
       'reader-search': [4, 3, 3, 2],
       'reader-bookmarks': [4, 3, 3, 2],

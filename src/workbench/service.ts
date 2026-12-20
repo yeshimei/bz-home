@@ -10,7 +10,8 @@ import type { ActionResult, Domain, WorkbenchData, WorkbenchServices } from './t
 import { emptyReaderSnap, loadReader, actReader } from './provider-reader';
 import { emptyReviewSnap, loadReview, actReview } from './provider-review';
 import { emptyBillSnap, loadBill, actBill } from './provider-bill';
-import { emptyHomeSnap, loadHome, actHome } from './provider-home';
+import { emptyHomeSnap, loadHome, actHome, snapshotHomeMem } from './provider-home';
+import type { HomePersist } from './provider-home';
 
 export interface ServiceOptions {
   app: unknown;
@@ -21,6 +22,8 @@ export interface ServiceOptions {
   toast?: (msg: string) => void;
   log?: (domain: Domain, text: string) => void;
   openUrl?: (url: string) => void;
+  /** 首页待办 / 速记 / 倒计时 / 番茄钟的落盘回调（宿主写入副本 data.home 并保存） */
+  homeState?: { save?: (state: HomePersist) => void };
 }
 
 function emptyData(at = 0): WorkbenchData {
@@ -99,7 +102,12 @@ export class WorkbenchService implements WorkbenchServices {
       if (domain === 'reader') res = await actReader(deps, action, payload);
       else if (domain === 'review') res = await actReview(deps, action, payload);
       else if (domain === 'bill') res = await actBill(deps, action, payload);
-      else res = await actHome(deps, action, payload, this.data);
+      else {
+        res = await actHome(deps, action, payload, this.data);
+        if (res.ok && action !== 'launch') {
+          try { this.opts.homeState?.save?.(snapshotHomeMem()); } catch { /* 落盘失败不影响本次动作 */ }
+        }
+      }
     } catch (e: unknown) {
       res = { ok: false, message: msgOf(e) };
     }

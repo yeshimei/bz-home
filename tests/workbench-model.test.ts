@@ -6,7 +6,9 @@ import {
   PAGE_IDS,
   SINGLE_FORMS,
   TRIGGER_KEYS,
+  WB_SCHEMA,
   WIDGET_IDS,
+  WIDGET_SIZES,
   addItem,
   cloneWorkbench,
   defaultWorkbench,
@@ -29,23 +31,26 @@ import {
   DEFAULT_SINGLE,
   DEFAULT_TRIGGERS,
 } from '../src/workbench/model';
+import { ALL_WIDGETS } from '../src/workbench/registry';
 import type { PageId, WorkbenchConfig } from '../src/workbench/types';
 
-/** 缺省十张卡的定义（与 model.ts 内 DEFAULT_ITEMS 同序） */
+/** 缺省 11 张卡（与 model.ts 内 DEFAULT_ITEMS 同序；四带拼满 12 列） */
 const EXPECTED_DEFAULT = [
   { id: 'reader-continue', w: 6, h: 3 },
+  { id: 'review-flash', w: 6, h: 3 },
   { id: 'home-clock', w: 3, h: 2 },
   { id: 'review-due', w: 3, h: 2 },
   { id: 'bill-month', w: 6, h: 2 },
-  { id: 'review-flash', w: 6, h: 4 },
-  { id: 'bill-quick-add', w: 6, h: 4 },
+  { id: 'bill-quick-add', w: 4, h: 3 },
+  { id: 'bill-donut', w: 4, h: 3 },
   { id: 'home-todo', w: 4, h: 3 },
   { id: 'home-today', w: 4, h: 3 },
-  { id: 'reader-goal', w: 3, h: 3 },
-  { id: 'bill-donut', w: 6, h: 3 },
+  { id: 'home-note', w: 4, h: 3 },
+  { id: 'reader-goal', w: 4, h: 3 },
 ];
 
 const DEFAULT_ORDER: PageId[] = ['entries', 'timeline', 'workspace'];
+const TAB_ORDER: PageId[] = ['workspace'];
 
 function makeRaw(items: unknown, over: Record<string, unknown> = {}) {
   return { items, ...over };
@@ -60,25 +65,49 @@ describe('常量与字典', () => {
     expect(MAX_ITEMS).toBe(40);
     expect(MAX_W).toBe(12);
     expect(MAX_H).toBe(8);
+    expect(WB_SCHEMA).toBe(2);
     expect(DEFAULT_SINGLE).toEqual({ left: 'workspace', right: 'timeline', 'edge-left': 'entries', 'edge-right': 'timeline' });
     expect(DEFAULT_TRIGGERS.ribbon).toEqual({ mode: 'float', page: 'entries' });
+  });
+
+  it('WIDGET_SIZES 覆盖全部 38 个组件，且与组件定义表逐个同值', () => {
+    expect(Object.keys(WIDGET_SIZES).sort()).toEqual([...WIDGET_IDS].sort());
+    expect(ALL_WIDGETS).toHaveLength(38);
+    for (const def of ALL_WIDGETS) {
+      const s = WIDGET_SIZES[def.id];
+      expect(s, def.id).toBeTruthy();
+      expect([s.w, s.h, s.minW, s.minH], def.id).toEqual([def.w, def.h, def.minW, def.minH]);
+      expect(s.minW, `${def.id} minW<=w`).toBeLessThanOrEqual(s.w);
+      expect(s.minH, `${def.id} minH<=h`).toBeLessThanOrEqual(s.h);
+    }
   });
 });
 
 describe('defaultWorkbench', () => {
-  it('十张默认卡 iid w1..w10，尺寸与缺省清单一致', () => {
+  it('十一张默认卡 iid w1..w11，尺寸与缺省清单一致', () => {
     const cfg = defaultWorkbench();
-    expect(cfg.items).toHaveLength(10);
-    expect(cfg.items.map((x) => x.iid)).toEqual(Array.from({ length: 10 }, (_, i) => 'w' + (i + 1)));
+    expect(cfg.schema).toBe(WB_SCHEMA);
+    expect(cfg.items).toHaveLength(11);
+    expect(cfg.items.map((x) => x.iid)).toEqual(Array.from({ length: 11 }, (_, i) => 'w' + (i + 1)));
     expect(cfg.items.map((x) => ({ id: x.id, w: x.w, h: x.h }))).toEqual(EXPECTED_DEFAULT);
   });
 
-  it('float / tab 两页三页并排，hidden 为空', () => {
-    const cfg = defaultWorkbench();
-    for (const form of ['float', 'tab'] as const) {
-      expect(cfg.pages[form].order).toEqual(DEFAULT_ORDER);
-      expect(cfg.pages[form].hidden).toEqual([]);
+  it('默认板面 12 列四带拼满：每带宽度和 = 12，无空洞', () => {
+    const bands: Array<[number, number]> = [[0, 2], [2, 5], [5, 8], [8, 11]];
+    for (const [from, to] of bands) {
+      const slice = EXPECTED_DEFAULT.slice(from, to);
+      const h = slice[0].h;
+      expect(slice.every((x) => x.h === h), `带 ${from}-${to - 1} 等高`).toBe(true);
+      expect(slice.reduce((n, x) => n + x.w, 0), `带 ${from}-${to - 1} 满 12 列`).toBe(12);
     }
+  });
+
+  it('浮窗三页并排；标签页 / 笔记固定只显示工作台', () => {
+    const cfg = defaultWorkbench();
+    expect(cfg.pages.float.order).toEqual(DEFAULT_ORDER);
+    expect(cfg.pages.float.hidden).toEqual([]);
+    expect(cfg.pages.tab.order).toEqual(TAB_ORDER);
+    expect(cfg.pages.tab.hidden).toEqual([]);
   });
 
   it('single 默认左栏工作台 / 右栏时间线 / 左贴边入口 / 右贴边时间线', () => {
@@ -123,7 +152,7 @@ describe('cloneWorkbench', () => {
 
     copy.items[0].w = 9;
     copy.pages.float.order = ['workspace'];
-    copy.pages.tab.hidden = ['entries'];
+    copy.pages.tab.hidden = ['workspace'];
     copy.single.left = 'timeline';
     copy.triggers.ribbon.mode = 'page';
     copy.triggers.statusbar.page = 'entries';
@@ -148,11 +177,10 @@ describe('normalizeWorkbench', () => {
     expect(normalizeWorkbench({})).toEqual(defaultWorkbench());
   });
 
-  it('items 非数组时保留默认十卡', () => {
-    expect(normalizeWorkbench(makeRaw('x')).items).toHaveLength(10);
-    expect(normalizeWorkbench(makeRaw(5)).items).toHaveLength(10);
-    expect(normalizeWorkbench(makeRaw({})).items).toHaveLength(10);
-    expect(normalizeWorkbench(makeRaw(null)).items).toHaveLength(10);
+  it('items 非数组时保留默认十一卡', () => {
+    for (const bad of ['x', 5, {}, null]) {
+      expect(normalizeWorkbench(makeRaw(bad)).items).toHaveLength(11);
+    }
   });
 
   it('items 为空数组时保留空清单', () => {
@@ -177,7 +205,7 @@ describe('normalizeWorkbench', () => {
     expect(n.items.map((x) => x.id)).toEqual(['home-clock']);
   });
 
-  it('非法宽高按规则处理：负数 / 超上限钳制，0 / 字符串 / NaN 回落缺省档', () => {
+  it('当前 schema 下非法宽高：负数 / 超上限钳制，0 / 字符串 / NaN 回落兜底档', () => {
     const raw = makeRaw([
       { id: 'reader-continue', w: 0, h: 0 },
       { id: 'home-clock', w: -3, h: -3 },
@@ -185,13 +213,13 @@ describe('normalizeWorkbench', () => {
       { id: 'bill-month', w: Number.NaN, h: Number.NaN },
       { id: 'review-flash', w: 99, h: 99 },
       { id: 'bill-quick-add', w: '13', h: '9' },
-    ]);
+    ], { schema: WB_SCHEMA });
     const n = normalizeWorkbench(raw);
     expect(n.items.map((x) => ({ w: x.w, h: x.h }))).toEqual([
-      { w: 4, h: 2 },
+      { w: 4, h: 3 },
       { w: 1, h: 1 },
-      { w: 4, h: 2 },
-      { w: 4, h: 2 },
+      { w: 4, h: 3 },
+      { w: 4, h: 3 },
       { w: 12, h: 8 },
       { w: 12, h: 8 },
     ]);
@@ -221,14 +249,17 @@ describe('normalizeWorkbench', () => {
     expect(normalizeWorkbench(makeRaw([], { pages: 5 })).pages).toEqual(defaultWorkbench().pages);
   });
 
-  it('order 去重、剔除未知页；空 order 回落缺省', () => {
+  it('order 去重、剔除未知页；空 order 回落缺省；pages.tab 历史值一律忽略', () => {
     const raw = makeRaw([], {
-      pages: { float: { order: ['timeline', 'timeline', 'bogus', 'entries'] }, tab: { order: [] } },
+      pages: {
+        float: { order: ['timeline', 'timeline', 'bogus', 'entries'] },
+        tab: { order: ['entries', 'timeline', 'workspace'], hidden: ['workspace'] },
+      },
     });
     const n = normalizeWorkbench(raw);
     expect(n.pages.float.order).toEqual(['timeline', 'entries']);
     expect(n.pages.float.hidden).toEqual([]);
-    expect(n.pages.tab.order).toEqual(DEFAULT_ORDER);
+    expect(n.pages.tab).toEqual({ order: ['workspace'], hidden: [] });
   });
 
   it('hidden 是 order 子集：重叠页保留，不在 order 的未知页剔除；重复去重；hidden 非数组忽略', () => {
@@ -241,7 +272,7 @@ describe('normalizeWorkbench', () => {
     const n = normalizeWorkbench(raw);
     expect(n.pages.float.order).toEqual(['entries', 'timeline']);
     expect(n.pages.float.hidden).toEqual(['timeline', 'entries']);
-    expect(n.pages.tab.hidden).toEqual([]);
+    expect(n.pages.tab).toEqual({ order: ['workspace'], hidden: [] });
   });
 
   it('single 非法值保留缺省，缺失字段不动', () => {
@@ -286,13 +317,84 @@ describe('normalizeWorkbench', () => {
   });
 });
 
+describe('schema 迁移（旧版大卡 → 新版行高体系）', () => {
+  it('无 schema 的旧配置：保留已选组件、顺序与 iid，尺寸重置为组件新默认值', () => {
+    const raw = {
+      items: [
+        { iid: 'w1', id: 'reader-continue', w: 7, h: 5 },
+        { iid: 'w2', id: 'home-clock', w: 2, h: 1 },
+        { iid: 'w9', id: 'review-quiz', w: 12, h: 8 },
+      ],
+    };
+    const n = normalizeWorkbench(raw);
+    expect(n.schema).toBe(WB_SCHEMA);
+    expect(n.items).toEqual([
+      { iid: 'w1', id: 'reader-continue', w: 6, h: 3 },
+      { iid: 'w2', id: 'home-clock', w: 3, h: 2 },
+      { iid: 'w9', id: 'review-quiz', w: 6, h: 4 },
+    ]);
+  });
+
+  it('schema 1（上一轮落盘的旧布局）同样按组件默认尺寸迁移', () => {
+    const raw = {
+      schema: 1,
+      items: [{ iid: 'w1', id: 'bill-donut', w: 6, h: 3 }, { iid: 'w2', id: 'reader-goal', w: 3, h: 3 }],
+    };
+    const n = normalizeWorkbench(raw);
+    expect(n.items).toEqual([
+      { iid: 'w1', id: 'bill-donut', w: 4, h: 3 },
+      { iid: 'w2', id: 'reader-goal', w: 4, h: 3 },
+    ]);
+  });
+
+  it('当前 schema 的自定义尺寸原样保留（只做上下限钳制）', () => {
+    const raw = {
+      schema: WB_SCHEMA,
+      items: [{ iid: 'w1', id: 'reader-continue', w: 7, h: 5 }, { iid: 'w2', id: 'bill-donut', w: 20, h: 1 }],
+    };
+    const n = normalizeWorkbench(raw);
+    expect(n.items).toEqual([
+      { iid: 'w1', id: 'reader-continue', w: 7, h: 5 },
+      { iid: 'w2', id: 'bill-donut', w: 12, h: 1 },
+    ]);
+  });
+
+  it('主库那种旧 data.json 形状（7×5 继续阅读 + tab 三页 historically）：迁移后比例正常且 tab 固定工作台', () => {
+    const legacy = {
+      items: [
+        { iid: 'w1', id: 'reader-continue', w: 7, h: 5 },
+        { iid: 'w2', id: 'home-clock', w: 3, h: 2 },
+        { iid: 'w5', id: 'review-flash', w: 6, h: 4 },
+        { iid: 'w6', id: 'bill-quick-add', w: 6, h: 4 },
+      ],
+      pages: {
+        float: { order: ['entries', 'timeline', 'workspace'], hidden: [] },
+        tab: { order: ['entries', 'timeline', 'workspace'], hidden: [] },
+      },
+      single: { left: 'workspace', right: 'timeline', 'edge-left': 'entries', 'edge-right': 'timeline' },
+    };
+    const n = normalizeWorkbench(legacy);
+    expect(n.schema).toBe(WB_SCHEMA);
+    expect(n.items.map((x) => `${x.iid}:${x.id}:${x.w}x${x.h}`)).toEqual([
+      'w1:reader-continue:6x3',
+      'w2:home-clock:3x2',
+      'w5:review-flash:6x3',
+      'w6:bill-quick-add:4x3',
+    ]);
+    expect(visiblePages(n, 'tab')).toEqual(['workspace']);
+    expect(visiblePages(n, 'float')).toEqual(['entries', 'timeline', 'workspace']);
+    // 迁移后再归一化不再变化
+    expect(normalizeWorkbench(n)).toEqual(n);
+  });
+});
+
 describe('addItem', () => {
   it('成功追加并分配下一个 wN，尺寸按 def 钳制', () => {
     const cfg = defaultWorkbench();
     const res = addItem(cfg, 'reader-ai', { w: 5, h: 3 });
     expect(res).not.toBeNull();
-    expect(res!.iid).toBe('w11');
-    expect(res!.cfg.items).toHaveLength(11);
+    expect(res!.iid).toBe('w12');
+    expect(res!.cfg.items).toHaveLength(12);
     expect(res!.cfg.items.at(-1)).toMatchObject({ id: 'reader-ai', w: 5, h: 3 });
 
     const clamped = addItem(cfg, 'review-quiz', { w: 99, h: -5 });
@@ -321,7 +423,7 @@ describe('removeItem', () => {
     const cfg = defaultWorkbench();
     const next = removeItem(cfg, 'w1');
     expect(next).not.toBe(cfg);
-    expect(next.items).toHaveLength(9);
+    expect(next.items).toHaveLength(10);
     expect(next.items.some((x) => x.iid === 'w1')).toBe(false);
   });
 
@@ -336,10 +438,10 @@ describe('duplicateItem', () => {
     const cfg = defaultWorkbench();
     const res = duplicateItem(cfg, 'w2');
     expect(res).not.toBeNull();
-    expect(res!.iid).toBe('w11');
-    expect(res!.cfg.items).toHaveLength(11);
+    expect(res!.iid).toBe('w12');
+    expect(res!.cfg.items).toHaveLength(12);
     expect(res!.cfg.items[2]).toMatchObject({ id: cfg.items[1].id, w: cfg.items[1].w, h: cfg.items[1].h });
-    expect(new Set(res!.cfg.items.map((x) => x.iid)).size).toBe(11);
+    expect(new Set(res!.cfg.items.map((x) => x.iid)).size).toBe(12);
   });
 
   it('源不存在返回 null', () => {
@@ -355,16 +457,18 @@ describe('duplicateItem', () => {
 });
 
 describe('moveItem', () => {
+  const ALL = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w10', 'w11'];
+
   it('向前挪到目标位置之后', () => {
     const cfg = defaultWorkbench();
     const next = moveItem(cfg, 'w1', 'w3');
-    expect(next.items.map((x) => x.iid)).toEqual(['w2', 'w3', 'w1', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w10']);
+    expect(next.items.map((x) => x.iid)).toEqual(['w2', 'w3', 'w1', ...ALL.slice(3)]);
   });
 
   it('向后挪到目标位置之前', () => {
     const cfg = defaultWorkbench();
     const next = moveItem(cfg, 'w3', 'w1');
-    expect(next.items.map((x) => x.iid)).toEqual(['w3', 'w1', 'w2', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w10']);
+    expect(next.items.map((x) => x.iid)).toEqual(['w3', 'w1', 'w2', ...ALL.slice(3)]);
   });
 
   it('同源目标原样返回；不存在原样返回', () => {
@@ -378,8 +482,8 @@ describe('moveItem', () => {
 describe('resizeItem', () => {
   it('正常改宽高', () => {
     const cfg = defaultWorkbench();
-    const next = resizeItem(cfg, 'w1', 8, 5);
-    expect(next.items[0]).toMatchObject({ w: 8, h: 5 });
+    const next = resizeItem(cfg, 'w1', 8, 4);
+    expect(next.items[0]).toMatchObject({ w: 8, h: 4 });
   });
 
   it('按 min 下限钳制', () => {
@@ -431,15 +535,15 @@ describe('growItem', () => {
 });
 
 describe('resetItems', () => {
-  it('还原默认十卡，不动 pages / single / triggers', () => {
+  it('还原默认十一卡，不动 pages / single / triggers', () => {
     let cfg = defaultWorkbench();
     cfg = togglePage(cfg, 'float', 'timeline', false);
     cfg = setSingle(cfg, 'left', 'timeline');
-    cfg = removeItem(cfg, 'w1')!;
-    expect(cfg.items).toHaveLength(9);
+    cfg = removeItem(cfg, 'w1');
+    expect(cfg.items).toHaveLength(10);
 
     const next = resetItems(cfg);
-    expect(next.items).toHaveLength(10);
+    expect(next.items).toHaveLength(11);
     expect(next.items.map((x) => ({ id: x.id, w: x.w, h: x.h }))).toEqual(EXPECTED_DEFAULT);
     expect(next.pages.float.hidden).toEqual(['timeline']);
     expect(next.single.left).toBe('timeline');
@@ -448,7 +552,7 @@ describe('resetItems', () => {
 });
 
 describe('effCols', () => {
-  it('按宽度分四档：边界 399/400、519/520、719/720 与 ∞', () => {
+  it('按宽度分四档：边界 359/360、459/460、719/720 与 ∞', () => {
     expect(effCols(359)).toBe(2);
     expect(effCols(360)).toBe(6);
     expect(effCols(459)).toBe(6);
@@ -480,16 +584,24 @@ describe('effSpan', () => {
 });
 
 describe('visiblePages', () => {
-  it('全可见时按配置顺序列出三页', () => {
+  it('浮窗按配置顺序列出三页；标签页 / 笔记固定只有工作台', () => {
     const cfg = defaultWorkbench();
     expect(visiblePages(cfg, 'float')).toEqual(DEFAULT_ORDER);
-    expect(visiblePages(cfg, 'tab')).toEqual(DEFAULT_ORDER);
+    expect(visiblePages(cfg, 'tab')).toEqual(['workspace']);
   });
 
   it('隐藏后只剩可见页', () => {
     let cfg = defaultWorkbench();
     cfg = togglePage(cfg, 'float', 'timeline', false);
     expect(visiblePages(cfg, 'float')).toEqual(['entries', 'workspace']);
+  });
+
+  it('tab 页即使被历史数据写坏也仍只返回工作台', () => {
+    const cfg: WorkbenchConfig = {
+      ...defaultWorkbench(),
+      pages: { float: defaultWorkbench().pages.float, tab: { order: ['entries', 'timeline'], hidden: ['entries'] } },
+    };
+    expect(visiblePages(cfg, 'tab')).toEqual(['workspace']);
   });
 });
 
@@ -502,8 +614,13 @@ describe('setPageOrder', () => {
 
   it('忽略重复与未知页', () => {
     const cfg = defaultWorkbench();
-    const next = setPageOrder(cfg, 'tab', ['workspace', 'workspace', 'bogus', 'entries']);
-    expect(next.pages.tab.order).toEqual(['workspace', 'entries', 'timeline']);
+    const next = setPageOrder(cfg, 'float', ['workspace', 'workspace', 'bogus', 'entries']);
+    expect(next.pages.float.order).toEqual(['workspace', 'entries', 'timeline']);
+  });
+
+  it('标签页固定，不改排序', () => {
+    const cfg = defaultWorkbench();
+    expect(setPageOrder(cfg, 'tab', ['entries', 'timeline', 'workspace'])).toBe(cfg);
   });
 
   it('缺页按原序补齐', () => {
@@ -533,10 +650,11 @@ describe('togglePage', () => {
     expect(cfg.pages.float.hidden).toEqual([]);
   });
 
-  it('状态无变化原样返回；未知页原样返回', () => {
+  it('状态无变化原样返回；未知页原样返回；标签页固定不改', () => {
     const cfg = defaultWorkbench();
     expect(togglePage(cfg, 'float', 'timeline', true)).toBe(cfg);
     expect(togglePage(cfg, 'float', 'bogus', false)).toBe(cfg);
+    expect(togglePage(cfg, 'tab', 'workspace', false)).toBe(cfg);
   });
 
   it('最后一页不可隐藏', () => {
@@ -601,10 +719,10 @@ describe('setTrigger', () => {
 });
 
 describe('triggerOpens', () => {
-  it('float / tab 走可见页，单页宿主走 single 表', () => {
+  it('float 走可见页，tab 固定工作台，单页宿主走 single 表', () => {
     const cfg = defaultWorkbench();
     expect(triggerOpens('float', cfg)).toEqual(visiblePages(cfg, 'float'));
-    expect(triggerOpens('tab', cfg)).toEqual(visiblePages(cfg, 'tab'));
+    expect(triggerOpens('tab', cfg)).toEqual(['workspace']);
     expect(triggerOpens('left', cfg)).toEqual([cfg.single.left]);
     expect(triggerOpens('right', cfg)).toEqual([cfg.single.right]);
     expect(triggerOpens('edge-left', cfg)).toEqual([cfg.single['edge-left']]);

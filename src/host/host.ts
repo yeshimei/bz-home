@@ -545,10 +545,11 @@ export class HostManager {
     // 浮窗三页并排（含工作台）时缺省放宽到 1120×700；用户拖过的尺寸照旧
     const floatCfg = typeof this.plugin.workbenchConfig === 'function' ? this.plugin.workbenchConfig(this.copyId) : null;
     const withWb = floatCfg ? visiblePages(floatCfg, 'float').includes('workspace') : false;
+    // 浮窗含工作台时放宽到 1320×780：三栏并排（入口 240 / 时间线 280 / 工作台吃满余量）够 12 列栅格
     const base = this.floatSize
       ? this.floatSize
       : withWb
-        ? { w: 1120, h: 700 }
+        ? { w: 1320, h: 780 }
         : preset === '720'
           ? { w: 720, h: 520 }
           : { w: 840, h: 600 };
@@ -1703,6 +1704,8 @@ export class HostManager {
       if (document.querySelector('.modal-container')) return;
       // 纸感设置层 / 添加层开着时同理：Esc 只关当前这一层，面板留在原地
       if (document.querySelector('.bzhm-mdl-layer')) return;
+      // 工作台的组件库 / 放大查看 / 卡片菜单开着时：Esc 归那一层，别把整个浮窗关掉
+      if (document.querySelector('.bzhm-wb-pick-layer, .bzhm-wb-expand-layer, .bzhm-wb-menu')) return;
       this.close();
     };
     document.addEventListener('keydown', this.escHandler, true);

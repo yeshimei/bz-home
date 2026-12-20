@@ -402,12 +402,12 @@ function mountToday(ctx: WidgetContext): void {
 /* ---------------- 注册表 ---------------- */
 
 export const HOME_WIDGETS: WorkbenchWidgetDef[] = [
-  { id: 'home-clock', domain: 'home', name: '时钟', desc: '当前时间与日期', w: 3, h: 2, minW: 2, minH: 1, mount: mountClock },
-  { id: 'home-pomodoro', domain: 'home', name: '番茄钟', desc: '25 分钟专注计时', w: 4, h: 3, minW: 3, minH: 2, mount: mountPomodoro },
-  { id: 'home-todo', domain: 'home', name: '待办', desc: '今日事项勾选与增删', w: 4, h: 3, minW: 3, minH: 2, mount: mountTodo },
+  { id: 'home-clock', domain: 'home', name: '时钟', desc: '当前时间与日期', w: 3, h: 2, minW: 3, minH: 2, mount: mountClock },
+  { id: 'home-pomodoro', domain: 'home', name: '番茄钟', desc: '25 分钟专注计时', w: 4, h: 3, minW: 3, minH: 3, mount: mountPomodoro },
+  { id: 'home-todo', domain: 'home', name: '待办', desc: '今日事项勾选与增删', w: 4, h: 3, minW: 3, minH: 3, mount: mountTodo },
   { id: 'home-note', domain: 'home', name: '速记', desc: '随手记下要点', w: 4, h: 3, minW: 3, minH: 2, mount: mountNote },
-  { id: 'home-launch', domain: 'home', name: '快捷入口', desc: '直达各功能面板', w: 3, h: 2, minW: 2, minH: 1, mount: mountLaunch },
-  { id: 'home-overview', domain: 'home', name: '今日概览', desc: '阅读复习支出专注一览', w: 6, h: 2, minW: 4, minH: 1, mount: mountOverview },
-  { id: 'home-countdown', domain: 'home', name: '倒计时', desc: '目标日期剩余天数', w: 3, h: 2, minW: 2, minH: 1, mount: mountCountdown },
-  { id: 'home-today', domain: 'home', name: '今日动静', desc: '今天的活动时间线', w: 4, h: 3, minW: 3, minH: 2, mount: mountToday },
+  { id: 'home-launch', domain: 'home', name: '快捷入口', desc: '直达各功能面板', w: 3, h: 2, minW: 3, minH: 2, mount: mountLaunch },
+  { id: 'home-overview', domain: 'home', name: '今日概览', desc: '阅读复习支出专注一览', w: 6, h: 2, minW: 4, minH: 2, mount: mountOverview },
+  { id: 'home-countdown', domain: 'home', name: '倒计时', desc: '目标日期剩余天数', w: 3, h: 2, minW: 3, minH: 2, mount: mountCountdown },
+  { id: 'home-today', domain: 'home', name: '今日动静', desc: '今天的活动时间线', w: 4, h: 3, minW: 4, minH: 2, mount: mountToday },
 ];

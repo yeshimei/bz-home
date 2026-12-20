@@ -22,6 +22,39 @@
   color: var(--wb-dim);
 }
 
+/* 本月支出：h=2 时正文只有 84px，金额与三列指标紧凑排布一行不裁 */
+.bzhm-wb-bill-month {
+  gap: 6px;
+  justify-content: center;
+}
+
+.bzhm-wb-bill-month .bzhm-wb-bill-big {
+  font-size: clamp(26px, 5.5cqw, 30px);
+  line-height: 1.05;
+}
+
+.bzhm-wb-bill-month .bzhm-wb-bill-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px 12px;
+  padding-top: 6px;
+}
+
+.bzhm-wb-bill-month .bzhm-wb-bill-stat {
+  gap: 2px;
+}
+
+.bzhm-wb-bill-month .bzhm-wb-bill-stat-k {
+  line-height: 1.2;
+}
+
+.bzhm-wb-bill-month .bzhm-wb-bill-stat-v {
+  font-size: clamp(10.5px, 5cqw, 12px);
+  line-height: 1.25;
+  min-width: 0;
+  white-space: nowrap;
+}
+
 .bzhm-wb-bill-main {
   display: flex;
   align-items: center;
@@ -137,25 +170,33 @@
 
 .bzhm-wb-bill-chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 4px;
   min-width: 0;
+  overflow: hidden;
+  padding-bottom: 1px;
 }
 
 .bzhm-wb-bill-chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 28px;
-  padding: 0 11px;
+  padding: 0 6px;
   border: 1px solid var(--wb-line);
   border-radius: 999px;
   background: transparent;
   color: var(--wb-ink2);
   font-family: var(--wb-sans);
-  font-size: 12px;
+  font-size: 11.5px;
   cursor: pointer;
   transition: background 150ms, border-color 150ms, color 150ms;
+}
+
+.bzhm-wb-bill-chips .bzhm-wb-bill-dot {
+  width: 5px;
+  height: 5px;
 }
 
 .bzhm-wb-bill-chip:hover {
@@ -237,6 +278,41 @@
   gap: 14px;
   min-width: 0;
   flex: 1;
+  container-type: inline-size;
+}
+
+@container (max-width: 260px) {
+  .bzhm-wb-bill-donut-wrap {
+    gap: 8px;
+  }
+
+  .bzhm-wb-bill-donut-svgbox,
+  .bzhm-wb-bill-donut-svg {
+    width: 76px;
+    height: 76px;
+  }
+
+  .bzhm-wb-bill-donut-cname {
+    max-width: 58px;
+    font-size: 8.5px;
+  }
+
+  .bzhm-wb-bill-donut-cval {
+    font-size: 12.5px;
+  }
+
+  .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-row {
+    padding: 1px 2px;
+    gap: 4px;
+  }
+
+  .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-name {
+    font-size: 11px;
+  }
+
+  .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-val {
+    font-size: 10.5px;
+  }
 }
 
 .bzhm-wb-bill-donut-svgbox {
@@ -288,15 +364,16 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  overflow: hidden;
 }
 
 .bzhm-wb-bill-lg-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  padding: 5px 6px;
+  padding: 2px 6px;
   border-radius: 8px;
   cursor: pointer;
 }
@@ -309,7 +386,8 @@
   flex: 1;
   min-width: 0;
   font-family: var(--wb-sans);
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--wb-ink2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -412,6 +490,18 @@
   gap: 2px;
   min-width: 0;
   overflow: auto;
+  container-type: inline-size;
+}
+
+@container (max-width: 230px) {
+  .bzhm-wb-bill-pend-list.bzhm-wb-bill-pend-rows .bzhm-wb-bill-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .bzhm-wb-bill-pend-list.bzhm-wb-bill-pend-rows .bzhm-wb-bill-row-main {
+    flex: 1 1 100%;
+  }
 }
 
 .bzhm-wb-bill-row {
@@ -540,6 +630,26 @@
   gap: 14px;
   flex: 1;
   min-width: 0;
+  container-type: inline-size;
+}
+
+@container (max-width: 180px) {
+  .bzhm-wb-bill-top-list .bzhm-wb-bill-top-line {
+    gap: 5px;
+  }
+
+  .bzhm-wb-bill-top-list .bzhm-wb-bill-top-rank {
+    width: 10px;
+    font-size: 9.5px;
+  }
+
+  .bzhm-wb-bill-top-list .bzhm-wb-bill-top-name {
+    font-size: 11.5px;
+  }
+
+  .bzhm-wb-bill-top-list .bzhm-wb-bill-top-amt {
+    font-size: 11px;
+  }
 }
 
 .bzhm-wb-bill-top-row {
@@ -624,22 +734,6 @@
   font-family: var(--wb-sans);
   font-size: 13px;
   color: var(--wb-ink2);
-}
-
-.bzhm-wb-bill-import-bar {
-  width: 100%;
-  max-width: 180px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--wb-line2);
-  overflow: hidden;
-}
-
-.bzhm-wb-bill-import-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--wb-c-bill);
-  transition: width 180ms ease;
 }
 
 .bzhm-wb-bill-import-count {

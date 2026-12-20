@@ -37,6 +37,8 @@ import type {
 import { RESERVED_PROVIDER_IDS } from './surface/protocol';
 import { TimelineStore } from './timeline/store';
 import { WorkbenchService } from './workbench/service';
+import { hydrateHomeMem, normalizeHomePersist, snapshotHomeMem } from './workbench/provider-home';
+import type { HomePersist } from './workbench/provider-home';
 import { cloneWorkbench, defaultWorkbench, normalizeWorkbench } from './workbench/model';
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS } from './workbench/registry';
 import type { PageId, WorkbenchConfig, Domain, TriggerKey } from './workbench/types';
@@ -128,6 +130,8 @@ export interface CopyData {
   iconLink?: IconLink;
   /** 这份副本的工作台配置（组件清单、页面编排、单页、入口行为） */
   workbench?: WorkbenchConfig;
+  /** 首页组件状态：待办 / 速记 / 倒计时 / 番茄钟（跨重启保留） */
+  home?: HomePersist;
 }
 
 export interface StoredEntry {
@@ -1207,8 +1211,15 @@ export default class BzHomePlugin extends Plugin {
 
   private createRuntime(copy: CopyData): CopyRuntime {
     const paper = new PaperOverlay(this.app, this, copy.id);
+    hydrateHomeMem(copy.home);
     const wbService = new WorkbenchService({
       app: this.app,
+      homeState: {
+        save: (state) => {
+          copy.home = snapshotHomeMem();
+          this.scheduleSave();
+        },
+      },
       copyText: (text) => { void navigator.clipboard?.writeText(text); },
       runCommand: (id) => {
         const commands = (this.app as unknown as {
@@ -1230,6 +1241,7 @@ export default class BzHomePlugin extends Plugin {
       onChange: (next) => this.applyWorkbench(copy.id, next),
       openSettings: () => paper.openSettings('workbench'),
       openPicker: () => this.copies.get(copy.id)?.panel.openWorkbenchPicker(),
+      onEditChange: (on) => this.copies.get(copy.id)?.panel.syncWorkbenchEditing(on),
     };
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
@@ -2871,6 +2883,7 @@ export default class BzHomePlugin extends Plugin {
           ribbonIndex: Number.isFinite(item.ribbonIndex) ? Math.floor(item.ribbonIndex as number) : undefined,
           iconLink: normalizeIconLink(item.iconLink),
           workbench: normalizeWorkbench(item.workbench, KNOWN_WIDGET_IDS),
+          home: normalizeHomePersist(item.home),
         });
       }
     }

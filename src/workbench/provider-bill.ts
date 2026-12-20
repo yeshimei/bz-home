@@ -408,7 +408,7 @@ async function buildSnap(adapter: BillAdapter, root: string, now: number): Promi
       if (isCurrent) {
         if (flow === 'expense' || flow === 'refund') {
           const net = flow === 'expense' ? yuan : -yuan;
-          todayExpense += str(e.date) === todayKey ? net : 0;
+          todayExpense += str(e.date).slice(0, 10) === todayKey ? net : 0;
           const catKey = str(e.categoryId) || 'cat_other';
           const cat = catMap.get(catKey) ?? { value: 0, name: categoryName(catKey, knownCats) };
           cat.value += net;

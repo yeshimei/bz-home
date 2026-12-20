@@ -114,8 +114,10 @@ function mountContinue(ctx: WidgetContext): void {
       `</div>` +
     `</div>` +
     `<div class="bzhm-wb-reader-row bzhm-wb-reader-actions">` +
-      `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="prev" title="上一章">${ic('prev')}</button>` +
-      `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next" title="下一章">${ic('next')}</button>` +
+      `<div class="bzhm-wb-reader-nav">` +
+        `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="prev" title="上一章">${ic('prev')}</button>` +
+        `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next" title="下一章">${ic('next')}</button>` +
+      `</div>` +
       `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-primary" data-action="open">接着读</button>` +
     `</div>`,
   );
@@ -188,7 +190,7 @@ function mountShelf(ctx: WidgetContext): void {
   const currentId = snap.book?.id ?? '';
   const root = createDiv();
   root.className = 'bzhm-wb-reader-shelf';
-  for (const b of snap.shelf) {
+  for (const b of snap.shelf.slice(0, 8)) {
     const item = createDiv({ cls: 'bzhm-wb-reader-shelf-item' + (b.id === currentId ? ' active' : '') });
     item.dataset.id = b.id;
     item.style.setProperty('--cover', b.color ?? 'var(--wb-c-reader)');
@@ -231,9 +233,11 @@ function mountHighlight(ctx: WidgetContext): void {
     `<div class="bzhm-wb-reader-scroll"><blockquote class="bzhm-wb-reader-quote"></blockquote></div>` +
       `<div class="bzhm-wb-reader-sub bzhm-wb-reader-meta"></div>` +
       `<div class="bzhm-wb-reader-row bzhm-wb-reader-actions">` +
-        `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="prev">${ic('prev')}</button>` +
-        `<div class="bzhm-wb-reader-dots"></div>` +
-        `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next">${ic('next')}</button>` +
+        `<div class="bzhm-wb-reader-nav">` +
+          `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="prev">${ic('prev')}</button>` +
+          `<div class="bzhm-wb-reader-dots"></div>` +
+          `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next">${ic('next')}</button>` +
+        `</div>` +
         `<button class="bzhm-wb-reader-btn" data-action="copy">${ic('copy')}复制</button>` +
       `</div>`,
   );
@@ -317,8 +321,8 @@ function mountStats(ctx: WidgetContext): void {
   setHtml(
     root,
     `<div class="bzhm-wb-reader-row bzhm-wb-reader-stat-row">` +
-      `<div><div class="bzhm-wb-reader-num">${snap.wpm}</div><div class="bzhm-wb-reader-sub">字 / 分钟</div></div>` +
-      `<div><div class="bzhm-wb-reader-num">${snap.wordsToday.toLocaleString()}</div><div class="bzhm-wb-reader-sub">今日字数</div></div>` +
+      `<div><div class="bzhm-wb-reader-num">${snap.wpm > 0 ? snap.wpm : '—'}</div><div class="bzhm-wb-reader-sub">字 / 分钟</div></div>` +
+      `<div><div class="bzhm-wb-reader-num">${snap.wordsToday > 0 ? snap.wordsToday.toLocaleString() : '—'}</div><div class="bzhm-wb-reader-sub">今日字数</div></div>` +
     `</div>` +
     `<div class="bzhm-wb-reader-bars">${bars}</div>`,
   );
@@ -341,7 +345,7 @@ function mountTts(ctx: WidgetContext): void {
   let rateIdx = 0;
 
   const root = createDiv();
-  root.className = 'bzhm-wb-reader-stack';
+  root.className = 'bzhm-wb-reader-stack bzhm-wb-reader-tts';
 
   const paint = (): void => {
     setHtml(
@@ -490,7 +494,7 @@ function mountAi(ctx: WidgetContext): void {
     root,
     `<div class="bzhm-wb-state">` +
       `<div class="bzhm-wb-state-t">AI 伴读</div>` +
-      `<div class="bzhm-wb-state-s">摘要 / 解释 / 翻译请在阅读器内使用</div>` +
+      `<div class="bzhm-wb-state-s">摘要 · 解释 · 翻译</div>` +
     `</div>` +
     `<div class="bzhm-wb-reader-row"><button class="bzhm-wb-reader-btn" data-action="open">打开 bz Reader</button></div>`,
   );
@@ -508,12 +512,12 @@ function mountAi(ctx: WidgetContext): void {
 /* ---------------- 注册表 ---------------- */
 
 export const READER_WIDGETS: WorkbenchWidgetDef[] = [
-  { id: 'reader-continue', domain: 'reader', name: '继续阅读', desc: '接着上次的位置读', w: 4, h: 3, minW: 3, minH: 2, mount: mountContinue },
-  { id: 'reader-goal', domain: 'reader', name: '今日阅读', desc: '今日目标与连续天数', w: 3, h: 2, minW: 2, minH: 2, mount: mountGoal },
-  { id: 'reader-shelf', domain: 'reader', name: '书架', desc: '在几本书之间切换', w: 4, h: 3, minW: 3, minH: 2, mount: mountShelf },
+  { id: 'reader-continue', domain: 'reader', name: '继续阅读', desc: '接着上次的位置读', w: 6, h: 3, minW: 4, minH: 3, mount: mountContinue },
+  { id: 'reader-goal', domain: 'reader', name: '今日阅读', desc: '今日目标与连续天数', w: 4, h: 3, minW: 3, minH: 3, mount: mountGoal },
+  { id: 'reader-shelf', domain: 'reader', name: '书架', desc: '在几本书之间切换', w: 4, h: 3, minW: 3, minH: 3, mount: mountShelf },
   { id: 'reader-highlight', domain: 'reader', name: '划线摘录', desc: '翻阅并复制金句', w: 4, h: 3, minW: 3, minH: 2, mount: mountHighlight },
   { id: 'reader-heat', domain: 'reader', name: '阅读热力', desc: '近 28 天阅读节律', w: 4, h: 3, minW: 3, minH: 2, mount: mountHeat },
-  { id: 'reader-stats', domain: 'reader', name: '阅读统计', desc: '速度、字数与本周分钟', w: 4, h: 2, minW: 3, minH: 2, mount: mountStats },
+  { id: 'reader-stats', domain: 'reader', name: '阅读统计', desc: '速度、字数与本周分钟', w: 4, h: 2, minW: 4, minH: 2, mount: mountStats },
   { id: 'reader-tts', domain: 'reader', name: '听书', desc: '听书播放与倍速', w: 4, h: 2, minW: 3, minH: 2, mount: mountTts },
   { id: 'reader-search', domain: 'reader', name: '全库搜索', desc: '按书名章节正文检索', w: 4, h: 3, minW: 3, minH: 2, mount: mountSearch },
   { id: 'reader-bookmarks', domain: 'reader', name: '书签', desc: '跳回收藏的位置', w: 4, h: 3, minW: 3, minH: 2, mount: mountBookmarks },

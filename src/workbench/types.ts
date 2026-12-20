@@ -52,7 +52,10 @@ export interface TriggerConfig {
 }
 
 export interface WorkbenchConfig {
+  /** 布局 schema 版本：旧版配置按组件默认尺寸自动迁移（见 model.WB_SCHEMA） */
+  schema: number;
   items: WorkbenchItem[];
+  /** 浮窗三页编排；tab（标签页 / 笔记）固定只有工作台，tab 字段只为兼容旧数据保留 */
   pages: { float: PageOrder; tab: PageOrder };
   single: Record<SingleFormKey, PageId>;
   triggers: Record<TriggerKey, TriggerConfig>;

@@ -15,7 +15,7 @@ import { t, tn, locale } from './i18n';
 import { setHtml, replaceHtml } from './ui/dom';
 import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
 import type { PageId } from './workbench/types';
-import { singlePageFor, visiblePages } from './workbench/model';
+import { PAGE_NAME, singlePageFor, visiblePages } from './workbench/model';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -205,8 +205,10 @@ function weekdayAria(index: number): string {
 
 const SPLIT_KEY = 'bzhm-host-panel-split';
 const DEFAULT_SPLIT = 0.46;
-/** 面板内宽低于此值时三栏纵向堆叠 */
+/** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
 const NARROW_WIDTH = 760;
+/** 浮窗含工作台三页时：内容宽低于此值改为顶部三页切换条 + 单页全宽，够宽才三栏并排 */
+const TRI_WIDTH = 1180;
 
 function initialSplit(): number {
   try {
@@ -289,8 +291,10 @@ export class Panel {
   private dirty = false;
   /** 当前形态下可见的页（入口 / 时间线 / 工作台） */
   private pages: PageId[] = ['entries', 'timeline'];
+  /** 浮窗窄宽三页切换条当前显示的那一页（默认工作台） */
+  private activeTab: PageId | null = null;
   private wbView: WorkbenchView | null = null;
-  /** 窄宽监听：面板内宽 < 760 时三栏纵向堆叠 */
+  /** 窄宽监听：面板内宽不足时切三页切换条 / 两栏堆叠 */
   private bodyRO: ResizeObserver | null = null;
 
   private formMenu: HTMLElement | null = null;
@@ -317,21 +321,106 @@ export class Panel {
     setHtml(root, this.frameHtml());
     this.root = root;
     this.bind(root);
-    const body = root.querySelector<HTMLElement>('.bzhm-p-body');
-    if (body && typeof ResizeObserver !== 'undefined') {
-      this.bodyRO = new ResizeObserver(() => this.syncNarrow());
-      this.bodyRO.observe(body);
-    }
+    this.observeBody();
     this.render();
     return root;
   }
 
-  /** 面板内宽不足时切到纵向堆叠布局 */
+  /** 观察面板正文宽度：驱动窄宽三页切换条 / 两栏堆叠 */
+  private observeBody(): void {
+    this.bodyRO?.disconnect();
+    this.bodyRO = null;
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    if (body && typeof ResizeObserver !== 'undefined') {
+      this.bodyRO = new ResizeObserver(() => this.syncNarrow());
+      this.bodyRO.observe(body);
+    }
+  }
+
+  /**
+   * 宽度策略：
+   * - 浮窗含工作台且不止一页：内容宽 < TRI_WIDTH → 顶部三页切换条 + 单页全宽（默认工作台）；够宽才三栏
+   * - 其余（浮窗只有入口 + 时间线）：内宽 < NARROW_WIDTH 纵向堆叠
+   * - 标签页（全宽画布）与左右栏页 / 贴边：不参与
+   */
   private syncNarrow(): void {
     const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
     if (!body) return;
     const w = body.clientWidth;
-    body.classList.toggle('bzhm-p-body--narrow', w > 0 && w < NARROW_WIDTH);
+    const pages = this.pages;
+    const three = pages.includes('workspace') && pages.length > 1;
+    const tabsMode = three && w > 0 && w < TRI_WIDTH;
+    body.classList.toggle('bzhm-p-body--tabs', tabsMode);
+    body.classList.toggle('bzhm-p-body--narrow', !three && w > 0 && w < NARROW_WIDTH);
+    if (tabsMode) {
+      if (!this.activeTab || !pages.includes(this.activeTab)) {
+        this.activeTab = pages.includes('workspace') ? 'workspace' : pages[0];
+      }
+      body.dataset.active = this.activeTab;
+    } else {
+      this.activeTab = null;
+      delete body.dataset.active;
+    }
+    this.renderTabsBar();
+  }
+
+  /** 顶部三页切换条：按当前可见页重画（轻量：只有标签 + 计数） */
+  private renderTabsBar(): void {
+    const bar = this.root?.querySelector<HTMLElement>('.bzhm-p-tabs');
+    if (!bar) return;
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    const tabsMode = body?.classList.contains('bzhm-p-body--tabs') === true;
+    if (!tabsMode || this.pages.length <= 1) {
+      bar.replaceChildren();
+      return;
+    }
+    const entriesCount = this.api.entries().length;
+    const wbCount = this.api.workbench?.config().items.length ?? 0;
+    const tlCount = (this.api.timeline?.() ?? []).length;
+    const counts: Record<PageId, string> = {
+      entries: pad2(entriesCount),
+      timeline: tlCount ? String(tlCount) : '',
+      workspace: String(wbCount),
+    };
+    setHtml(bar, this.pages.map((p) => {
+      const on = p === this.activeTab;
+      return `<button type="button" class="bzhm-p-tab${on ? ' is-on' : ''}" role="tab" aria-selected="${on}" data-wb-tab="${p}">`
+        + `${escapeHtml(PAGE_NAME[p])}${counts[p] ? `<em data-wb-tab-count="${p}">${escapeHtml(counts[p])}</em>` : ''}</button>`;
+    }).join(''));
+  }
+
+  /** 窄宽切换条：切页不重建 DOM，只切 data-active */
+  private setActiveTab(page: PageId): void {
+    if (!this.pages.includes(page)) return;
+    this.activeTab = page;
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    if (!body) return;
+    body.dataset.active = page;
+    body.querySelectorAll<HTMLElement>('[data-wb-tab]').forEach((el) => {
+      const on = el.dataset.wbTab === page;
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  /** 工作台头部两个按钮的同步（编辑态文案 / 组件数量） */
+  private syncWbButtons(editing?: boolean): void {
+    const root = this.root;
+    if (!root) return;
+    const on = editing ?? this.wbView?.isEditing() ?? false;
+    root.querySelectorAll<HTMLElement>('[data-wb-edit]').forEach((el) => {
+      el.textContent = on ? t('完成') : t('编辑');
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-pressed', String(on));
+    });
+    const count = String(this.api.workbench?.config().items.length ?? 0);
+    root.querySelectorAll<HTMLElement>('[data-wb-count]').forEach((el) => { el.textContent = count; });
+    root.querySelectorAll<HTMLElement>('[data-wb-tab-count="workspace"]').forEach((el) => { el.textContent = count; });
+  }
+
+  /** 工作台编辑态切换（由 WorkbenchView 回调） */
+  syncWorkbenchEditing(on: boolean): void {
+    this.syncWbButtons(on);
   }
 
   /** 已建好的根（可能不在 DOM 里） */
@@ -369,9 +458,22 @@ export class Panel {
   /** 当前形态：同步形态胶囊、下拉当前项、头部形态图标 */
   setHost(kind: string, label: string): void {
     this.closeFormMenu();
+    const wasTab = this.hostKind === 'tab';
+    const isTab = kind === 'tab';
     this.hostKind = kind;
     this.setHostLabel(label);
-    const glyph = this.root?.querySelector<HTMLElement>('[data-form-glyph]');
+    const root = this.root;
+    if (wasTab !== isTab && root) {
+      // 标签页 / 笔记是专用的全宽工作台画布，其余形态是「面板头 + 三栏」：骨架不同，整副重建
+      this.endSplitDrag();
+      this.wbView?.destroy();
+      this.wbView = null;
+      this.activeTab = null;
+      setHtml(root, this.frameHtml());
+      this.bind(root);
+      this.observeBody();
+    }
+    const glyph = root?.querySelector<HTMLElement>('[data-form-glyph]');
     if (glyph) setHtml(glyph, icon(ICONS[kind] ? kind : 'layout', 14));
     if (this.formMenu) this.syncMenuCurrent();
   }
@@ -436,7 +538,8 @@ export class Panel {
     const cfg = wb.config();
     const kind = this.hostKind;
     if (kind === 'float') return visiblePages(cfg, 'float');
-    if (kind === 'tab') return visiblePages(cfg, 'tab');
+    // 标签页 / 笔记固定且只显示工作台
+    if (kind === 'tab') return ['workspace'];
     if (kind === 'left' || kind === 'right' || kind === 'edge-left' || kind === 'edge-right') {
       return [singlePageFor(cfg, kind)];
     }
@@ -461,6 +564,8 @@ export class Panel {
     this.renderWorkbench();
     this.renderMeta();
     this.renderUpdate();
+    this.renderTabsBar();
+    this.syncWbButtons();
   }
 
   /** 工作台栏：可见时建 / 复用视图，不可见时销毁 */
@@ -480,6 +585,7 @@ export class Panel {
     } else {
       this.wbView.setConfig(wb.config());
     }
+    this.syncWbButtons();
     void wb.service.load();
   }
 
@@ -529,6 +635,8 @@ export class Panel {
 
     const cnt = root.querySelector<HTMLElement>('[data-count="entries"]');
     if (cnt) cnt.textContent = pad2(visible.length);
+    const tabCnt = root.querySelector<HTMLElement>('[data-wb-tab-count="entries"]');
+    if (tabCnt) tabCnt.textContent = pad2(visible.length);
     this.refreshScrollHint(list);
   }
 
@@ -861,8 +969,40 @@ export class Panel {
     </div>`;
   }
 
+  /** 标签页 / 笔记：专用的全宽工作台画布（没有日期头牌，三页 / 图标区 / 时间线都不出现） */
+  private tabFrameHtml(): string {
+    const count = this.api.workbench?.config().items.length ?? 0;
+    return `
+      <div class="bzhm-panel bzhm-panel--wb" data-head="none">
+        <div class="bzhm-grip" role="button">
+          <span class="bzhm-grip-bar"></span>
+          <span class="bzhm-sr">${t('拖动切换停靠形态')}</span>
+        </div>
+        <div class="bzhm-wb-top">
+          <div class="bzhm-wb-top-l">
+            <span class="bzhm-wb-top-title">${t('工作台')}</span>
+            <span class="bzhm-wb-top-cnt" data-wb-count>${count}</span>
+          </div>
+          <div class="bzhm-wb-top-acts">
+            <button type="button" class="bzhm-wb-hbtn" data-wb-edit aria-pressed="false">${t('编辑')}</button>
+            <button type="button" class="bzhm-wb-hbtn bzhm-wb-hbtn--add" data-wb-add>＋ ${t('组件')}</button>
+            <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="${t('切换形态')}"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
+            <button type="button" class="bzhm-icb" data-settings-open aria-haspopup="dialog" aria-label="${t('设置')}">${icon('gear', 14)}</button>
+          </div>
+        </div>
+        <div class="bzhm-upd" data-upd hidden></div>
+        <div class="bzhm-wb-page">
+          <div class="bzhm-wb-col">
+            <div class="bzhm-wb-host"></div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   private frameHtml(): string {
+    if (this.hostKind === 'tab' && this.api.workbench) return this.tabFrameHtml();
     const pct = Math.round(this.split * 100);
+    const wbCount = this.api.workbench?.config().items.length ?? 0;
     return `
       <div class="bzhm-panel" data-head="${this.headStyle()}">
         <div class="bzhm-grip" role="button">
@@ -883,6 +1023,7 @@ export class Panel {
         </div>
         <div class="bzhm-upd" data-upd hidden></div>
         <div class="bzhm-p-body" data-pages="entries timeline" style="--bzhm-p-left:${(this.split * 100).toFixed(2)}%">
+          <nav class="bzhm-p-tabs" data-p-tabs role="tablist" aria-label="${t('页面')}"></nav>
           <div class="bzhm-entries-col bzhm-p-entries">
             <div class="bzhm-col-head">
               <span class="bzhm-lbl">${t('入口')}</span>
@@ -913,8 +1054,10 @@ export class Panel {
           <div class="bzhm-wb-col">
             <div class="bzhm-col-head">
               <span class="bzhm-lbl">${t('工作台')}</span>
+              <span class="bzhm-cnt" data-wb-count>${wbCount}</span>
               <div class="bzhm-col-acts">
-                <button type="button" class="bzhm-icb bzhm-icb-sm" data-wb-add aria-label="${t('添加组件')}">${icon('plus', 13)}</button>
+                <button type="button" class="bzhm-wb-hbtn" data-wb-edit aria-pressed="false">${t('编辑')}</button>
+                <button type="button" class="bzhm-wb-hbtn bzhm-wb-hbtn--add" data-wb-add>＋ ${t('组件')}</button>
               </div>
             </div>
             <div class="bzhm-wb-host"></div>
@@ -995,6 +1138,7 @@ export class Panel {
       if (tl.clientHeight > 0) this.tlScroll = tl.scrollTop;
     });
     tlScroll?.addEventListener('scroll', () => this.refreshScrollHint(tlScroll));
+    window.removeEventListener('resize', this.onResize);
     window.addEventListener('resize', this.onResize);
 
     const split = root.querySelector<HTMLElement>('.bzhm-p-split');
@@ -1037,6 +1181,16 @@ export class Panel {
       }
       if (target.closest('[data-wb-add]')) {
         this.wbView?.openPicker();
+        return;
+      }
+      if (target.closest('[data-wb-edit]')) {
+        this.wbView?.toggleEdit();
+        return;
+      }
+      const wbTab = target.closest<HTMLElement>('[data-wb-tab]');
+      if (wbTab) {
+        const page = wbTab.dataset.wbTab as PageId;
+        if (page) this.setActiveTab(page);
         return;
       }
       if (target.closest('[data-upd-notes]')) {

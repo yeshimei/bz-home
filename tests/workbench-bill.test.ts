@@ -402,16 +402,16 @@ function click(el: HTMLElement, selector: string): void {
 describe('组件注册', () => {
   it('10 个组件 id / 尺寸与契约一致', () => {
     const expectSizes: Record<string, [number, number, number, number]> = {
-      'bill-month': [4, 2, 3, 2],
-      'bill-quick-add': [4, 3, 3, 3],
-      'bill-donut': [4, 3, 3, 3],
+      'bill-month': [6, 2, 4, 2],
+      'bill-quick-add': [4, 3, 4, 3],
+      'bill-donut': [4, 3, 4, 3],
       'bill-trend': [6, 3, 4, 3],
       'bill-budget': [3, 2, 3, 2],
-      'bill-pending': [4, 3, 3, 3],
-      'bill-recent': [4, 3, 3, 3],
+      'bill-pending': [4, 3, 4, 3],
+      'bill-recent': [4, 3, 4, 3],
       'bill-today': [3, 2, 3, 2],
       'bill-top': [3, 3, 3, 3],
-      'bill-import': [4, 3, 3, 3],
+      'bill-import': [4, 3, 4, 3],
     };
     expect(BILL_WIDGETS).toHaveLength(10);
     for (const def of BILL_WIDGETS) {

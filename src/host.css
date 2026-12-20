@@ -184,10 +184,9 @@
 /* view.ts 给每个首页 leaf 显式补了 data-type，这里不需要 :has 兜底 */
 .workspace-leaf-content[data-type^="bz-home-view"] .view-header { display: none; }
 
-/* 标签页：照原型 .pane--tab 的 24 / 36 / 18 与 .tab-page 的 960 居中；
-   左/右栏页保持 0 留白，面板贴满侧栏。 */
+/* 标签页 / 笔记：全宽工作台画布，自己画顶部工具栏，外边不再留白也不居中收窄 */
 .bz-home-view-content--tab {
-  padding: 24px 36px 18px;
+  padding: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -196,10 +195,10 @@
 .bz-home-view-content--tab .bzhm-host-host--embedded {
   flex: 1 1 auto;
   width: 100%;
-  max-width: 960px;
+  max-width: none;
   height: auto;
   min-height: 0;
-  margin: 0 auto;
+  margin: 0;
 }
 .bz-home-view-content--side { padding: 0; }
 

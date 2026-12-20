@@ -21,6 +21,8 @@ import {
   actHome,
   emptyHomeSnap,
   loadHome,
+  hydrateHomeMem,
+  snapshotHomeMem,
   _resetHomeMemoryForTest,
 } from '../src/workbench/provider-home';
 import { HOME_WIDGETS } from '../src/workbench/widgets-home';
@@ -279,6 +281,36 @@ describe('actHome', () => {
     expect((await actHome(depsOf({}), 'add-todo', { text: '   ' })).ok).toBe(false);
     expect((await actHome(depsOf({}), 'toggle-todo', { id: 'nope' })).ok).toBe(false);
     expect((await actHome(depsOf({}), 'remove-todo', { id: 'nope' })).ok).toBe(false);
+  });
+
+  it('首页记忆落盘：快照 → hydrate 往返保留待办 / 速记 / 倒计时 / 番茄钟，脏数据回空态', async () => {
+    await actHome(depsOf({}), 'add-todo', { text: '回信' });
+    await actHome(depsOf({}), 'save-note', { text: '一段笔记' });
+    await actHome(depsOf({}), 'set-countdown', { label: '元旦', date: '2027-01-01' });
+    await actHome(depsOf({}), 'pomodoro-start');
+    const saved = snapshotHomeMem();
+    expect(saved.todos.map((t) => t.text)).toEqual(['回信']);
+    expect(saved.note).toBe('一段笔记');
+    expect(saved.countdown).toEqual({ label: '元旦', date: '2027-01-01' });
+    expect(saved.pomo?.running).toBe(true);
+
+    // 模拟插件重启：清空内存后从副本 data 恢复
+    _resetHomeMemoryForTest();
+    expect(snapshotHomeMem().todos).toEqual([]);
+    hydrateHomeMem(saved);
+    expect(snapshotHomeMem()).toEqual(saved);
+    const snap = await loadHome(depsOf({}), makeData());
+    expect(snap.todos[0].text).toBe('回信');
+    expect(snap.countdown.label).toBe('元旦');
+    expect(snap.note).toBe('一段笔记');
+
+    hydrateHomeMem({ todos: [{ id: '', text: 'x' }, 'bad'], countdown: { date: '不是日期' }, pomo: { left: 'x' } });
+    const empty = snapshotHomeMem();
+    expect(empty.todos).toEqual([]);
+    expect(empty.countdown.date).toBe('');
+    expect(empty.pomo).toBeNull();
+    hydrateHomeMem(null);
+    expect(snapshotHomeMem().todos).toEqual([]);
   });
 
   it('速记保存', async () => {

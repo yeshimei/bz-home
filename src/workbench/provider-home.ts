@@ -284,6 +284,73 @@ function daysLeft(dateStr: string, now: number): number {
   return Math.max(0, Math.ceil((target.getTime() - today.getTime()) / DAY_MS));
 }
 
+/** 待办 / 速记 / 倒计时 / 番茄钟状态的落盘形状（挂在副本 data.home 下） */
+export interface HomePersist {
+  todos: HomeTodo[];
+  note: string;
+  countdown: { label: string; date: string };
+  pomo: PomoSnap | null;
+}
+
+/**
+ * 校验并收口一份落盘数据；脏 / 缺字段回 undefined。
+ * 读盘归一化与 hydrateHomeMem 共用同一套规则。
+ */
+export function normalizeHomePersist(state: unknown): HomePersist | undefined {
+  if (!state || typeof state !== 'object') return undefined;
+  const s = state as Record<string, unknown>;
+  const todos: HomeTodo[] = Array.isArray(s.todos)
+    ? s.todos
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+      .map((x) => ({ id: str(x.id), text: clip(str(x.text), 60), done: x.done === true }))
+      .filter((t) => t.id && t.text)
+      .slice(0, 50)
+    : [];
+  const note = typeof s.note === 'string' ? s.note : '';
+  const cd = s.countdown && typeof s.countdown === 'object' ? (s.countdown as Record<string, unknown>) : null;
+  const cdDate = cd ? str(cd.date) : '';
+  const countdown = /^\d{4}-\d{2}-\d{2}$/.test(cdDate)
+    ? { label: (cd && str(cd.label)) || '目标', date: cdDate }
+    : { label: '', date: '' };
+  const pm = s.pomo && typeof s.pomo === 'object' ? (s.pomo as Record<string, unknown>) : null;
+  const pomo: PomoSnap | null = pm && typeof pm.left === 'number' && Number.isFinite(pm.left)
+    ? {
+      total: Math.max(1, num(pm.total) || 25),
+      left: Math.max(0, Math.min(POMO_TOTAL, pm.left)),
+      running: pm.running === true,
+      done: Math.max(0, Math.round(num(pm.done))),
+    }
+    : null;
+  return { todos, note, countdown, pomo };
+}
+
+/**
+ * 从副本 data 恢复首页记忆（读盘或重载插件后调用）。
+ * 传 null / 脏数据时回到干净空态，不抛错。
+ */
+export function hydrateHomeMem(state: unknown): void {
+  mem.todos = [];
+  mem.note = '';
+  mem.countdown = { label: '', date: '', days: 0 };
+  mem.pomo = null;
+  const norm = normalizeHomePersist(state);
+  if (!norm) return;
+  mem.todos = norm.todos.map((t) => ({ ...t }));
+  mem.note = norm.note;
+  mem.countdown = { ...norm.countdown, days: 0 };
+  mem.pomo = norm.pomo ? { ...norm.pomo } : null;
+}
+
+/** 首页记忆的深拷贝快照，交给宿主落盘 */
+export function snapshotHomeMem(): HomePersist {
+  return {
+    todos: mem.todos.map((t) => ({ ...t })),
+    note: mem.note,
+    countdown: { label: mem.countdown.label, date: mem.countdown.date },
+    pomo: mem.pomo ? { ...mem.pomo } : null,
+  };
+}
+
 /** 仅测试用：清空会话记忆，保证用例隔离 */
 export function _resetHomeMemoryForTest(): void {
   mem.todos = [];

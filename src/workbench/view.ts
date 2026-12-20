@@ -1,8 +1,9 @@
 /* ============================================================
  * bz home · 工作台 · 网格视图
  *
- * 职责：栅格卡片、拖拽排序 / 缩放 / 增删复制、放大查看、组件库画廊、
- * 数据订阅重挂。不碰持久化：所有改动经 bridge.onChange 交回宿主。
+ * 职责：栅格卡片、拖拽排序（仅手柄）/ 缩放 / 头部 ⋯ 菜单 / 编辑态、
+ * 放大查看、组件库（真实 widget 预览）、数据订阅重挂。
+ * 不碰持久化：所有改动经 bridge.onChange 交回宿主。
  * 类名一律 bzhm- 前缀；弹层 z-index 高于面板与宿主。
  * ============================================================ */
 import type {
@@ -19,6 +20,7 @@ import {
   effSpan,
   growItem,
   MAX_ITEMS,
+  MAX_W,
   moveItem,
   removeItem,
   resizeItem,
@@ -36,6 +38,8 @@ export interface WorkbenchBridge {
   openSettings?(): void;
   /** 打开组件库画廊（可选） */
   openPicker?(): void;
+  /** 编辑态切换（面板据此同步「编辑 / 完成」按钮文字） */
+  onEditChange?(editing: boolean): void;
 }
 
 interface MountedWidget {
@@ -48,16 +52,33 @@ interface MountedWidget {
   ctx?: WidgetContext;
 }
 
-const ROW_H = 76;
-const GAP = 12;
+/** 栅格行高与间距：2 行 128、3 行 198、4 行 268 */
+export const ROW_H = 58;
+export const GAP = 12;
+
+type MenuAct = 'expand' | 'grow' | 'shrink' | 'duplicate' | 'remove';
+
+const MENU_ITEMS: Array<{ act: MenuAct; label: string; danger?: boolean; sep?: boolean }> = [
+  { act: 'expand', label: '放大查看' },
+  { act: 'grow', label: '放大', sep: true },
+  { act: 'shrink', label: '缩小' },
+  { act: 'duplicate', label: '复制', sep: true },
+  { act: 'remove', label: '移除', danger: true, sep: true },
+];
 
 function escapeHtml(s: string | number | boolean): string {
   return String(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
+
+const HANDLE_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">'
+  + '<circle cx="3.5" cy="3" r="1"/><circle cx="8.5" cy="3" r="1"/>'
+  + '<circle cx="3.5" cy="6" r="1"/><circle cx="8.5" cy="6" r="1"/>'
+  + '<circle cx="3.5" cy="9" r="1"/><circle cx="8.5" cy="9" r="1"/></svg>';
 
 export class WorkbenchView {
   private host: HTMLElement;
@@ -73,14 +94,22 @@ export class WorkbenchView {
   private ro: ResizeObserver | null = null;
   private colCache = 12;
   private disposed = false;
+  private editing = false;
 
+  /* 组件库 */
   private pickerLayer: HTMLElement | null = null;
   private pickerQuery = '';
   private pickerDomain = 'all';
+  private previewMounted: MountedWidget[] = [];
 
+  /* 卡片 ⋯ 菜单 */
+  private menuEl: HTMLElement | null = null;
+  private menuCard: HTMLElement | null = null;
+  private menuReturn: HTMLElement | null = null;
+
+  /* 放大查看 */
   private expandLayer: HTMLElement | null = null;
-  private expandCleanups: Array<() => void> = [];
-  private expandTimers: number[] = [];
+  private expandMounted: MountedWidget | null = null;
 
   private onDocKeyBound = (e: KeyboardEvent): void => this.onDocKey(e);
 
@@ -96,7 +125,7 @@ export class WorkbenchView {
 
   private build(): void {
     const root = createDiv({ cls: 'bzhm-wb' });
-    const scroll = createDiv({ cls: 'bzhm-wb-scroll' });
+    const scroll = createDiv({ cls: 'bzhm-wb-scroll bzhm-noscroll' });
     const grid = createDiv({ cls: 'bzhm-wb-grid' });
     scroll.appendChild(grid);
     root.appendChild(scroll);
@@ -106,9 +135,11 @@ export class WorkbenchView {
     this.grid = grid;
 
     root.addEventListener('click', (e) => this.onClick(e));
-    root.addEventListener('keydown', (e) => this.onCardKey(e));
+    root.addEventListener('dblclick', (e) => this.onDblClick(e));
+    root.addEventListener('contextmenu', (e) => this.onContextMenu(e));
     root.addEventListener('dragstart', (e) => this.onDragStart(e));
     root.addEventListener('dragover', (e) => this.onDragOver(e));
+    root.addEventListener('dragleave', (e) => this.onDragLeave(e));
     root.addEventListener('drop', (e) => this.onDrop(e));
     root.addEventListener('dragend', (e) => this.onDragEnd(e));
     root.addEventListener('pointerdown', (e) => this.onResizeStart(e));
@@ -116,6 +147,7 @@ export class WorkbenchView {
     this.unsub = this.bridge.service.subscribe((data) => {
       this.data = data;
       this.remountAll();
+      if (this.pickerLayer) this.renderPicker();
     });
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -129,12 +161,32 @@ export class WorkbenchView {
   setConfig(next: WorkbenchConfig): void {
     this.cfg = next;
     this.render();
-    this.remountAll();
+  }
+
+  /** 编辑态：虚线拖拽提示 + 常显手柄；统一由头部「编辑 / 完成」切换 */
+  setEditing(on: boolean): void {
+    if (this.editing === on) return;
+    this.editing = on;
+    if (this.root) {
+      this.root.classList.toggle('is-editing', on);
+      this.root.dataset.editing = on ? '1' : '';
+    }
+    this.closeCardMenu();
+    this.bridge.onEditChange?.(on);
+  }
+
+  toggleEdit(): void {
+    this.setEditing(!this.editing);
+  }
+
+  isEditing(): boolean {
+    return this.editing;
   }
 
   destroy(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.closeCardMenu();
     this.closePicker();
     this.closeExpand();
     this.ro?.disconnect();
@@ -153,13 +205,14 @@ export class WorkbenchView {
   private render(): void {
     const grid = this.grid;
     if (!grid) return;
+    this.closeCardMenu();
     this.cleanupMounted();
     const items = this.cfg.items;
     if (!items.length) {
       setHtml(grid, `
         <div class="bzhm-wb-empty">
           <div class="bzhm-wb-empty-t">${escapeHtml('工作台是空的')}</div>
-          <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-pick-open>${escapeHtml('添加组件')}</button>
+          <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-pick-open>${escapeHtml('从组件库添加')}</button>
         </div>`);
       this.layoutGrid();
       return;
@@ -180,22 +233,16 @@ export class WorkbenchView {
     card.dataset.iid = item.iid;
     card.dataset.id = item.id;
     card.dataset.domain = def.domain;
-    card.draggable = true;
     card.style.gridRow = `span ${item.h}`;
     setHtml(card, `
-      <div class="bzhm-wb-hd">
+      <div class="bzhm-wb-hd" data-wb-hd>
+        <span class="bzhm-wb-hd-handle" draggable="true" role="button" aria-label="${escapeHtml(`拖动 ${def.name} 排序`)}" title="${escapeHtml('拖动排序')}">${HANDLE_SVG}</span>
         <span class="bzhm-wb-dot"></span>
         <span class="bzhm-wb-name">${escapeHtml(def.name)}</span>
-        <div class="bzhm-wb-acts">
-          <button type="button" class="bzhm-wb-act" data-act="shrink" title="缩小" aria-label="缩小">−</button>
-          <button type="button" class="bzhm-wb-act" data-act="expand" title="放大查看" aria-label="放大查看">⤢</button>
-          <button type="button" class="bzhm-wb-act" data-act="grow" title="放大" aria-label="放大">＋</button>
-          <button type="button" class="bzhm-wb-act" data-act="duplicate" title="复制" aria-label="复制">⧉</button>
-          <button type="button" class="bzhm-wb-act" data-act="remove" title="移除" aria-label="移除">×</button>
-        </div>
+        <button type="button" class="bzhm-wb-more" data-wb-more aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${def.name} 操作`)}" title="${escapeHtml('组件操作')}">⋯</button>
       </div>
       <div class="bzhm-wb-bd"></div>
-      <div class="bzhm-wb-rs" title="拖拽缩放" aria-label="拖拽缩放"></div>
+      <div class="bzhm-wb-rs" aria-hidden="true"></div>
       <div class="bzhm-wb-badge">${item.w} × ${item.h}</div>`);
     return card;
   }
@@ -218,6 +265,8 @@ export class WorkbenchView {
       const span = effSpan(item.w, cols);
       card.style.gridColumn = `span ${span}`;
       card.dataset.span = String(span);
+      card.dataset.w = String(item.w);
+      card.dataset.h = String(item.h);
       card.style.gridRow = `span ${item.h}`;
       const badge = card.querySelector('.bzhm-wb-badge');
       if (badge) badge.textContent = `${item.w} × ${item.h}`;
@@ -236,17 +285,17 @@ export class WorkbenchView {
       if (!item || !def) continue;
       this.mountWidget(card, item, def);
     }
+    if (this.expandLayer) this.refreshExpand();
   }
 
-  private mountWidget(card: HTMLElement, item: WorkbenchItem, def: WorkbenchWidgetDef): void {
-    const bd = card.querySelector<HTMLElement>('.bzhm-wb-bd');
-    if (!bd) return;
-    const mounted: MountedWidget = { iid: item.iid, card, bd, def, timers: [], cleanups: [] };
-    const ctx: WidgetContext = {
-      el: bd,
-      card,
-      item,
-      def,
+  private makeCtx(mounted: MountedWidget, opts: { rerender: () => void }): WidgetContext {
+    return {
+      el: mounted.bd,
+      card: mounted.card,
+      item: this.cfg.items.find((x) => x.iid === mounted.iid) ?? {
+        iid: mounted.iid, id: mounted.def.id, w: mounted.def.w, h: mounted.def.h,
+      },
+      def: mounted.def,
       data: this.data,
       svc: this.bridge.service,
       esc: escapeHtml,
@@ -255,16 +304,35 @@ export class WorkbenchView {
         mounted.timers.push(t);
       },
       onCleanup: (fn) => mounted.cleanups.push(fn),
-      rerender: () => this.remountOne(mounted),
+      rerender: opts.rerender,
     };
-    mounted.ctx = ctx;
+  }
+
+  private mountInto(mounted: MountedWidget, opts: { rerender: () => void }): void {
+    mounted.ctx = this.makeCtx(mounted, opts);
     try {
-      def.mount(ctx);
+      mounted.def.mount(mounted.ctx);
     } catch (e: unknown) {
-      setHtml(bd, `<div class="bzhm-wb-state">
+      setHtml(mounted.bd, `<div class="bzhm-wb-state">
         <div class="bzhm-wb-state-s">${escapeHtml(e instanceof Error ? e.message : String(e))}</div>
       </div>`);
     }
+  }
+
+  private cleanupOne(mounted: MountedWidget): void {
+    for (const t of mounted.timers) window.clearInterval(t);
+    mounted.timers = [];
+    for (const fn of mounted.cleanups) {
+      try { fn(); } catch { /* 单个清理出错不影响其它 */ }
+    }
+    mounted.cleanups = [];
+  }
+
+  private mountWidget(card: HTMLElement, item: WorkbenchItem, def: WorkbenchWidgetDef): void {
+    const bd = card.querySelector<HTMLElement>('.bzhm-wb-bd');
+    if (!bd) return;
+    const mounted: MountedWidget = { iid: item.iid, card, bd, def, timers: [], cleanups: [] };
+    this.mountInto(mounted, { rerender: () => this.remountOne(mounted) });
     this.mounted.set(item.iid, mounted);
   }
 
@@ -283,13 +351,9 @@ export class WorkbenchView {
     this.mounted.clear();
   }
 
-  private cleanupOne(mounted: MountedWidget): void {
-    for (const t of mounted.timers) window.clearInterval(t);
-    mounted.timers = [];
-    for (const fn of mounted.cleanups) {
-      try { fn(); } catch { /* 单个清理出错不影响其它 */ }
-    }
-    mounted.cleanups = [];
+  private cleanupPreviews(): void {
+    for (const mounted of this.previewMounted) this.cleanupOne(mounted);
+    this.previewMounted = [];
   }
 
   /* ---------------- 动作提交 ---------------- */
@@ -331,62 +395,230 @@ export class WorkbenchView {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as HTMLElement;
-    const pickOpen = target.closest<HTMLElement>('[data-pick-open]');
-    if (pickOpen) {
+    if (target.closest('[data-pick-open]')) {
       this.openPicker();
       return;
     }
-    const pickAdd = target.closest<HTMLElement>('[data-pick-add]');
-    if (pickAdd) {
-      this.addWidget(pickAdd.dataset.pickAdd || '');
+    const more = target.closest<HTMLElement>('[data-wb-more]');
+    if (more) {
+      e.preventDefault();
+      e.stopPropagation();
+      const card = more.closest<HTMLElement>('.bzhm-wb-card');
+      if (!card) return;
+      if (this.menuEl && this.menuCard === card) this.closeCardMenu();
+      else this.openCardMenu(card, more);
       return;
     }
-    const actBtn = target.closest<HTMLElement>('[data-act]');
-    if (!actBtn) return;
-    const card = target.closest<HTMLElement>('.bzhm-wb-card');
-    if (!card) return;
-    this.actionOf(card, actBtn.dataset.act || '');
   }
 
-  private onCardKey(e: KeyboardEvent): void {
-    const row = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-card');
-    if (!row) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      row.click();
+  private onDblClick(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-wb-more]')) return;
+    const hd = target.closest<HTMLElement>('[data-wb-hd]');
+    if (!hd) return;
+    // 双击头部：放大查看（选中文字时不触发）
+    const sel = window.getSelection?.();
+    if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+    const card = hd.closest<HTMLElement>('.bzhm-wb-card');
+    if (!card) return;
+    const item = this.cfg.items.find((x) => x.iid === card.dataset.iid);
+    if (!item) return;
+    this.openExpand(card, item, widgetDef(item.id));
+  }
+
+  private onContextMenu(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    const hd = target.closest<HTMLElement>('[data-wb-hd]');
+    if (!hd) return;
+    const card = hd.closest<HTMLElement>('.bzhm-wb-card');
+    if (!card) return;
+    e.preventDefault();
+    this.openCardMenu(card, null, { x: e.clientX, y: e.clientY });
+  }
+
+  /* ---------------- 卡片 ⋯ 菜单 ---------------- */
+
+  private menuDocDown = (e: PointerEvent): void => {
+    const menu = this.menuEl;
+    if (!menu) return;
+    const t = e.target as Element;
+    if (t.closest('.bzhm-wb-menu') || t.closest('[data-wb-more]')) return;
+    this.closeCardMenu();
+  };
+
+  private menuDocKey = (e: KeyboardEvent): void => this.onMenuKey(e);
+
+  private menuWinChange = (): void => this.closeCardMenu(false);
+
+  /** 打开卡片操作菜单：挂在 body 上，不会被卡片 overflow 裁切 */
+  private openCardMenu(card: HTMLElement, trigger: HTMLElement | null, at?: { x: number; y: number }): void {
+    this.closeCardMenu();
+    const item = this.cfg.items.find((x) => x.iid === card.dataset.iid);
+    if (!item) return;
+    const def = widgetDef(item.id);
+    const minW = def?.minW ?? 1;
+    const canGrow = item.w < MAX_W;
+    const canShrink = item.w > minW;
+    const canDup = this.cfg.items.length < MAX_ITEMS;
+    const menu = createDiv({ cls: 'bzhm-wb-menu' });
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', `${def?.name ?? item.id} 操作`);
+    setHtml(menu, MENU_ITEMS.map((m) => {
+      const disabled = (m.act === 'grow' && !canGrow) || (m.act === 'shrink' && !canShrink) || (m.act === 'duplicate' && !canDup);
+      return `${m.sep ? '<div class="bzhm-wb-menu-sep" role="separator"></div>' : ''}`
+        + `<button type="button" class="bzhm-wb-menu-item${m.danger ? ' is-danger' : ''}" role="menuitem" data-wb-menu-act="${m.act}"${disabled ? ' disabled aria-disabled="true"' : ''}>${escapeHtml(m.label)}</button>`;
+    }).join(''));
+    document.body.appendChild(menu);
+    this.menuEl = menu;
+    this.menuCard = card;
+    this.menuReturn = trigger;
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+
+    // 定位：优先贴着 ⋯ 按钮右缘下方，右键则在指针处
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    let left = 0;
+    let top = 0;
+    if (at) {
+      left = at.x;
+      top = at.y;
+    } else if (trigger) {
+      const r = trigger.getBoundingClientRect();
+      left = r.right - mw;
+      top = r.bottom + 4;
+      if (top + mh > vh - 8) top = Math.max(8, r.top - mh - 4);
+    }
+    left = Math.min(Math.max(8, left), Math.max(8, vw - mw - 8));
+    top = Math.min(Math.max(8, top), Math.max(8, vh - mh - 8));
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+
+    menu.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-wb-menu-act]');
+      if (!btn || btn.disabled) return;
+      e.stopPropagation();
+      this.runMenuAct(btn.dataset.wbMenuAct as MenuAct);
+    });
+    document.addEventListener('pointerdown', this.menuDocDown, true);
+    document.addEventListener('keydown', this.menuDocKey, true);
+    window.addEventListener('resize', this.menuWinChange);
+    window.addEventListener('blur', this.menuWinChange);
+    const first = menu.querySelector<HTMLButtonElement>('.bzhm-wb-menu-item:not(:disabled)');
+    first?.focus({ preventScroll: true });
+  }
+
+  private runMenuAct(act: MenuAct): void {
+    const card = this.menuCard;
+    const ret = this.menuReturn;
+    this.closeCardMenu(false);
+    if (!card) return;
+    if (act === 'expand') ret?.blur();
+    this.actionOf(card, act);
+  }
+
+  private closeCardMenu(restoreFocus = true): void {
+    const menu = this.menuEl;
+    if (!menu) return;
+    menu.remove();
+    this.menuEl = null;
+    document.removeEventListener('pointerdown', this.menuDocDown, true);
+    document.removeEventListener('keydown', this.menuDocKey, true);
+    window.removeEventListener('resize', this.menuWinChange);
+    window.removeEventListener('blur', this.menuWinChange);
+    const trig = this.menuReturn;
+    this.menuReturn = null;
+    this.menuCard = null;
+    if (trig) {
+      try {
+        trig.setAttribute('aria-expanded', 'false');
+        if (restoreFocus && trig.isConnected) trig.focus({ preventScroll: true });
+      } catch { /* 触发器已随重画移除 */ }
     }
   }
 
-  /* 拖拽排序 */
+  private onMenuKey(e: KeyboardEvent): void {
+    const menu = this.menuEl;
+    if (!menu) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.closeCardMenu();
+      return;
+    }
+    if (e.key === 'Tab') {
+      this.closeCardMenu(false);
+      return;
+    }
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('.bzhm-wb-menu-item:not(:disabled)'));
+    if (!items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const active = document.activeElement as HTMLElement | null;
+      const at = active ? items.indexOf(active as HTMLButtonElement) : -1;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      const next = at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
+      items[next]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+    }
+  }
+
+  /* 拖拽排序：只有手柄可拖（避免输入框选字 / 选中文字误拖） */
 
   private dragFrom = '';
 
   private onDragStart(e: DragEvent): void {
-    const card = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-card');
-    if (!card || !e.dataTransfer) return;
+    const handle = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-hd-handle');
+    if (!handle || !e.dataTransfer) return;
+    const card = handle.closest<HTMLElement>('.bzhm-wb-card');
+    if (!card) return;
     this.dragFrom = card.dataset.iid || '';
+    e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', this.dragFrom);
-    card.classList.add('is-dragging');
+    try { e.dataTransfer.setDragImage(card, 24, 18); } catch { /* 某些环境不支持自定义拖影 */ }
+    window.requestAnimationFrame(() => card.classList.add('is-dragging'));
+    this.closeCardMenu(false);
   }
 
   private onDragOver(e: DragEvent): void {
     const card = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-card');
     if (!card || !this.dragFrom) return;
+    if (card.dataset.iid === this.dragFrom) return;
     e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    for (const el of Array.from(this.grid?.querySelectorAll('.bzhm-wb-card.is-drop') ?? [])) {
+      if (el !== card) el.classList.remove('is-drop');
+    }
     card.classList.add('is-drop');
+  }
+
+  private onDragLeave(e: DragEvent): void {
+    const card = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-card');
+    if (!card) return;
+    const rel = e.relatedTarget as Node | null;
+    if (rel && card.contains(rel)) return;
+    card.classList.remove('is-drop');
   }
 
   private onDrop(e: DragEvent): void {
     e.preventDefault();
     const target = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-card');
-    if (!target || !this.dragFrom) return;
+    const from = this.dragFrom;
+    this.dragFrom = '';
+    if (!target || !from) return;
     const to = target.dataset.iid || '';
-    if (to && to !== this.dragFrom) this.commit(moveItem(this.cfg, this.dragFrom, to));
+    if (to && to !== from) this.commit(moveItem(this.cfg, from, to));
   }
 
   private onDragEnd(e: DragEvent): void {
     const card = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-card');
-    card?.classList.remove('is-dragging', 'is-drop');
+    card?.classList.remove('is-dragging');
+    for (const el of Array.from(this.grid?.querySelectorAll('.bzhm-wb-card.is-drop') ?? [])) el.classList.remove('is-drop');
     this.dragFrom = '';
   }
 
@@ -412,6 +644,8 @@ export class WorkbenchView {
     const def = item ? widgetDef(item.id) : undefined;
     if (!item || !def) return;
     e.preventDefault();
+    e.stopPropagation();
+    this.closeCardMenu(false);
     this.resizeState = {
       card,
       startX: e.clientX,
@@ -424,6 +658,7 @@ export class WorkbenchView {
     card.classList.add('is-resizing');
     document.addEventListener('pointermove', this.onResizeMove);
     document.addEventListener('pointerup', this.onResizeUp, { once: true });
+    document.addEventListener('pointercancel', this.onResizeUp, { once: true });
   }
 
   private lastResizeDx = 0;
@@ -434,7 +669,8 @@ export class WorkbenchView {
     const grid = this.grid;
     if (!st || !grid) return;
     const width = grid.clientWidth || 0;
-    const cellW = (width - GAP * (this.colCache - 1)) / this.colCache;
+    const cols = this.colCache || 12;
+    const cellW = (width - GAP * (cols - 1)) / cols;
     this.lastResizeDx = e.clientX - st.startX;
     this.lastResizeDy = e.clientY - st.startY;
     const nw = Math.round(st.startW + this.lastResizeDx / cellW);
@@ -444,7 +680,7 @@ export class WorkbenchView {
     const next = resizeItem(this.cfg, item.iid, nw, nh, { w: st.minW, h: st.minH });
     const nextItem = next.items.find((x) => x.iid === item.iid);
     if (!nextItem) return;
-    st.card.style.gridColumn = `span ${effSpan(nextItem.w, this.colCache)}`;
+    st.card.style.gridColumn = `span ${effSpan(nextItem.w, cols)}`;
     st.card.style.gridRow = `span ${nextItem.h}`;
     const badge = st.card.querySelector('.bzhm-wb-badge');
     if (badge) badge.textContent = `${nextItem.w} × ${nextItem.h}`;
@@ -459,7 +695,8 @@ export class WorkbenchView {
     const item = this.cfg.items.find((x) => x.iid === st.card.dataset.iid);
     if (!item) return;
     const width = this.grid?.clientWidth || 0;
-    const cellW = (width - GAP * (this.colCache - 1)) / this.colCache;
+    const cols = this.colCache || 12;
+    const cellW = (width - GAP * (cols - 1)) / cols;
     const nw = Math.round(st.startW + this.lastResizeDx / cellW);
     const nh = Math.round(st.startH + this.lastResizeDy / (ROW_H + GAP));
     this.commit(resizeItem(this.cfg, item.iid, nw, nh, { w: st.minW, h: st.minH }));
@@ -467,52 +704,38 @@ export class WorkbenchView {
 
   /* 放大查看 */
 
-  private openExpand(card: HTMLElement, item: WorkbenchItem, def?: WorkbenchWidgetDef): void {
+  private openExpand(_card: HTMLElement, item: WorkbenchItem, def?: WorkbenchWidgetDef): void {
     this.closeExpand();
     const layer = createDiv({ cls: 'bzhm-wb-expand-layer' });
     const viewW = window.innerWidth || 800;
     const viewH = window.innerHeight || 600;
-    const cardW = Math.min(720, Math.max(340, Math.round((item.w / 12) * viewW * 0.8)));
-    const cardH = Math.min(viewH * 0.8, Math.max(260, item.h * (ROW_H + GAP) + 56));
+    const ratio = Math.max(0.5, Math.min(1, item.w / 12));
+    const cardW = Math.min(760, Math.max(360, Math.round(viewW * 0.78 * ratio)));
+    const cardH = Math.min(viewH * 0.84, Math.max(300, item.h * (ROW_H + GAP) + 64));
+    layer.dataset.domain = def?.domain ?? 'home';
     setHtml(layer, `
       <div class="bzhm-wb-expand-scrim" data-expand-close></div>
-      <div class="bzhm-wb-expand-card" style="width:${cardW}px;max-height:${cardH}px">
+      <div class="bzhm-wb-expand-card" data-domain="${escapeHtml(def?.domain ?? 'home')}" style="width:${cardW}px;max-height:${Math.round(cardH)}px">
         <div class="bzhm-wb-expand-hd">
           <span class="bzhm-wb-dot"></span>
           <span class="bzhm-wb-name">${escapeHtml(def?.name || item.id)}</span>
-          <button type="button" class="bzhm-wb-act" data-expand-close title="关闭" aria-label="关闭">×</button>
+          <button type="button" class="bzhm-wb-x" data-expand-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
         </div>
         <div class="bzhm-wb-expand-bd"></div>
       </div>`);
     document.body.appendChild(layer);
     this.expandLayer = layer;
+    this.expandItem = item;
+    this.expandDef = def ?? null;
 
     const bd = layer.querySelector<HTMLElement>('.bzhm-wb-expand-bd');
+    const xbtn = layer.querySelector<HTMLElement>('.bzhm-wb-x');
     if (bd && def) {
-      const mounted: MountedWidget = {
-        iid: item.iid, card: layer, bd, def, timers: [], cleanups: [],
-      };
-      const ctx: WidgetContext = {
-        el: bd,
-        card: layer,
-        item,
-        def,
-        data: this.data,
-        svc: this.bridge.service,
-        esc: escapeHtml,
-        interval: (fn, ms) => {
-          const t = window.setInterval(fn, ms);
-          mounted.timers.push(t);
-        },
-        onCleanup: (fn) => mounted.cleanups.push(fn),
-        rerender: () => undefined,
-      };
-      try { def.mount(ctx); } catch (e: unknown) {
-        setHtml(bd, `<div class="bzhm-wb-state"><div class="bzhm-wb-state-s">${escapeHtml(e instanceof Error ? e.message : String(e))}</div></div>`);
-      }
-      this.expandCleanups = mounted.cleanups;
-      this.expandTimers = mounted.timers;
+      const mounted: MountedWidget = { iid: `expand:${item.iid}`, card: layer, bd, def, timers: [], cleanups: [] };
+      this.mountInto(mounted, { rerender: () => this.refreshExpand() });
+      this.expandMounted = mounted;
     }
+    xbtn?.focus({ preventScroll: true });
 
     layer.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('[data-expand-close]')) this.closeExpand();
@@ -520,35 +743,47 @@ export class WorkbenchView {
     document.addEventListener('keydown', this.onDocKeyBound);
   }
 
+  private expandItem: WorkbenchItem | null = null;
+  private expandDef: WorkbenchWidgetDef | null = null;
+
+  /** 数据刷新后重挂放大查看里的同一张组件 */
+  private refreshExpand(): void {
+    const mounted = this.expandMounted;
+    if (!mounted || !this.expandLayer) return;
+    this.cleanupOne(mounted);
+    mounted.bd.replaceChildren();
+    this.mountInto(mounted, { rerender: () => this.refreshExpand() });
+  }
+
   private closeExpand(): void {
-    for (const t of this.expandTimers) window.clearInterval(t);
-    this.expandTimers = [];
-    for (const fn of this.expandCleanups) {
-      try { fn(); } catch { /* 忽略 */ }
-    }
-    this.expandCleanups = [];
+    if (this.expandMounted) this.cleanupOne(this.expandMounted);
+    this.expandMounted = null;
+    this.expandItem = null;
+    this.expandDef = null;
     this.expandLayer?.remove();
     this.expandLayer = null;
     document.removeEventListener('keydown', this.onDocKeyBound);
   }
 
-  /* ---------------- 组件库画廊 ---------------- */
+  /* ---------------- 组件库（真实 widget 预览） ---------------- */
 
   openPicker(): void {
     if (this.pickerLayer) return;
+    this.closeCardMenu(false);
     const layer = createDiv({ cls: 'bzhm-wb-pick-layer' });
     setHtml(layer, `
       <div class="bzhm-wb-pick-scrim" data-pick-close></div>
       <div class="bzhm-wb-pick" role="dialog" aria-modal="true" aria-label="${escapeHtml('组件库')}">
         <header class="bzhm-wb-pick-hd">
-          <b>${escapeHtml('组件库')}</b>
-          <input class="bzhm-wb-pick-search" data-pick-search type="search" placeholder="${escapeHtml('搜索组件')}" aria-label="${escapeHtml('搜索组件')}">
-          <button type="button" class="bzhm-wb-pick-x" data-pick-close title="关闭" aria-label="关闭">×</button>
+          <b class="bzhm-wb-pick-title">${escapeHtml('组件库')}</b>
+          <label class="bzhm-wb-pick-searchbox">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5"/><path d="M12.8 12.8l3.6 3.6"/></svg>
+            <input class="bzhm-wb-pick-search" data-pick-search type="search" placeholder="${escapeHtml('搜索组件')}" aria-label="${escapeHtml('搜索组件')}" autocomplete="off" spellcheck="false">
+          </label>
+          <button type="button" class="bzhm-wb-pick-x" data-pick-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
         </header>
-        <div class="bzhm-wb-pick-body">
-          <nav class="bzhm-wb-pick-nav" data-pick-nav></nav>
-          <div class="bzhm-wb-pick-main"><div class="bzhm-wb-pick-grid" data-pick-grid></div></div>
-        </div>
+        <nav class="bzhm-wb-pick-filters bzhm-noscroll" data-pick-nav role="tablist" aria-label="${escapeHtml('按域筛选')}"></nav>
+        <div class="bzhm-wb-pick-main bzhm-noscroll" data-pick-main><div class="bzhm-wb-pick-grid" data-pick-grid></div></div>
       </div>`);
     document.body.appendChild(layer);
     this.pickerLayer = layer;
@@ -558,27 +793,36 @@ export class WorkbenchView {
       if (target.closest('[data-pick-close]')) { this.closePicker(); return; }
       const filter = target.closest<HTMLElement>('[data-pick-filter]');
       if (filter) {
-        this.pickerDomain = filter.dataset.pickFilter || 'all';
-        this.renderPicker();
+        const next = filter.dataset.pickFilter || 'all';
+        if (next !== this.pickerDomain) {
+          this.pickerDomain = next;
+          const main = layer.querySelector<HTMLElement>('[data-pick-main]');
+          if (main) main.scrollTop = 0;
+          this.renderPicker();
+        }
         return;
       }
-      const add = target.closest<HTMLElement>('[data-pick-add]');
-      if (add) this.addWidget(add.dataset.pickAdd || '');
+      const add = target.closest<HTMLButtonElement>('[data-pick-add]');
+      if (add && !add.disabled) this.addWidget(add.dataset.pickAdd || '');
     });
     layer.addEventListener('input', (e) => {
       const input = (e.target as HTMLElement).closest<HTMLInputElement>('[data-pick-search]');
       if (!input) return;
       this.pickerQuery = input.value.trim().toLowerCase();
+      const main = layer.querySelector<HTMLElement>('[data-pick-main]');
+      if (main) main.scrollTop = 0;
       this.renderPicker();
     });
-    document.addEventListener('keydown', this.onDocKeyBound);
+    document.addEventListener('keydown', this.onDocKeyBound, true);
     this.renderPicker();
+    layer.querySelector<HTMLInputElement>('[data-pick-search]')?.focus({ preventScroll: true });
   }
 
   closePicker(): void {
+    this.cleanupPreviews();
     this.pickerLayer?.remove();
     this.pickerLayer = null;
-    document.removeEventListener('keydown', this.onDocKeyBound);
+    document.removeEventListener('keydown', this.onDocKeyBound, true);
   }
 
   private addWidget(id: string): void {
@@ -590,9 +834,23 @@ export class WorkbenchView {
     this.renderPicker();
   }
 
+  private mountPreview(mini: HTMLElement, def: WorkbenchWidgetDef): void {
+    const bd = mini.querySelector<HTMLElement>('.bzhm-wb-bd');
+    if (!bd) return;
+    const mounted: MountedWidget = {
+      iid: `pick:${def.id}`, card: mini, bd, def, timers: [], cleanups: [],
+    };
+    this.mountInto(mounted, { rerender: () => undefined });
+    this.previewMounted.push(mounted);
+  }
+
   private renderPicker(): void {
     const layer = this.pickerLayer;
     if (!layer) return;
+    this.cleanupPreviews();
+    const main = layer.querySelector<HTMLElement>('[data-pick-main]');
+    const keepScroll = main ? main.scrollTop : 0;
+
     const addedCount = new Map<string, number>();
     for (const it of this.cfg.items) addedCount.set(it.id, (addedCount.get(it.id) ?? 0) + 1);
 
@@ -606,7 +864,7 @@ export class WorkbenchView {
       ...groups.map((g) => ({ key: g.domain, label: DOMAIN_LABEL[g.domain], count: g.defs.length })),
     ];
     setHtml(nav, tabs.map((t) => `
-      <button type="button" class="bzhm-wb-pick-tab${this.pickerDomain === t.key ? ' bzhm-is-on' : ''}" data-pick-filter="${t.key}">
+      <button type="button" class="bzhm-wb-pick-tab${this.pickerDomain === t.key ? ' is-on' : ''}" role="tab" aria-selected="${this.pickerDomain === t.key}" data-pick-filter="${t.key}">
         <span>${escapeHtml(t.label)}</span><em>${t.count}</em>
       </button>`).join(''));
 
@@ -616,7 +874,7 @@ export class WorkbenchView {
       for (const def of g.defs) {
         if (this.pickerDomain !== 'all' && def.domain !== this.pickerDomain) continue;
         if (q) {
-          const hay = `${def.name} ${def.desc} ${DOMAIN_LABEL[def.domain]}`.toLowerCase();
+          const hay = `${def.name} ${def.desc} ${DOMAIN_LABEL[def.domain]} ${def.id}`.toLowerCase();
           if (!hay.includes(q)) continue;
         }
         visible.push({ def, added: addedCount.get(def.id) ?? 0 });
@@ -624,36 +882,58 @@ export class WorkbenchView {
     }
 
     if (!visible.length) {
+      grid.replaceChildren();
       setHtml(grid, `<div class="bzhm-wb-pick-empty">${escapeHtml('没有匹配的组件')}</div>`);
       return;
     }
+
     const full = this.cfg.items.length >= MAX_ITEMS;
-    setHtml(grid, visible.map(({ def, added }) => {
-      const dom = DOMAIN_LABEL[def.domain];
+    const frag = createFragment();
+    for (const { def, added } of visible) {
+      const tile = createDiv({ cls: 'bzhm-wb-pick-card' });
+      tile.dataset.domain = def.domain;
+      tile.dataset.id = def.id;
+
+      const prev = createDiv({ cls: 'bzhm-wb-pick-prev' });
+      prev.dataset.h = String(def.h);
+      const mini = createDiv({ cls: 'bzhm-wb-card bzhm-wb-pick-mini' });
+      mini.dataset.domain = def.domain;
+      mini.dataset.w = String(def.w);
+      mini.dataset.h = String(def.h);
+      // 预览卡片模拟真实栅格跨度：窄容器查询按 3 / 4 / 6 档走
+      if (def.w >= 6) mini.dataset.span = '6';
+      else if (def.w >= 4) mini.dataset.span = '4';
+      else if (def.w >= 3) mini.dataset.span = '3';
+      setHtml(mini, `
+        <div class="bzhm-wb-hd">
+          <span class="bzhm-wb-dot"></span>
+          <span class="bzhm-wb-name">${escapeHtml(def.name)}</span>
+        </div>
+        <div class="bzhm-wb-bd"></div>`);
+      prev.appendChild(mini);
+      tile.appendChild(prev);
+
+      const foot = createDiv({ cls: 'bzhm-wb-pick-foot' });
       const badge = added > 0
-        ? `<span class="bzhm-wb-pick-added">${escapeHtml(`已添加 ${added}`)}</span>`
-        : `<button type="button" class="bzhm-wb-pick-plus" data-pick-add="${def.id}" aria-label="${escapeHtml(`添加 ${def.name}`)}"${full ? ' disabled' : ''}>＋</button>`;
-      return `
-        <div class="bzhm-wb-pick-card" data-domain="${def.domain}">
-          <div class="bzhm-wb-pick-thumb">
-            <span class="bzhm-wb-pick-glyph"><span class="bzhm-wb-dot"></span></span>
-            <span class="bzhm-wb-pick-size">${def.w}×${def.h}</span>
-          </div>
-          <div class="bzhm-wb-pick-info">
-            <span class="bzhm-wb-pick-name">${escapeHtml(def.name)}</span>
-            <span class="bzhm-wb-pick-desc">${escapeHtml(def.desc)}</span>
-            <div class="bzhm-wb-pick-bot">
-              <span class="bzhm-wb-pick-domain">${escapeHtml(dom)}</span>
-              ${badge}
-            </div>
-          </div>
-        </div>`;
-    }).join(''));
+        ? `<span class="bzhm-wb-pick-added">已添加 ✓</span>`
+        : `<button type="button" class="bzhm-wb-pick-add" data-pick-add="${escapeHtml(def.id)}"${full ? ' disabled' : ''}>添加</button>`;
+      setHtml(foot, `
+        <span class="bzhm-wb-dot"></span>
+        <span class="bzhm-wb-pick-name">${escapeHtml(def.name)}</span>
+        <span class="bzhm-wb-pick-size">${def.w}×${def.h}</span>
+        ${badge}`);
+      tile.appendChild(foot);
+      frag.appendChild(tile);
+      this.mountPreview(mini, def);
+    }
+    grid.replaceChildren(frag);
+    if (main) main.scrollTop = keepScroll;
   }
 
   private onDocKey(e: KeyboardEvent): void {
     if (e.key !== 'Escape') return;
-    if (this.pickerLayer) { this.closePicker(); return; }
-    if (this.expandLayer) this.closeExpand();
+    if (this.menuEl) { e.preventDefault(); this.closeCardMenu(); return; }
+    if (this.pickerLayer) { e.preventDefault(); e.stopPropagation(); this.closePicker(); return; }
+    if (this.expandLayer) { e.preventDefault(); this.closeExpand(); }
   }
 }

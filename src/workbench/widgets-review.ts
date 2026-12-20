@@ -88,8 +88,8 @@ const reviewDue: WorkbenchWidgetDef = {
   desc: '本轮到期与逾期一览',
   w: 3,
   h: 2,
-  minW: 2,
-  minH: 1,
+  minW: 3,
+  minH: 2,
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
@@ -131,12 +131,14 @@ const reviewPlan: WorkbenchWidgetDef = {
       { key: 'due', label: '今天到期', val: r.due },
       { key: 'future', label: '未来', val: r.future },
     ];
-    setHtml(ctx.el, `<div class="bzhm-wb-review-plan">${cols.map((c) => `
-      <button class="bzhm-wb-review-plan-col" data-act="plan" data-key="${c.key}" data-label="${ctx.esc(c.label)}">
-        <div class="bzhm-wb-review-plan-label">${ctx.esc(c.label)}</div>
-        <div class="bzhm-wb-review-plan-num">${ctx.esc(c.val)}</div>
-        <div class="bzhm-wb-review-plan-chips">${chips}</div>
-      </button>`).join('')}</div>`);
+    setHtml(ctx.el, `<div class="bzhm-wb-review-plan">
+        <div class="bzhm-wb-review-plan-cols">${cols.map((c) => `
+          <button class="bzhm-wb-review-plan-col" data-act="plan" data-key="${c.key}" data-label="${ctx.esc(c.label)}">
+            <span class="bzhm-wb-review-plan-label">${ctx.esc(c.label)}</span>
+            <span class="bzhm-wb-review-plan-num">${ctx.esc(c.val)}</span>
+          </button>`).join('')}</div>
+        ${chips ? `<div class="bzhm-wb-review-plan-decks">${chips}</div>` : ''}
+      </div>`);
     bind(ctx, (btn) => {
       if (btn.dataset.act !== 'plan') return;
       const vals: Record<string, number> = { overdue: r.overdue, due: r.due, future: r.future };
@@ -192,7 +194,7 @@ const reviewFlash: WorkbenchWidgetDef = {
   name: '闪卡快测',
   desc: '四档评级即时排期',
   w: 6,
-  h: 4,
+  h: 3,
   minW: 4,
   minH: 3,
   mount(ctx) {
@@ -269,8 +271,8 @@ const reviewCloze: WorkbenchWidgetDef = {
   desc: '上下文补全即时判分',
   w: 4,
   h: 3,
-  minW: 3,
-  minH: 2,
+  minW: 4,
+  minH: 3,
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
@@ -336,9 +338,9 @@ const reviewQuiz: WorkbenchWidgetDef = {
   name: 'AI 做题',
   desc: '四选一即时判分与解析',
   w: 6,
-  h: 5,
+  h: 4,
   minW: 4,
-  minH: 3,
+  minH: 4,
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
@@ -406,8 +408,8 @@ const reviewStreak: WorkbenchWidgetDef = {
   desc: '打卡天数与留存率',
   w: 3,
   h: 2,
-  minW: 2,
-  minH: 1,
+  minW: 3,
+  minH: 2,
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
@@ -489,7 +491,7 @@ const reviewNewcard: WorkbenchWidgetDef = {
   w: 4,
   h: 3,
   minW: 3,
-  minH: 2,
+  minH: 3,
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;

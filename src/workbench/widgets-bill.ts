@@ -48,15 +48,16 @@ function act(ctx: WidgetContext, action: string, payload?: Record<string, unknow
   });
 }
 
-const DEFAULT_CHIPS = ['餐饮', '交通', '购物', '居住', '娱乐'];
+const DEFAULT_CHIPS = ['餐饮', '交通', '购物', '居住'];
 
+/** 只取支出前四类：四枚胶囊在 4 列卡宽（正文约 216px）里一行排满，不出现半截滚动条 */
 function chipNames(snap: BillSnap): string[] {
   const names = snap.categories.map((c) => c.name).filter(Boolean);
   for (const d of DEFAULT_CHIPS) {
-    if (names.length >= 5) break;
+    if (names.length >= 4) break;
     if (!names.includes(d)) names.push(d);
   }
-  return names.slice(0, 5);
+  return names.slice(0, 4);
 }
 
 /* ---------------- 1. 本月支出 ---------------- */
@@ -72,7 +73,7 @@ function mountMonth(ctx: WidgetContext): void {
   const down = diff <= 0;
 
   setHtml(ctx.el, `
-    <div class="bzhm-wb-bill-root">
+    <div class="bzhm-wb-bill-root bzhm-wb-bill-month">
       <div class="bzhm-wb-bill-main">
         <div class="bzhm-wb-bill-big">${money(expense)}</div>
         <span class="bzhm-wb-bill-diff ${down ? 'is-down' : 'is-up'}">${down ? '↓' : '↑'}${Math.abs(diff).toFixed(1)}%</span>
@@ -238,7 +239,7 @@ function mountTrend(ctx: WidgetContext): void {
     const isCur = i === n - 1;
     return `<rect data-i="${i}" x="${x}" y="${y}" width="${barW}" height="${h}" rx="5"
       fill="${isCur ? 'var(--wb-c-bill)' : 'var(--wb-line2)'}"></rect>
-      <text x="${x + barW / 2}" y="${baseY + 15}" text-anchor="middle" font-family="var(--wb-sans)" font-size="10" fill="var(--wb-dim)">${ctx.esc(t.m)}</text>`;
+      <text x="${x + barW / 2}" y="${baseY + 16}" text-anchor="middle" font-family="var(--wb-sans)" font-size="11.5" fill="var(--wb-dim)">${ctx.esc(t.m)}</text>`;
   }).join('');
 
   const maxIdx = data.findIndex((t) => t.v === maxV);
@@ -249,7 +250,7 @@ function mountTrend(ctx: WidgetContext): void {
     <div class="bzhm-wb-bill-root bzhm-wb-bill-trend-root">
       <svg class="bzhm-wb-bill-trend-svg" viewBox="0 0 ${W} ${H}">
         ${bars}
-        <text x="${maxBarX}" y="${maxBarY}" text-anchor="middle" font-family="var(--wb-mono)" font-size="10" fill="var(--wb-dim)">${moneyInt(maxV)}</text>
+        <text x="${maxBarX}" y="${maxBarY}" text-anchor="middle" font-family="var(--wb-mono)" font-size="12" fill="var(--wb-dim)">${moneyInt(maxV)}</text>
         <text class="bzhm-wb-bill-trend-tip" visibility="hidden" text-anchor="middle" font-family="var(--wb-mono)" font-size="11" fill="var(--wb-card)"></text>
       </svg>
     </div>`);
@@ -310,7 +311,7 @@ function mountPending(ctx: WidgetContext): void {
         <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">待审核</span><span class="bzhm-wb-bill-pend-num">${b.pendingReview}</span></div>
         <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">需要判断</span><span class="bzhm-wb-bill-pend-num">${b.needJudge}</span></div>
       </div>
-      <div class="bzhm-wb-bill-pend-list">
+      <div class="bzhm-wb-bill-pend-list bzhm-wb-bill-pend-rows">
         ${list.length === 0 ? '<div class="bzhm-wb-bill-empty">全部处理完了</div>' : list.map((p) => `
           <div class="bzhm-wb-bill-row" data-id="${ctx.esc(p.id)}">
             <div class="bzhm-wb-bill-row-main">
@@ -440,7 +441,6 @@ function mountImport(ctx: WidgetContext): void {
           <path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>
         </svg>
         <span class="bzhm-wb-bill-import-title">拖入账单文件，或点此选择</span>
-        <div class="bzhm-wb-bill-import-bar"><div class="bzhm-wb-bill-import-fill" style="width:100%"></div></div>
       </div>
       <span class="bzhm-wb-bill-import-count">信箱待导入 ${b.inboxCount} 份</span>
     </div>`);
@@ -494,14 +494,14 @@ function def(
 }
 
 export const BILL_WIDGETS: WorkbenchWidgetDef[] = [
-  def('bill-month', '本月支出', '支出、收入、结余与日均一览', 4, 2, 3, 2, mountMonth),
-  def('bill-quick-add', '记一笔', '快速录入一笔支出', 4, 3, 3, 3, mountQuickAdd),
-  def('bill-donut', '分类占比', '环形图看各类支出结构', 4, 3, 3, 3, mountDonut),
+  def('bill-month', '本月支出', '支出、收入、结余与日均一览', 6, 2, 4, 2, mountMonth),
+  def('bill-quick-add', '记一笔', '快速录入一笔支出', 4, 3, 4, 3, mountQuickAdd),
+  def('bill-donut', '分类占比', '环形图看各类支出结构', 4, 3, 4, 3, mountDonut),
   def('bill-trend', '近 6 月', '近半年支出柱状走势', 6, 3, 4, 3, mountTrend),
   def('bill-budget', '预算', '本月预算执行进度', 3, 2, 3, 2, mountBudget),
-  def('bill-pending', '待审核', '确认待审核流水', 4, 3, 3, 3, mountPending),
-  def('bill-recent', '最近流水', '最新收支记录', 4, 3, 3, 3, mountRecent),
+  def('bill-pending', '待审核', '确认待审核流水', 4, 3, 4, 3, mountPending),
+  def('bill-recent', '最近流水', '最新收支记录', 4, 3, 4, 3, mountRecent),
   def('bill-today', '今日花费', '今日支出与日均对比', 3, 2, 3, 2, mountToday),
   def('bill-top', '花给谁', '商户消费排行 Top 3', 3, 3, 3, 3, mountTop),
-  def('bill-import', '账单信箱', '导入账单文件并自动归类', 4, 3, 3, 3, mountImport),
+  def('bill-import', '账单信箱', '导入账单文件并自动归类', 4, 3, 4, 3, mountImport),
 ];

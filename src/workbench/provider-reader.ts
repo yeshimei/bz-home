@@ -297,34 +297,60 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
     const todayKey = dayKeyOf(now);
     const days: Record<string, number> = {};
 
-    // checkins：key 为本地日串，值为分钟（真实数据口径）
+    // checkins：key 为本地日串，值为秒（bz-reader checkin.ts 按秒累加）
+    const checkinSec: Record<string, number> = {};
     const checkins = obj(root.checkins);
     if (checkins) {
       for (const [key, value] of Object.entries(checkins)) {
-        const mins = num(value);
-        if (mins > 0) days[key] = (days[key] || 0) + mins;
+        const sec = num(value);
+        if (sec > 0) checkinSec[key] = sec;
       }
     }
+    // 会话按天汇总的秒数与字数（与 bz-reader stats-rich 同口径：进度增量 × 全书字数）
+    const sessionSec: Record<string, number> = {};
+    const wordsByDay: Record<string, number> = {};
+    let weekWords = 0;
+    let weekSec = 0;
+    const weekFrom = now - 6 * DAY_MS;
 
     const books: MappedBook[] = [];
     for (const rawBook of rawBooks) {
       const mapped = mapBook(rawBook, todayKey, days);
       if (!mapped) continue;
       books.push(mapped);
-      // 会话明细并入按天分钟表（秒 → 分钟）
       const reading = obj(obj(rawBook)?.reading);
-      const sessions = Array.isArray(reading?.sessions) ? reading.sessions as unknown[] : [];
-      for (const s of sessions) {
-        const ss = obj(s);
-        if (!ss) continue;
+      const meta = obj(obj(rawBook)?.meta);
+      const wordCount = Math.max(0, Math.round(num(meta?.wordCount)));
+      const sessions = Array.isArray(reading?.sessions)
+        ? (reading.sessions as unknown[]).filter((s): s is Record<string, unknown> => !!obj(s))
+        : [];
+      sessions.sort((a, b) => num(a.start) - num(b.start));
+      let prevPct = 0;
+      for (const ss of sessions) {
         const start = num(ss.start);
         if (!start || start <= 0) continue;
         const sec = Math.max(0, Math.round(num(ss.durationSeconds)));
         if (!sec) continue;
         const k = dayKeyOf(start);
-        days[k] = (days[k] || 0) + sec / 60;
+        sessionSec[k] = (sessionSec[k] || 0) + sec;
+        const pct = typeof ss.percent === 'number' ? Math.min(1, Math.max(0, ss.percent)) : null;
+        const delta = pct === null ? 0 : Math.max(0, pct - prevPct);
+        if (pct !== null) prevPct = Math.max(prevPct, pct);
+        const words = wordCount > 0 ? Math.round(delta * wordCount) : 0;
+        if (words > 0) wordsByDay[k] = (wordsByDay[k] || 0) + words;
+        if (start >= weekFrom) {
+          weekSec += sec;
+          weekWords += words;
+        }
       }
     }
+
+    // checkins 与 sessions 描述的是同一批阅读：同一天取较大值，避免重复累加
+    for (const key of new Set([...Object.keys(checkinSec), ...Object.keys(sessionSec)])) {
+      days[key] = Math.max(checkinSec[key] || 0, sessionSec[key] || 0) / 60;
+    }
+    const wpm = weekSec > 0 && weekWords > 0 ? Math.round(weekWords / (weekSec / 60)) : 0;
+    const wordsToday = Math.round(wordsByDay[todayKey] || 0);
 
     if (!books.length) {
       return emptyReaderSnap('empty', '书架是空的');
@@ -368,8 +394,8 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
       minutesToday: Math.round(days[todayKey] || 0),
       goalMin: num(root.goal),
       streak: computeStreak(days, now),
-      wpm: 0,
-      wordsToday: 0,
+      wpm,
+      wordsToday,
       weekMinutes: windowMinutes(days, now, 7),
       heat: windowMinutes(days, now, 28),
       highlights,

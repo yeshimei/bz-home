@@ -300,8 +300,18 @@ export class PaperOverlay {
     layer.addEventListener('contextmenu', this.onLayerContext);
     document.addEventListener('keydown', this.onLayerKey, true);
     this.hydrateIcons(layer);
+    this.centerActiveSettingsTab(layer);
     this.captureTrigger();
     this.focusOnOpen();
+  }
+
+  /** 窄屏设置导航横向滚动：打开或切换分组时把当前分组滚到可见处 */
+  private centerActiveSettingsTab(layer: HTMLElement): void {
+    const nav = layer.querySelector<HTMLElement>('.bzhm-set-nav');
+    if (!nav || nav.scrollWidth <= nav.clientWidth + 1) return;
+    const on = nav.querySelector<HTMLElement>('.bzhm-set-tab.bzhm-is-on');
+    if (!on) return;
+    nav.scrollLeft = Math.max(0, on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2);
   }
 
   private destroyLayer(): void {
@@ -576,7 +586,7 @@ export class PaperOverlay {
     this.cancelWbDrag();
     this.wbDragRow = row;
     this.wbDragList = list;
-    this.wbDragForm = (list.dataset.wbList as 'float' | 'tab') || null;
+    this.wbDragForm = 'float';
     row.classList.add('bzhm-wb-set-row--drag');
     document.addEventListener('pointermove', this.onWbDragMove);
     document.addEventListener('pointerup', this.onWbDragUp);
@@ -1473,27 +1483,22 @@ export class PaperOverlay {
     if (!bridge) return '';
     const cfg = bridge.config();
 
-    const formDefs: Array<{ key: 'float' | 'tab'; label: string }> = [
-      { key: 'float', label: t('浮窗') },
-      { key: 'tab', label: t('标签页') },
-    ];
-    const orderGroups = formDefs.map((f) => {
-      const page = cfg.pages[f.key];
-      const visibleCount = PAGE_IDS.filter((p) => !page.hidden.includes(p)).length;
-      const rows = page.order.map((pid) => {
-        const hidden = page.hidden.includes(pid);
-        // 已隐藏的可以点回来；只剩最后一页可见时不许再藏
-        const canToggle = hidden || visibleCount > 1;
-        return `<div class="bzhm-wb-set-row${hidden ? ' is-hidden' : ''}" data-wb-page-row="${f.key}" data-page="${pid}">
+    // 页面编排只针对浮窗：标签页 / 笔记固定只显示工作台，不再提供编排
+    const page = cfg.pages.float;
+    const visibleCount = PAGE_IDS.filter((p) => !page.hidden.includes(p)).length;
+    const rows = page.order.map((pid) => {
+      const hidden = page.hidden.includes(pid);
+      // 已隐藏的可以点回来；只剩最后一页可见时不许再藏
+      const canToggle = hidden || visibleCount > 1;
+      return `<div class="bzhm-wb-set-row${hidden ? ' is-hidden' : ''}" data-wb-page-row="float" data-page="${pid}">
           <span class="bzhm-wb-set-grip" data-wb-grip title="${t('拖动排序')}" aria-label="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
           <span class="bzhm-wb-set-name">${escapeHtml(PAGE_NAME[pid])}</span>
-          <button type="button" class="bzhm-wb-set-eye" data-wb-eye="${f.key}" data-page="${pid}" aria-pressed="${!hidden}"${canToggle ? '' : ' disabled'}>
+          <button type="button" class="bzhm-wb-set-eye" data-wb-eye="float" data-page="${pid}" aria-pressed="${!hidden}"${canToggle ? '' : ' disabled'}>
             ${hidden ? '○' : '●'}
           </button>
         </div>`;
-      }).join('');
-      return `<div class="bzhm-wb-set-sub"><b>${escapeHtml(f.label)}</b><div class="bzhm-wb-set-list" data-wb-list="${f.key}">${rows}</div></div>`;
     }).join('');
+    const orderGroups = `<div class="bzhm-wb-set-sub"><b>${escapeHtml(t('浮窗'))}</b><div class="bzhm-wb-set-list" data-wb-list="float">${rows}</div></div>`;
 
     const singleRows = SINGLE_FORMS.map((key) => this.wbSetRow(
       SINGLE_FORM_NAME[key],
@@ -2252,6 +2257,7 @@ export class PaperOverlay {
     const focusKey = this.captureFocusKey();
     setHtml(pane, this.settingsPaneHTML());
     this.syncSetTabs();
+    this.centerActiveSettingsTab(this.layer);
     this.syncSettingsChrome();
     this.hydrateIcons(pane);
     pane.scrollTop = top;
