@@ -2036,7 +2036,7 @@ export class PaperOverlay {
       const id = setRow.dataset.entryId || '';
       const entry = id ? this.plugin.getEntry(id) : undefined;
       const st = entry ? this.plugin.bzEntryStatus?.(entry) ?? null : null;
-      if (entry && (st === 'missing' || st === 'disabled')) {
+      if (entry && st === 'missing') {
         this.close();
         void this.plugin.runEntry(entry, this.copyId);
       }
@@ -2048,7 +2048,7 @@ export class PaperOverlay {
       if (id) {
         const entry = this.plugin.getEntry(id);
         const st = entry ? this.plugin.bzEntryStatus?.(entry) ?? null : null;
-        if (entry && (st === 'missing' || st === 'disabled')) {
+        if (entry && st === 'missing') {
           this.close();
           void this.plugin.runEntry(entry, this.copyId);
           return;

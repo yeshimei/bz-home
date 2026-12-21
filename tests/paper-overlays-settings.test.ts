@@ -466,7 +466,12 @@ describe('设置 · 入口', () => {
     expect(row.textContent).toContain(t('未安装'));
     expect(row.classList.contains('is-missing')).toBe(true);
 
-    chip.click();
+    // 已安装但停用：仍属「已安装」，点胶囊保持切换显隐
+    (document.querySelector('[data-bz-chip="bz-review"]') as HTMLElement).click();
+    expect(plugin.setCopyEntryHidden).toHaveBeenCalledWith('main', 'bz-review', true);
+    expect(plugin.runEntry).not.toHaveBeenCalled();
+
+    (document.querySelector('[data-bz-chip="bz-reader"]') as HTMLElement).click();
     expect(plugin.runEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'bz-reader' }), 'main');
     expect(plugin.setCopyEntryHidden).not.toHaveBeenCalledWith('main', 'bz-reader', true);
     expect(layer()).toBeNull();

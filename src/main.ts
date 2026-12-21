@@ -2004,9 +2004,11 @@ export default class BzHomePlugin extends Plugin {
       if (!state.enabled) return 'off';
       return this.targetAlive(entry) ? undefined : 'off';
     }
-    if (this.isBzDomainEntry(entry) && this.bzState) {
+    if (this.isBzDomainEntry(entry)) {
+      if (!this.bzState) return undefined;
       if (!isCompanionHealthy(this.bzState)) return 'warn';
       if (!this.bzState.enabled) return 'off';
+      return this.targetAlive(entry) ? undefined : 'off';
     }
     return this.targetAlive(entry) ? undefined : 'off';
   }

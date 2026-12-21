@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import BzHomePlugin from '../src/main';
+import { PaperOverlay } from '../src/paper-overlays';
 import { isBzMainEntry, type BzHomeEntry } from '../src/registry';
 
 const BZ_ORDER = [
@@ -205,5 +206,30 @@ describe('BZ 入口常驻', () => {
     await plugin.runEntry(memo, 'main');
     await vi.waitFor(() => expect(app.commands.executeCommandById).toHaveBeenCalledWith('bz-memo-open'));
     expect(document.querySelector('.bzhm-host-ext')).toBeNull();
+  });
+
+  it('设置 → 入口页列出完整 19 张 BZ 卡片，未安装的标「未安装」并走同一套安装引导', async () => {
+    const { app, plugin } = await boot();
+    await priv(plugin).refreshCompanions();
+    const overlay = new PaperOverlay(app as never, plugin as never, 'main');
+    overlay.openSettings('entries');
+    expect(document.querySelectorAll('.bzhm-bz-chip')).toHaveLength(19);
+    const chip = document.querySelector('[data-bz-chip="bz-diary-open"]') as HTMLElement;
+    expect(chip.classList.contains('is-missing')).toBe(true);
+    expect(chip.querySelector('.bzhm-bz-st')?.textContent).toBe('未安装');
+    expect((document.querySelector('[data-entry-id="bz-diary-open"]') as HTMLElement).textContent).toContain('未安装');
+    expect(document.querySelector('[data-bz-chip="bz-reader"] .bzhm-bz-st')?.textContent).toBe('未安装');
+    chip.click();
+    await vi.waitFor(() => expect(document.querySelector('.bzhm-host-ext')).not.toBeNull());
+    expect(document.querySelector('.bzhm-host-ext-title')?.textContent).toBe('bz');
+  });
+
+  it('图标「链接至 bz 功能」列出全部 19 条，点到未安装的也走安装引导', async () => {
+    const { plugin } = await boot();
+    await priv(plugin).refreshCompanions();
+    const list = plugin.bzFeatureEntries('main');
+    expect(list.map((e) => e.id)).toEqual(BZ_ORDER);
+    await plugin.runEntry(list[0], 'main');
+    await vi.waitFor(() => expect(document.querySelector('.bzhm-host-ext-title')?.textContent).toBe('bz'));
   });
 });
