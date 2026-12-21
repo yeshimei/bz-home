@@ -44,6 +44,7 @@ import { DOMAIN_LABEL, KNOWN_WIDGET_IDS } from './workbench/registry';
 import type { PageId, WorkbenchConfig, Domain, TriggerKey } from './workbench/types';
 import type { WorkbenchBridge } from './workbench/view';
 import {
+  BZ_PLUGIN,
   COMPANIONS,
   COMPANION_COLOR,
   companionOf,
@@ -79,7 +80,7 @@ import {
 import { currentPatrons, onPatronsChange, refreshPatrons } from './data/patrons';
 import { probeSources } from './data/remote-source';
 import { HomeSettingsTab } from './settings-tab';
-import { COMPANION_ORDER } from './known';
+import { COMPANION_ORDER, KNOWN_ENTRIES, knownOf, type KnownEntry } from './known';
 import {
   TARGET_COLOR,
   TARGET_ICON,
@@ -279,6 +280,8 @@ export default class BzHomePlugin extends Plugin {
   activeId = 'main';
   private data: PluginData = {};
   private companionStates = new Map<string, CompanionState>();
+  /** bz 本体的落位状态：16 条内置域入口共用这一份 */
+  private bzState: CompanionState | null = null;
   private companionRefreshAt = 0;
   private saveTimer: number | null = null;
   /** 启动后延迟跑的几个一次性动作：卸载时要一起撤掉 */
@@ -394,6 +397,7 @@ export default class BzHomePlugin extends Plugin {
     this.started = true;
 
     this.registerCompanions();
+    this.registerBzDomains();
     this.registry.discover(this.app, new Set(COMPANIONS.map((spec) => spec.command)));
     this.loadCustomEntries();
 
@@ -1927,6 +1931,47 @@ export default class BzHomePlugin extends Plugin {
     });
   }
 
+  /** BZ 本体 16 个内容首页入口：不看装没装，固定占位；没装时行尾标「未安装」 */
+  private registerBzDomains(): void {
+    (Object.entries(KNOWN_ENTRIES) as Array<[string, KnownEntry]>).forEach(([id, known]) => {
+      this.registry.register({
+        id,
+        name: t(known.name),
+        icon: known.icon,
+        color: known.color,
+        desc: '',
+        command: id,
+        owner: 'bz',
+        order: known.order,
+        run: () => void this.openBzDomain(id),
+      });
+    });
+  }
+
+  /** 是不是 bz 本体的那 16 条内置域入口（手动入口/外部注册同 id 不算） */
+  private isBzDomainEntry(entry: BzHomeEntry): boolean {
+    return entry.owner === 'bz' && !!knownOf(entry.id);
+  }
+
+  /**
+   * 设置页「入口」用：BZ 内置入口当前状态（含 3 个配套插件与 bz 本体 16 个功能）。
+   * 非 BZ 内置入口或状态尚未刷新时返回 null，按普通入口显示。
+   */
+  bzEntryStatus(entry: BzHomeEntry): 'missing' | 'disabled' | 'ready' | null {
+    if (companionOf(entry.id)) {
+      const state = this.companionStates.get(entry.id);
+      if (!state) return null;
+      if (!isCompanionHealthy(state)) return 'missing';
+      return state.enabled ? 'ready' : 'disabled';
+    }
+    if (this.isBzDomainEntry(entry)) {
+      if (!this.bzState) return null;
+      if (!isCompanionHealthy(this.bzState)) return 'missing';
+      return this.bzState.enabled ? 'ready' : 'disabled';
+    }
+    return null;
+  }
+
   /** 行尾灰字：内置插件看安装状态；内容入口优先用自定义说明，没写才标类型 */
   private badgeOf(entry: BzHomeEntry): string {
     const spec = companionOf(entry.id);
@@ -1936,6 +1981,11 @@ export default class BzHomePlugin extends Plugin {
       if (!isCompanionHealthy(state)) return t('未安装');
       if (!state.enabled) return t('已停用');
       return t(spec.desc);
+    }
+    if (this.isBzDomainEntry(entry)) {
+      if (!this.bzState) return '';
+      if (!isCompanionHealthy(this.bzState)) return t('未安装');
+      if (!this.bzState.enabled) return t('已停用');
     }
     if (entry.hideDesc) return '';
     /* 目标没了：先说「失效」，别让人点了才知道 */
@@ -1947,13 +1997,18 @@ export default class BzHomePlugin extends Plugin {
 
   /** 徽章状态色：未安装琥珀 / 已停用灰；其余内容入口不着色 */
   private badgeKind(entry: BzHomeEntry): BadgeKind {
-    if (!this.targetAlive(entry)) return 'off';
-    if (!companionOf(entry.id)) return undefined;
-    const state = this.companionStates.get(entry.id);
-    if (!state) return undefined;
-    if (!isCompanionHealthy(state)) return 'warn';
-    if (!state.enabled) return 'off';
-    return undefined;
+    if (companionOf(entry.id)) {
+      const state = this.companionStates.get(entry.id);
+      if (!state) return undefined;
+      if (!isCompanionHealthy(state)) return 'warn';
+      if (!state.enabled) return 'off';
+      return this.targetAlive(entry) ? undefined : 'off';
+    }
+    if (this.isBzDomainEntry(entry) && this.bzState) {
+      if (!isCompanionHealthy(this.bzState)) return 'warn';
+      if (!this.bzState.enabled) return 'off';
+    }
+    return this.targetAlive(entry) ? undefined : 'off';
   }
 
   /** hover 行时徽章换成的下一步文案 */
@@ -1969,6 +2024,11 @@ export default class BzHomePlugin extends Plugin {
     if (companionOf(entry.id)) {
       const state = this.companionStates.get(entry.id);
       return !!state && !isCompanionHealthy(state);
+    }
+    if (this.isBzDomainEntry(entry)) {
+      if (!this.bzState) return false;
+      if (!isCompanionHealthy(this.bzState)) return true;
+      if (!this.bzState.enabled) return false;
     }
     return !this.targetAlive(entry);
   }
@@ -1992,7 +2052,7 @@ export default class BzHomePlugin extends Plugin {
 
   /** 彩点口径：今天有动静的入口才落色（读书/复习有可继续的内容，日记本就是今天） */
   private hotOf(entry: BzHomeEntry): boolean {
-    if (entry.id === 'bz-diary-open') return true;
+    if (entry.id === 'bz-diary-open') return !this.isDim(entry);
     if (entry.id === 'bz-reader' || entry.id === 'bz-review') return !this.isDim(entry);
     return false;
   }
@@ -2399,6 +2459,11 @@ export default class BzHomePlugin extends Plugin {
         /* 单个失败不连累另外两个 */
       }
     }));
+    try {
+      this.bzState = await readCompanionState(this.app, BZ_PLUGIN);
+    } catch {
+      /* 读盘失败保持上次状态 */
+    }
     this.refreshEntries();
     this.refreshMeta();
   }
@@ -2465,6 +2530,75 @@ export default class BzHomePlugin extends Plugin {
 
   private hideForLaunch(): void {
     this.activeRuntime()?.host.close({ remember: false });
+  }
+
+  /* ---------------- BZ 本体十六个域入口 ---------------- */
+
+  /** 点 BZ 本体入口：没装 → bz 安装窗；装了没启用 → 先启用；再执行所点的那条域命令 */
+  private async openBzDomain(id: string): Promise<void> {
+    const entry = this.registry.get(id);
+    if (!entry) return;
+    let state: CompanionState;
+    try {
+      state = await readCompanionState(this.app, BZ_PLUGIN);
+      this.bzState = state;
+    } catch {
+      state = { id: BZ_PLUGIN.id, dir: '', installed: false, version: '', enabled: false, broken: false };
+    }
+    if (!isCompanionHealthy(state)) {
+      this.hideForLaunch();
+      new CompanionInstallModal({
+        app: this.app,
+        spec: BZ_PLUGIN,
+        broken: state.broken,
+        onInstalled: () => this.launchBzDomain(entry),
+      }).open();
+      return;
+    }
+    const loaded = !!(this.app as unknown as { plugins?: { plugins?: Record<string, unknown> } })
+      .plugins?.plugins?.[BZ_PLUGIN.id];
+    if (!state.enabled || !loaded) {
+      const ok = await enableCompanion(this.app, BZ_PLUGIN);
+      if (!ok) {
+        new Notice(t('{name} 已安装，但没能自动启用：到「设置 → 第三方插件」里启用', { name: BZ_PLUGIN.name }));
+        return;
+      }
+      void this.refreshCompanions();
+      await this.launchBzDomain(entry);
+      return;
+    }
+    // 已装且启用：沿用旧行为，直接执行所点功能的命令，不让位
+    const command = entry.command || entry.id;
+    if (this.targetAlive(entry)) {
+      try {
+        const commands = (this.app as unknown as { commands: { executeCommandById: (id: string) => unknown } }).commands;
+        commands.executeCommandById(command);
+      } catch (e) {
+        new Notice(t('执行「{name}」失败：{err}', { name: entry.name, err: String((e as Error)?.message || e) }));
+      }
+      return;
+    }
+    await this.launchBzDomain(entry);
+  }
+
+  /** 装好 / 启用后让位 → 等所点功能的命令注册 → 执行 */
+  private async launchBzDomain(entry: BzHomeEntry): Promise<void> {
+    const command = entry.command || entry.id;
+    this.hideForLaunch();
+    const ready = await waitForCommand(this.app, command, COMMAND_WAIT_MS);
+    if (!ready) {
+      new Notice(t('{name} 已就绪，但「{domain}」没能自动打开：从它自己的侧边栏图标或命令面板进入', {
+        name: BZ_PLUGIN.name,
+        domain: entry.name,
+      }));
+      return;
+    }
+    try {
+      const commands = (this.app as unknown as { commands: { executeCommandById: (id: string) => unknown } }).commands;
+      commands.executeCommandById(command);
+    } catch (e) {
+      new Notice(t('打开 {name} 失败：{err}', { name: entry.name, err: String((e as Error)?.message || e) }));
+    }
   }
 
   /* ---------------- 命令 ---------------- */

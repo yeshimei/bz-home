@@ -73,9 +73,26 @@ export function companionOf(id: string): CompanionSpec | null {
 
 /** 三个内置入口的图标色（与 bz 首页 DOMAIN_DOT 同值） */
 export const COMPANION_COLOR: Record<string, string> = {
-  'bz-reader': '#C9A46B',
+  'bz-reader': '#8a6a3a',
   'bz-review': '#7c5cd6',
   'bz-bill': '#5f7f57',
+  bz: '#6e56cf',
+};
+
+/**
+ * bz 本体（16 个内容首页入口所在的主插件）。
+ * 复用同一套状态读取 / 下载安装 / 启用链路；打开时按用户点的那一条执行对应域命令，
+ * 所以 command 不在这里固定。
+ */
+export const BZ_PLUGIN: CompanionSpec = {
+  id: 'bz',
+  name: 'bz',
+  entryName: 'bz',
+  desc: '日记、备忘、番茄钟、收藏、归物、影视、剪藏、书库、游戏库、知识盒、工具坞等 BZ 全套功能',
+  icon: 'boxes',
+  command: '',
+  repoSlug: 'yeshimei/bz',
+  giteeSlug: 'ntbl/bz',
 };
 
 /* ==================== 小工具 ==================== */
