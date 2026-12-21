@@ -2,8 +2,9 @@
  * 入口注册表：Home 不内置任何域，只收「别人给的入口」。
  *
  * 两个来源：
- *  1. 自动发现——启动时扫一遍 Obsidian 命令表，把各插件注册的 `*-open` 类命令
- *     （bz 的域入口就是这样来的，`bz-diary-open` 这种扁平写法也认）收成入口；
+ *  1. 自动发现——启动时扫一遍 Obsidian 命令表，只把 bz 本体与 bz-* 插件在
+ *     `known.ts` 精确登记过的主入口命令（如 `bz-diary-open`）收成入口；
+ *     第三方插件不按命令名猜入口，想自动出现须走主动注册，用户也可手动添加。
  *  2. 主动注册——其他插件通过全局桥 `window.bzHome.register(...)` 把自己的入口
  *     （图标 / 名称 / 命令或回调）交给 Home。
  *
@@ -94,18 +95,10 @@ export interface BzHomeEntry {
   target?: EntryTarget;
   /** 来源标签：bz / 插件 id / 手动 */
   owner?: string;
+  /** 自动发现收进来的入口（区别于外部主动注册，发现阶段会清理失效项） */
+  autoDiscovered?: boolean;
   /** 排序权重（小的在前；缺省按名称） */
   order?: number;
-}
-
-/** 自动发现时的命令判定：插件注册的「打开」类命令（核心命令不收） */
-function looksLikeEntryCommand(bare: string): boolean {
-  if (!(bare === 'open' || /-open$/.test(bare) || /^open-/.test(bare))) return false;
-  // 报告 / 分析 / 统计 / 练习 这类是某个域的子入口，不是首页上的一行
-  if (/(^|-)(quiz|report|analysis|stats|checkup|guide|changelog|help|sandbox|another)(-|$)/i.test(bare)) return false;
-  // 设置面板是 bz 首页的一行，其余「设置」类命令仍是子入口
-  if (/settings|setup/i.test(bare) && bare !== 'settings-panel-open') return false;
-  return true;
 }
 
 /** BZ 系列插件的 owner：bz 本体或 bz-*；配套三件套用 companion，单独处理 */
@@ -124,13 +117,6 @@ export function isBzMainEntry(entry: Pick<BzHomeEntry, 'id' | 'owner'>): boolean
   if (owner === 'companion') return true;
   if (!isBzFamily(owner)) return false;
   return !!knownOf(entry.id);
-}
-
-/** 剥掉命令名里的插件前缀：`bz · 日记本` → `日记本`，`Foo: 打开…` → `打开…` */
-function stripPrefix(name: string, prefix: string): string {
-  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const out = name.replace(new RegExp(`^\\s*${escaped}\\s*[·:：\\-]\\s*`, 'i'), '').trim();
-  return out || name;
 }
 
 export class EntryRegistry {
@@ -182,12 +168,14 @@ export class EntryRegistry {
 
   /**
    * 从 Obsidian 命令表自动收入口。
-   * 只收「已装插件」注册的「打开」类命令（核心命令的前缀不在插件清单里，天然排除），
-   * 已注册的同 id 不覆盖（外部注册优先）；`exclude` 里的命令（内置配套插件）不重复收。
+   * 只收 bz 本体与 bz-* 插件里、`known.ts` 精确登记过的主入口命令；第三方插件
+   * 即使命令名是 `open` / `open-*` / `*-open` 也不自动收（它们应按需手动添加，
+   * 或由插件自己走主动注册）。已注册的同 id 不覆盖（外部注册优先）；`exclude`
+   * 里的命令（内置配套插件）不重复收。
    *
    * 命令 id 有两种写法，都要认：
    *   - `插件id:命令id`（Obsidian 标准）；
-   *   - `插件id-命令id`（bz 系的扁平写法，如 `bz-diary-open`）。
+   *   - `bz-域-open`（bz 系的扁平写法，如 `bz-diary-open`）。
    * 扁平写法没有冒号，但第一段仍是插件 id，故按第一段去插件清单里核。
    */
   discover(app: unknown, exclude?: ReadonlySet<string>): number {
@@ -199,14 +187,8 @@ export class EntryRegistry {
     const manifests = a?.plugins?.manifests ?? {};
     const pluginIds = new Set(Object.keys(manifests));
     if (!commands || typeof commands !== 'object') return 0;
-    // 旧版本可能已经把子命令收进来了；发现阶段先清掉非主界面的 BZ 条目
-    for (const [id, entry] of [...this.entries]) {
-      const owner = (entry.owner || '').toLowerCase();
-      if (owner === 'companion' || owner === 'user' || !isBzFamily(owner)) continue;
-      if (!KNOWN_ENTRIES[id]) this.entries.delete(id);
-    }
+    const seenAuto = new Set<string>();
     let added = 0;
-    let fallback = 0;
     for (const [id, raw] of Object.entries(commands)) {
       if (exclude?.has(id)) continue;
       if (SKIP_COMMANDS.has(id)) continue;
@@ -214,36 +196,45 @@ export class EntryRegistry {
       if (!cmd || typeof cmd.name !== 'string') continue;
       const sep = id.indexOf(':');
       let prefix: string;
-      let bare: string;
       if (sep > 0) {
         prefix = id.slice(0, sep);
-        bare = id.slice(sep + 1);
       } else {
         const flat = /^([a-z0-9]+)-(.+)$/.exec(id);
         if (!flat) continue;
         prefix = flat[1];
-        bare = flat[2];
       }
       if (!pluginIds.has(prefix)) continue;
+      if (!isBzFamily(prefix)) continue; // 第三方插件不按命令名自动猜入口
       if (prefix === 'bz-home') continue; // 不收自己
-      if (prefix === 'bz' && bare === 'home-open') continue; // bz 的内容首页与 Home 同义，别收成入口
-      if (!looksLikeEntryCommand(bare)) continue;
       const known = knownOf(id);
       // BZ 系列只收主界面；子命令（账单审核 / 视图 / 分析 / AI 对话…）不进首页
-      if (isBzFamily(prefix) && !known) continue;
+      if (!known) continue;
+      seenAuto.add(id);
       if (this.entries.has(id)) continue;
       this.register({
         id,
-        name: known?.name ?? stripPrefix(cmd.name, prefix),
+        name: known.name,
         icon: cmd.icon || 'box',
-        color: known?.color,
+        color: known.color,
         // 表外入口没有可信的副题（命令名已经说了是干什么的），留空比「来自 bz」干净
         desc: '',
         command: id,
         owner: prefix,
-        order: known?.order ?? FALLBACK_ORDER + fallback++,
+        autoDiscovered: true,
+        order: known.order,
       });
       added++;
+    }
+    // 清掉已失效的自动入口：旧版误收的第三方命令、已卸载 / 不再登记的 BZ 命令；
+    // 主动注册（external / 第三方）、companion 与手动入口不动
+    for (const [id, entry] of [...this.entries]) {
+      const owner = (entry.owner || '').toLowerCase();
+      if (entry.autoDiscovered) {
+        if (!seenAuto.has(id)) this.entries.delete(id);
+        continue;
+      }
+      if (owner === 'companion' || owner === 'user' || !isBzFamily(owner)) continue;
+      if (!KNOWN_ENTRIES[id]) this.entries.delete(id);
     }
     return added;
   }

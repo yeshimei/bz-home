@@ -7,7 +7,8 @@
  * 否则同一份版式下会是一片黑图标、拼音序、和带插件前缀的行名。
  *
  * 表外的 BZ 命令不再自动收；只有这里登记过的才算主界面，避免账单审核 / 视图 /
- * 分析 / AI 对话这类子命令混进入口列表。非 BZ 插件的命令仍按原规则发现。
+ * 分析 / AI 对话这类子命令混进入口列表。第三方插件不按命令名自动发现，只在
+ * 主动注册或用户手动添加时进入口列表。
  */
 
 export interface KnownEntry {
@@ -51,7 +52,7 @@ export const KNOWN_ENTRIES: Record<string, KnownEntry> = {
  */
 export const SKIP_COMMANDS: ReadonlySet<string> = new Set(['bz-review-open']);
 
-/** 非 BZ 插件的表外命令：都排在内置与已知域之后 */
+/** 未指定排位的外部注册入口：都排在内置与已知域之后 */
 export const FALLBACK_ORDER = 900;
 
 export function knownOf(id: string): KnownEntry | undefined {

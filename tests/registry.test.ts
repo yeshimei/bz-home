@@ -124,27 +124,53 @@ describe('list 排序', () => {
   });
 });
 
-describe('discover：普通插件', () => {
-  it('收 open 类命令并剥掉插件前缀', () => {
+describe('discover：第三方插件不自动收入口', () => {
+  it('第三方插件的 open / open-* / *-open 命令都不收', () => {
     const r = new EntryRegistry();
     const added = r.discover(
       makeApp(
         {
           'foo:open': { name: 'Foo: 打开面板', icon: 'home' },
           'foo:open-note': { name: '打开笔记' },
+          'maomu-reader:open-book-学校学习打卡小程序.pdf': { name: 'Maomu Reader: 打开书' },
+          'maomu-reader:open-library-window': { name: 'Maomu Reader: 在单独的窗口中打开库' },
+          'carrot-home:focus-moment-open': { name: 'Carrot Home: 专注一刻：打开' },
         },
-        ['foo'],
+        ['foo', 'maomu-reader', 'carrot-home'],
       ),
     );
-    expect(added).toBe(2);
-    expect(r.get('foo:open')).toMatchObject({
-      name: '打开面板',
-      icon: 'home',
-      command: 'foo:open',
-      owner: 'foo',
-      desc: '',
-    });
-    expect(r.get('foo:open-note')?.name).toBe('打开笔记');
+    expect(added).toBe(0);
+    expect(r.list()).toHaveLength(0);
+  });
+
+  it('显示名与 bz 系列相同但插件 id 不同，也不收', () => {
+    const r = new EntryRegistry();
+    const added = r.discover(
+      makeApp(
+        {
+          'fake-reader:open-book': { name: 'bz reader: 打开书' },
+          'fake-reader:open-pdf': { name: 'bz reader: 打开 PDF' },
+        },
+        ['fake-reader'],
+      ),
+    );
+    expect(added).toBe(0);
+    expect(r.list()).toHaveLength(0);
+  });
+
+  it('插件 id 以 bz- 开头但命令不在主入口登记表里的，不收', () => {
+    const r = new EntryRegistry();
+    const added = r.discover(
+      makeApp(
+        {
+          'bz-fake:open': { name: 'bz fake: 打开面板' },
+          'bz-fake:open-book': { name: 'bz fake: 打开书' },
+        },
+        ['bz-fake'],
+      ),
+    );
+    expect(added).toBe(0);
+    expect(r.list()).toHaveLength(0);
   });
 
   it('排除子入口：quiz / report / analysis / 普通 settings', () => {
@@ -163,12 +189,6 @@ describe('discover：普通插件', () => {
     );
     expect(added).toBe(0);
     expect(r.list()).toHaveLength(0);
-  });
-
-  it('settings-panel-open 是例外，仍算一行', () => {
-    const r = new EntryRegistry();
-    r.discover(makeApp({ 'foo:settings-panel-open': { name: '设置' } }, ['foo']));
-    expect(r.has('foo:settings-panel-open')).toBe(true);
   });
 
   it('未安装插件的命令（含核心命令）不收', () => {
@@ -200,10 +220,29 @@ describe('discover：普通插件', () => {
 
   it('已注册的同 id 不覆盖（外部/手动优先）', () => {
     const r = new EntryRegistry();
-    r.register({ id: 'foo:open', name: '手动名字', order: 1 });
-    const added = r.discover(makeApp({ 'foo:open': { name: 'Foo: 打开' } }, ['foo']));
+    r.register({ id: 'bz-diary-open', name: '手动名字', order: 1, owner: 'user' });
+    const added = r.discover(makeApp({ 'bz-diary-open': { name: 'bz · 日记本' } }, ['bz']));
     expect(added).toBe(0);
-    expect(r.get('foo:open')?.name).toBe('手动名字');
+    expect(r.get('bz-diary-open')?.name).toBe('手动名字');
+  });
+
+  it('发现阶段清掉不再命中的自动入口，主动注册的保留', () => {
+    const r = new EntryRegistry();
+    r.register({
+      id: 'maomu-reader:open-book-x',
+      name: 'Maomu Reader: 打开书',
+      command: 'maomu-reader:open-book-x',
+      owner: 'maomu-reader',
+      autoDiscovered: true,
+    });
+    r.register({ id: 'external-entry', name: '主动注册', owner: 'external' });
+    r.register({ id: 'third-entry', name: '第三方主动注册', owner: 'maomu-reader' });
+
+    r.discover(makeApp({ 'maomu-reader:open-book-x': { name: 'Maomu Reader: 打开书' } }, ['maomu-reader']));
+
+    expect(r.has('maomu-reader:open-book-x')).toBe(false);
+    expect(r.has('external-entry')).toBe(true);
+    expect(r.has('third-entry')).toBe(true);
   });
 });
 
