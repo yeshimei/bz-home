@@ -125,7 +125,7 @@ export class WorkbenchView {
 
   private build(): void {
     const root = createDiv({ cls: 'bzhm-wb' });
-    const scroll = createDiv({ cls: 'bzhm-wb-scroll bzhm-noscroll' });
+    const scroll = createDiv({ cls: 'bzhm-wb-scroll' });
     const grid = createDiv({ cls: 'bzhm-wb-grid' });
     scroll.appendChild(grid);
     root.appendChild(scroll);
@@ -328,11 +328,50 @@ export class WorkbenchView {
     mounted.cleanups = [];
   }
 
+  /** 卡片 / 放大层内的滚动列表：有溢出时加底部渐隐，滚到底自动撤掉 */
+  private wireScrollFade(bd: HTMLElement, mounted: MountedWidget): void {
+    const tune = (): void => {
+      const targets: HTMLElement[] = [bd, ...Array.from(bd.querySelectorAll<HTMLElement>('*'))];
+      for (const el of targets) {
+        let cs: CSSStyleDeclaration;
+        try {
+          cs = getComputedStyle(el);
+        } catch {
+          continue;
+        }
+        if (cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') continue;
+        const canScroll = el.scrollHeight > el.clientHeight + 1;
+        el.classList.toggle('bzhm-wb-fade', canScroll);
+        const syncEnd = (): void => {
+          const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+          el.toggleAttribute('data-wb-at-end', atEnd);
+        };
+        if (canScroll) {
+          syncEnd();
+          if (!el.dataset.wbFadeBound) {
+            el.dataset.wbFadeBound = '1';
+            el.addEventListener('scroll', syncEnd, { passive: true });
+          }
+        } else {
+          el.removeAttribute('data-wb-at-end');
+        }
+      }
+    };
+    tune();
+    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(tune);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => tune());
+      ro.observe(bd);
+      mounted.cleanups.push(() => ro.disconnect());
+    }
+  }
+
   private mountWidget(card: HTMLElement, item: WorkbenchItem, def: WorkbenchWidgetDef): void {
     const bd = card.querySelector<HTMLElement>('.bzhm-wb-bd');
     if (!bd) return;
     const mounted: MountedWidget = { iid: item.iid, card, bd, def, timers: [], cleanups: [] };
     this.mountInto(mounted, { rerender: () => this.remountOne(mounted) });
+    this.wireScrollFade(bd, mounted);
     this.mounted.set(item.iid, mounted);
   }
 
@@ -707,15 +746,10 @@ export class WorkbenchView {
   private openExpand(_card: HTMLElement, item: WorkbenchItem, def?: WorkbenchWidgetDef): void {
     this.closeExpand();
     const layer = createDiv({ cls: 'bzhm-wb-expand-layer' });
-    const viewW = window.innerWidth || 800;
-    const viewH = window.innerHeight || 600;
-    const ratio = Math.max(0.5, Math.min(1, item.w / 12));
-    const cardW = Math.min(760, Math.max(360, Math.round(viewW * 0.78 * ratio)));
-    const cardH = Math.min(viewH * 0.84, Math.max(300, item.h * (ROW_H + GAP) + 64));
     layer.dataset.domain = def?.domain ?? 'home';
     setHtml(layer, `
       <div class="bzhm-wb-expand-scrim" data-expand-close></div>
-      <div class="bzhm-wb-expand-card" data-domain="${escapeHtml(def?.domain ?? 'home')}" style="width:${cardW}px;max-height:${Math.round(cardH)}px">
+      <div class="bzhm-wb-expand-card" data-domain="${escapeHtml(def?.domain ?? 'home')}" data-id="${escapeHtml(item.id)}">
         <div class="bzhm-wb-expand-hd">
           <span class="bzhm-wb-dot"></span>
           <span class="bzhm-wb-name">${escapeHtml(def?.name || item.id)}</span>
@@ -733,6 +767,7 @@ export class WorkbenchView {
     if (bd && def) {
       const mounted: MountedWidget = { iid: `expand:${item.iid}`, card: layer, bd, def, timers: [], cleanups: [] };
       this.mountInto(mounted, { rerender: () => this.refreshExpand() });
+      this.wireScrollFade(bd, mounted);
       this.expandMounted = mounted;
     }
     xbtn?.focus({ preventScroll: true });
@@ -783,7 +818,7 @@ export class WorkbenchView {
           <button type="button" class="bzhm-wb-pick-x" data-pick-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
         </header>
         <nav class="bzhm-wb-pick-filters bzhm-noscroll" data-pick-nav role="tablist" aria-label="${escapeHtml('按域筛选')}"></nav>
-        <div class="bzhm-wb-pick-main bzhm-noscroll" data-pick-main><div class="bzhm-wb-pick-grid" data-pick-grid></div></div>
+        <div class="bzhm-wb-pick-main bzhm-wb-pick-scroll" data-pick-main><div class="bzhm-wb-pick-grid" data-pick-grid></div></div>
       </div>`);
     document.body.appendChild(layer);
     this.pickerLayer = layer;
@@ -884,6 +919,10 @@ export class WorkbenchView {
     if (!visible.length) {
       grid.replaceChildren();
       setHtml(grid, `<div class="bzhm-wb-pick-empty">${escapeHtml('没有匹配的组件')}</div>`);
+      if (main) {
+        main.classList.remove('bzhm-wb-fade');
+        main.removeAttribute('data-wb-at-end');
+      }
       return;
     }
 
@@ -927,7 +966,21 @@ export class WorkbenchView {
       this.mountPreview(mini, def);
     }
     grid.replaceChildren(frag);
-    if (main) main.scrollTop = keepScroll;
+    if (main) {
+      main.scrollTop = keepScroll;
+      const tunePickFade = (): void => {
+        const canScroll = main.scrollHeight > main.clientHeight + 1;
+        main.classList.toggle('bzhm-wb-fade', canScroll);
+        const atEnd = main.scrollTop + main.clientHeight >= main.scrollHeight - 2;
+        main.toggleAttribute('data-wb-at-end', canScroll && atEnd);
+      };
+      if (!main.dataset.wbFadeBound) {
+        main.dataset.wbFadeBound = '1';
+        main.addEventListener('scroll', tunePickFade, { passive: true });
+      }
+      tunePickFade();
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(tunePickFade);
+    }
   }
 
   private onDocKey(e: KeyboardEvent): void {

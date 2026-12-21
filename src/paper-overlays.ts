@@ -1490,11 +1490,15 @@ export class PaperOverlay {
       const hidden = page.hidden.includes(pid);
       // 已隐藏的可以点回来；只剩最后一页可见时不许再藏
       const canToggle = hidden || visibleCount > 1;
+      const pageName = PAGE_NAME[pid];
+      const eyeTip = hidden
+        ? t('显示「{name}」页面', { name: pageName })
+        : t('隐藏「{name}」页面', { name: pageName });
       return `<div class="bzhm-wb-set-row${hidden ? ' is-hidden' : ''}" data-wb-page-row="float" data-page="${pid}">
           <span class="bzhm-wb-set-grip" data-wb-grip title="${t('拖动排序')}" aria-label="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
-          <span class="bzhm-wb-set-name">${escapeHtml(PAGE_NAME[pid])}</span>
-          <button type="button" class="bzhm-wb-set-eye" data-wb-eye="float" data-page="${pid}" aria-pressed="${!hidden}"${canToggle ? '' : ' disabled'}>
-            ${hidden ? '○' : '●'}
+          <span class="bzhm-wb-set-name">${escapeHtml(pageName)}</span>
+          <button type="button" class="bzhm-wb-set-eye${hidden ? ' is-off' : ''}" data-wb-eye="float" data-page="${pid}" aria-pressed="${!hidden}" aria-label="${escapeHtml(eyeTip)}" title="${escapeHtml(eyeTip)}"${canToggle ? '' : ' disabled'}>
+            <span class="bzhm-wb-set-eye-ic" data-bz-lucide="${hidden ? 'eye-off' : 'eye'}" aria-hidden="true"></span>
           </button>
         </div>`;
     }).join('');

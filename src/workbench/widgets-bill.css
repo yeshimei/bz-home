@@ -30,7 +30,7 @@
 
 .bzhm-wb-bill-month .bzhm-wb-bill-big {
   font-size: clamp(26px, 5.5cqw, 30px);
-  line-height: 1.05;
+  line-height: 1.12;
 }
 
 .bzhm-wb-bill-month .bzhm-wb-bill-stats {
@@ -66,13 +66,12 @@
   font-family: var(--wb-serif);
   font-weight: 600;
   font-size: clamp(26px, 4vw, 34px);
-  line-height: 1;
+  line-height: 1.25;
   letter-spacing: -0.03em;
   color: var(--wb-ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
   min-width: 0;
 }
 
@@ -594,6 +593,30 @@
   font-family: var(--wb-sans);
   font-size: 12px;
   color: var(--wb-dim);
+}
+
+.bzhm-wb-bill-today {
+  gap: 8px;
+  justify-content: center;
+}
+
+/* minW=3 窄卡（内容宽约 156px）：金额与日均一行都完整显示，不挤压裁切 */
+@container (max-width: 170px) {
+  .bzhm-wb-bill-today { gap: 6px; }
+
+  .bzhm-wb-bill-today .bzhm-wb-bill-big {
+    font-size: 24px;
+  }
+
+  .bzhm-wb-bill-today .bzhm-wb-bill-today-sub {
+    gap: 4px;
+    font-size: 9.5px;
+    letter-spacing: 0;
+  }
+
+  .bzhm-wb-bill-today .bzhm-wb-bill-today-sub span {
+    white-space: nowrap;
+  }
 }
 
 .bzhm-wb-bill-today-bar {

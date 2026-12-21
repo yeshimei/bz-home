@@ -170,12 +170,12 @@
 
 @container (max-width: 200px) {
   .bzhm-wb-home-pomo {
-    gap: 10px;
+    gap: 8px;
   }
 
   .bzhm-wb-home-pomo-ring {
-    width: 68px;
-    height: 68px;
+    width: 66px;
+    height: 66px;
   }
 
   .bzhm-wb-home-pomo-time {
@@ -190,25 +190,33 @@
     height: 28px;
     padding: 0 10px;
   }
+
+  .bzhm-wb-home-pomo-done {
+    font-size: 11px;
+    white-space: nowrap;
+  }
 }
 
 /* ---------------- 待办 ---------------- */
 
 .bzhm-wb-home-todo-list {
-  flex: 1;
-  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
 .bzhm-wb-home-todo-item {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 2px;
+  gap: 8px;
+  padding: 3px 2px;
   min-width: 0;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 .bzhm-wb-home-todo-item:hover {
@@ -217,8 +225,8 @@
 
 .bzhm-wb-home-todo-check {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   border: 1px solid var(--wb-line-strong);
   background: transparent;
@@ -248,7 +256,8 @@
   flex: 1;
   min-width: 0;
   font-family: var(--wb-sans);
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.35;
   color: var(--wb-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -262,12 +271,12 @@
 
 .bzhm-wb-home-todo-del {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   border: none;
   background: transparent;
   color: var(--wb-dim);
-  border-radius: 7px;
+  border-radius: 6px;
   cursor: pointer;
   opacity: 0;
   display: flex;
@@ -284,22 +293,23 @@
 }
 
 .bzhm-wb-home-todo-inputrow {
+  flex: none;
   display: flex;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .bzhm-wb-home-todo-input {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 30px;
   padding: 0 12px;
   border: 1px solid var(--wb-line);
   border-radius: 9px;
   background: transparent;
   color: var(--wb-ink);
   font-family: var(--wb-sans);
-  font-size: 13px;
+  font-size: 12.5px;
   outline: none;
 }
 
@@ -313,8 +323,8 @@
 
 button.bzhm-wb-home-todo-add {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 1px solid var(--wb-line);
   border-radius: 9px;
@@ -339,11 +349,13 @@ button.bzhm-wb-home-todo-add:hover {
 }
 
 .bzhm-wb-home-todo-foot {
-  margin-top: 8px;
+  flex: none;
+  margin-top: 4px;
   display: flex;
   justify-content: flex-end;
   font-family: var(--wb-mono);
   font-size: 10px;
+  line-height: 1.2;
   letter-spacing: 0.08em;
   color: var(--wb-dim);
 }
@@ -445,6 +457,24 @@ button.bzhm-wb-home-todo-add:hover {
 .bzhm-wb-home-launch-arrow {
   color: var(--wb-dim);
   flex: none;
+}
+
+/* 窄卡（minW=3，内容宽约 153px）：四格压成单列紧凑行，名字完整可读 */
+@container (max-width: 200px) {
+  .bzhm-wb-home-launch {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .bzhm-wb-home-launch-cell {
+    padding: 2px 8px;
+    border-radius: 8px;
+  }
+
+  .bzhm-wb-home-launch-top { gap: 5px; }
+
+  .bzhm-wb-home-launch-name { font-size: 12px; }
 }
 
 /* ---------------- 今日概览 ---------------- */

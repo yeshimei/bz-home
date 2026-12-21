@@ -397,8 +397,6 @@
   overflow: auto;
   min-width: 0;
   flex: 1;
-  scrollbar-width: thin;
-  scrollbar-color: var(--wb-line-strong) transparent;
 }
 
 .bzhm-wb-reader-quote {
@@ -409,6 +407,18 @@
   font-size: 15.5px;
   line-height: 1.75;
   color: var(--wb-ink);
+}
+
+/* 窄卡（浮窗三栏 / 左栏，内容宽约 209–220px）：摘录三行完整放下，书签三行不被截半 */
+@container (max-width: 250px) {
+  .bzhm-wb-reader-scroll .bzhm-wb-reader-quote {
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .bzhm-wb-reader-scroll .bzhm-wb-reader-item {
+    padding: 4px 6px;
+  }
 }
 
 .bzhm-wb-reader-dots {

@@ -117,7 +117,7 @@ const reviewPlan: WorkbenchWidgetDef = {
   desc: '逾期 / 到期 / 未来三栏',
   w: 4,
   h: 3,
-  minW: 3,
+  minW: 4,
   minH: 2,
   mount(ctx) {
     const r = ctx.data.review;
@@ -158,7 +158,7 @@ const reviewDecks: WorkbenchWidgetDef = {
   desc: '按牌组查看到期与留存',
   w: 4,
   h: 3,
-  minW: 3,
+  minW: 4,
   minH: 2,
   mount(ctx) {
     const r = ctx.data.review;

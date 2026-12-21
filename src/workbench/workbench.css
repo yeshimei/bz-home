@@ -91,7 +91,59 @@ body.theme-dark .bzhm-panel--wb {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 2px 2px 16px;
-  scrollbar-width: thin;
+}
+
+/* 工作台 / 放大层 / 组件库统一细滚动条：轨道透明、圆角 thumb、无按钮
+   选择器带上宿主 / 层级前缀，压过 Obsidian 全局 12px 滚动条规则 */
+body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar,
+body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar,
+body .bzhm-wb-expand-layer ::-webkit-scrollbar,
+body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-track,
+body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-track,
+body .bzhm-wb-expand-layer ::-webkit-scrollbar-track,
+body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-thumb,
+body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-thumb,
+body .bzhm-wb-expand-layer ::-webkit-scrollbar-thumb,
+body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--wb-ink) 17%, transparent);
+  border: 0;
+  border-radius: 999px;
+  min-height: 24px;
+}
+
+body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-thumb:hover,
+body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-thumb:hover,
+body .bzhm-wb-expand-layer ::-webkit-scrollbar-thumb:hover,
+body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--wb-ink) 32%, transparent);
+}
+
+body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-button,
+body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-button,
+body .bzhm-wb-expand-layer ::-webkit-scrollbar-button,
+body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-button,
+body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-corner,
+body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-corner,
+body .bzhm-wb-expand-layer ::-webkit-scrollbar-corner,
+body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
+.bzhm-wb-fade:not([data-wb-at-end]) {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
 }
 
 .bzhm-wb-grid {
@@ -945,7 +997,20 @@ input.bzhm-wb-pick-search:focus-visible {
   min-height: 0;
   overflow-y: auto;
   padding: 10px 20px 12px;
-  scrollbar-width: thin;
+}
+
+/* 组件库预览是缩略图：隐藏全部后代滚动条，避免缩略图里露出脏线 */
+.bzhm-wb-pick-prev,
+.bzhm-wb-pick-prev * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.bzhm-wb-pick-prev::-webkit-scrollbar,
+.bzhm-wb-pick-prev *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .bzhm-wb-pick-grid {
@@ -1057,13 +1122,19 @@ input.bzhm-wb-pick-search:focus-visible {
 
 /* ---------------- 放大查看 ---------------- */
 
+.bzhm-wb-expand-layer { padding: 24px; }
+
 .bzhm-wb-expand-card {
   position: relative;
   display: flex;
   flex-direction: column;
+  width: clamp(560px, 56vw, 820px);
+  max-width: calc(100vw - 32px);
+  min-height: clamp(380px, 44vh, 420px);
+  max-height: 82vh;
   background: var(--wb-card);
   border: 1px solid var(--wb-line);
-  border-radius: 16px;
+  border-radius: 18px;
   box-shadow: 0 24px 60px -22px color-mix(in srgb, var(--wb-ink) 45%, transparent);
   overflow: hidden;
   color: var(--wb-ink);
@@ -1074,16 +1145,16 @@ input.bzhm-wb-pick-search:focus-visible {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 8px 0 14px;
+  gap: 10px;
+  height: 46px;
+  padding: 0 10px 0 20px;
   border-bottom: 1px solid var(--wb-line2);
 }
 
 .bzhm-wb-expand-hd .bzhm-wb-name {
   flex: 1 1 auto;
   font-family: var(--wb-serif);
-  font-size: 13px;
+  font-size: 14.5px;
   letter-spacing: 0;
   color: var(--wb-ink);
 }
@@ -1111,11 +1182,190 @@ input.bzhm-wb-pick-search:focus-visible {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
-  padding: 12px 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 22px 26px 24px;
   display: flex;
   flex-direction: column;
   container-type: inline-size;
+}
+
+.bzhm-wb-expand-hd .bzhm-wb-x {
+  width: 30px;
+  height: 30px;
+  font-size: 19px;
+}
+
+/* 放大层里核心组件舒展：更大图表 / 更松列表 / 更大正文 */
+.bzhm-wb-expand-bd > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-month {
+  gap: 14px;
+  justify-content: center;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-month .bzhm-wb-bill-big { font-size: 42px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-month .bzhm-wb-bill-stats {
+  gap: 8px 24px;
+  padding-top: 16px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-month .bzhm-wb-bill-stat-k { font-size: 11px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-month .bzhm-wb-bill-stat-v { font-size: 15px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-wrap { gap: 36px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-svgbox,
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-svg {
+  width: 190px;
+  height: 190px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-center { gap: 5px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-cname {
+  max-width: 128px;
+  font-size: 12px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-cval { font-size: 20px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-legend { gap: 2px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-row {
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-name { font-size: 14px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-val { font-size: 12.5px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-stack { gap: 18px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-cover {
+  width: 126px;
+  border-radius: 12px;
+  padding: 12px 10px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-cover-t { font-size: 14px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-cover-p { font-size: 12px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-title {
+  display: -webkit-box;
+  font-size: 21px;
+  line-height: 1.35;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-actions { margin-top: auto; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-sub { font-size: 13.5px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-num-sm { font-size: 18px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-bar { height: 7px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-actions .bzhm-wb-reader-btn { height: 34px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-actions .bzhm-wb-reader-btn-ghost { width: 34px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-actions .bzhm-wb-reader-btn-primary {
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash { gap: 12px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash-card { justify-content: center; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-center { margin-top: 4px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash-meta { font-size: 11px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash-deck { font-size: 11px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash-q {
+  font-size: 30px;
+  line-height: 1.35;
+  -webkit-line-clamp: 4;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash-a {
+  font-size: 16px;
+  padding-top: 16px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-review-rate { gap: 10px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-rate button { height: 44px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-decks { gap: 2px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-deck {
+  gap: 12px;
+  padding: 11px 10px;
+  border-bottom: 0;
+  border-radius: 10px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-review-deck-name { font-size: 15px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-deck-due { font-size: 12px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-minibar { width: 84px; height: 4px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-plan { gap: 12px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-plan-label { font-size: 12px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-chip { font-size: 12.5px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo { gap: 4px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-item {
+  gap: 12px;
+  padding: 10px 4px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-check {
+  width: 20px;
+  height: 20px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-text { font-size: 15px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-del {
+  width: 26px;
+  height: 26px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-inputrow { margin-top: 12px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-input {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-add {
+  width: 38px;
+  height: 38px;
+}
+
+.bzhm-wb-expand-bd .bzhm-wb-home-todo-foot {
+  margin-top: 8px;
+  font-size: 11px;
 }
 
 /* ---------------- 工作台设置页 ---------------- */
@@ -1179,20 +1429,62 @@ input.bzhm-wb-pick-search:focus-visible {
 
 .bzhm-wb-set-eye {
   flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--wb-ink);
   cursor: pointer;
   box-shadow: none;
-  font-size: 13px;
+  transition: background 140ms ease, color 140ms ease;
 }
 
-.bzhm-wb-set-eye:disabled { opacity: 0.35; cursor: default; }
+/* 压过 Obsidian 原生 button 底色：浅色 / 深色都保持纸面透明 */
+.bzhm-wb-set-row .bzhm-wb-set-eye {
+  background: transparent;
+  box-shadow: none;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-set-eye-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.bzhm-wb-set-eye-ic svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.bzhm-wb-set-row .bzhm-wb-set-eye:hover {
+  background: var(--wb-bg2);
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-set-row .bzhm-wb-set-eye:focus-visible {
+  outline: 2px solid var(--wb-c-home);
+  outline-offset: 1px;
+  background: var(--wb-bg2);
+}
+
+.bzhm-wb-set-row .bzhm-wb-set-eye.is-off { color: var(--wb-dim); }
+
+.bzhm-wb-set-row .bzhm-wb-set-eye.is-off:hover { color: var(--wb-ink); }
+
+.bzhm-wb-set-row .bzhm-wb-set-eye:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
 
 .bzhm-wb-set-trig {
   display: flex;
@@ -1263,6 +1555,31 @@ input.bzhm-wb-pick-search:focus-visible {
 /* ---------------- 窄宽 ---------------- */
 
 @media (max-width: 700px) {
+  .bzhm-wb-expand-layer { padding: 10px; }
+  .bzhm-wb-expand-card {
+    width: calc(100vw - 20px);
+    max-width: none;
+    min-height: 360px;
+    max-height: 86vh;
+    border-radius: 16px;
+  }
+  .bzhm-wb-expand-hd { height: 42px; padding: 0 8px 0 16px; }
+  .bzhm-wb-expand-hd .bzhm-wb-name { font-size: 13.5px; }
+  .bzhm-wb-expand-bd { padding: 16px 16px 18px; }
+  .bzhm-wb-expand-bd .bzhm-wb-bill-donut-wrap { gap: 18px; }
+  .bzhm-wb-expand-bd .bzhm-wb-bill-donut-svgbox,
+  .bzhm-wb-expand-bd .bzhm-wb-bill-donut-svg { width: 132px; height: 132px; }
+  .bzhm-wb-expand-bd .bzhm-wb-bill-donut-cval { font-size: 14.5px; }
+  .bzhm-wb-expand-bd .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-row { padding: 7px 8px; }
+  .bzhm-wb-expand-bd .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-name { font-size: 12.5px; }
+  .bzhm-wb-expand-bd .bzhm-wb-bill-month .bzhm-wb-bill-big { font-size: 34px; }
+  .bzhm-wb-expand-bd .bzhm-wb-reader-cover { width: 92px; }
+  .bzhm-wb-expand-bd .bzhm-wb-reader-title { font-size: 18px; }
+  .bzhm-wb-expand-bd .bzhm-wb-review-flash-q { font-size: 24px; }
+  .bzhm-wb-expand-bd .bzhm-wb-review-flash-a { font-size: 14.5px; }
+  .bzhm-wb-expand-bd .bzhm-wb-review-deck-name { font-size: 14px; }
+  .bzhm-wb-expand-bd .bzhm-wb-review-minibar { width: 48px; }
+  .bzhm-wb-expand-bd .bzhm-wb-home-todo-text { font-size: 14px; }
   .bzhm-wb-pick {
     width: calc(100vw - 16px);
     height: calc(100vh - 16px);

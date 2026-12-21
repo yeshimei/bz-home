@@ -392,7 +392,7 @@ function mountToday(ctx: WidgetContext): void {
   const diff = Math.abs(b.todaySpent - daily);
 
   setHtml(ctx.el, `
-    <div class="bzhm-wb-bill-root">
+    <div class="bzhm-wb-bill-root bzhm-wb-bill-today">
       <div class="bzhm-wb-bill-big">${money(b.todaySpent)}</div>
       <div class="bzhm-wb-bill-today-bar"><div class="bzhm-wb-bill-today-fill" style="width:${Math.min(ratio, 1) * 100}%"></div></div>
       <div class="bzhm-wb-bill-today-sub">
