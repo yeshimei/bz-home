@@ -2002,7 +2002,8 @@ export default class BzHomePlugin extends Plugin {
       if (!state) return undefined;
       if (!isCompanionHealthy(state)) return 'warn';
       if (!state.enabled) return 'off';
-      return this.targetAlive(entry) ? undefined : 'off';
+      // 配套入口只有 run 回调、没有命令 target，状态健康启用就是可用，不能再查 targetAlive
+      return undefined;
     }
     if (this.isBzDomainEntry(entry)) {
       if (!this.bzState) return undefined;

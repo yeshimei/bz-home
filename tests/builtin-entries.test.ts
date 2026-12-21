@@ -224,6 +224,20 @@ describe('BZ 入口常驻', () => {
     expect(document.querySelector('.bzhm-host-ext-title')?.textContent).toBe('bz');
   });
 
+  it('配套插件已装好并启用时，悬停不再误报「点击启用」', async () => {
+    const { plugin } = await boot();
+    await priv(plugin).refreshCompanions();
+    const reader = plugin.orderedEntries().find((e) => e.id === 'bz-reader')!;
+    expect(priv(plugin).badgeOf(reader)).toBe('未安装');
+    expect(priv(plugin).badgeKind(reader)).toBe('warn');
+    expect(priv(plugin).badgeAction(reader)).toBe('点击安装 →');
+    (plugin as unknown as { companionStates: Map<string, unknown> }).companionStates.set('bz-reader', {
+      id: 'bz-reader', dir: '.obsidian/plugins/bz-reader', installed: true, enabled: true, version: '1.9.1', broken: false,
+    });
+    expect(priv(plugin).badgeKind(reader)).toBeUndefined();
+    expect(priv(plugin).badgeAction(reader)).toBeUndefined();
+  });
+
   it('图标「链接至 bz 功能」列出全部 19 条，点到未安装的也走安装引导', async () => {
     const { plugin } = await boot();
     await priv(plugin).refreshCompanions();
