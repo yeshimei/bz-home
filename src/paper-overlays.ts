@@ -1377,9 +1377,12 @@ export class PaperOverlay {
     const all = this.plugin.orderedEntries();
     const rows = all.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
-      const sub = entrySubText(e);
+      const st = this.plugin.bzEntryStatus?.(e) ?? null;
+      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('已停用') : '';
+      const sub = stateText || entrySubText(e);
+      const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : '';
       const custom = e.owner === 'user';
-      return `<div class="bzhm-set-entry${custom ? ' bzhm-set-entry--custom' : ''}" data-entry-id="${escapeHtml(e.id)}" data-custom="${custom ? 1 : 0}"${custom ? ' tabindex="0" aria-haspopup="menu"' : ''}>
+      return `<div class="bzhm-set-entry${custom ? ' bzhm-set-entry--custom' : ''}${stateCls}" data-entry-id="${escapeHtml(e.id)}" data-custom="${custom ? 1 : 0}"${custom ? ' tabindex="0" aria-haspopup="menu"' : ''}>
         <span class="bzhm-set-grip" title="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
         <span class="bzhm-set-ic" style="color:${escapeHtml(e.color || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(e.color || '#6E56CF')} 11%, transparent)">${entryGlyphHtml(e, 13)}</span>
         <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}</div>
@@ -1390,9 +1393,13 @@ export class PaperOverlay {
     const bzChips = bz.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const color = e.color || '#6E56CF';
-      return `<button type="button" class="bzhm-bz-chip${hidden ? ' is-off' : ''}" data-bz-chip="${escapeHtml(e.id)}" aria-pressed="${!hidden}" title="${escapeHtml(hidden ? t('点一下加回入口') : t('点一下从入口列收起'))}">`
+      const st = this.plugin.bzEntryStatus?.(e) ?? null;
+      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('已停用') : '';
+      const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : '';
+      const tip = st === 'missing' ? t('未安装 · 点击安装') : st === 'disabled' ? t('已停用 · 点击启用并打开') : hidden ? t('点一下加回入口') : t('点一下从入口列收起');
+      return `<button type="button" class="bzhm-bz-chip${hidden ? ' is-off' : ''}${stateCls}" data-bz-chip="${escapeHtml(e.id)}" aria-pressed="${!hidden}" title="${escapeHtml(tip)}">`
         + `<span class="bzhm-bz-ic" style="color:${escapeHtml(color)};background:color-mix(in srgb, ${escapeHtml(color)} 11%, transparent)">${entryGlyphHtml(e, 15)}</span>`
-        + `<span class="bzhm-bz-n">${escapeHtml(e.name)}</span></button>`;
+        + `<span class="bzhm-bz-main"><span class="bzhm-bz-n">${escapeHtml(e.name)}</span>${stateText ? `<span class="bzhm-bz-st">${stateText}</span>` : ''}</span></button>`;
     }).join('');
     return `<div class="bzhm-set-pane-head"><h4>${t('入口')}</h4></div>
       <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}${t('添加入口')}</button>
@@ -2024,10 +2031,28 @@ export class PaperOverlay {
       this.openAdd('settings', { quiet: true });
       return;
     }
+    const setRow = target.closest<HTMLElement>('.bzhm-set-entry[data-entry-id]');
+    if (setRow && !target.closest('.bzhm-set-grip, input, button, [data-set-toggle]')) {
+      const id = setRow.dataset.entryId || '';
+      const entry = id ? this.plugin.getEntry(id) : undefined;
+      const st = entry ? this.plugin.bzEntryStatus?.(entry) ?? null : null;
+      if (entry && st === 'missing') {
+        this.close();
+        void this.plugin.runEntry(entry, this.copyId);
+      }
+      return;
+    }
     const bzChip = target.closest<HTMLElement>('[data-bz-chip]');
     if (bzChip) {
       const id = bzChip.dataset.bzChip || '';
       if (id) {
+        const entry = this.plugin.getEntry(id);
+        const st = entry ? this.plugin.bzEntryStatus?.(entry) ?? null : null;
+        if (entry && st === 'missing') {
+          this.close();
+          void this.plugin.runEntry(entry, this.copyId);
+          return;
+        }
         const hidden = this.plugin.isCopyEntryHidden(this.copyId, id);
         this.plugin.setCopyEntryHidden(this.copyId, id, !hidden);
         this.plugin.renderAll();

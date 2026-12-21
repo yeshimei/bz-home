@@ -53,18 +53,25 @@ export class CompanionInstallModal extends PaperModal {
     setIcon(iconBox, this.spec.icon);
     const meta = hero.createDiv('bzhm-host-ext-meta');
     meta.createDiv({ cls: 'bzhm-host-ext-title', text: t(this.spec.entryName) });
+    const isBz = this.spec.id === 'bz';
     meta.createDiv({
       cls: 'bzhm-host-ext-sub',
       text: this.broken
-        ? t('{name} · 独立插件 · 安装不完整，重装一下', { name: this.spec.name })
-        : t('{name} · 独立插件', { name: this.spec.name }),
+        ? (isBz
+          ? t('{name} · BZ 系列主插件 · 安装不完整，重装一下', { name: this.spec.name })
+          : t('{name} · 独立插件 · 安装不完整，重装一下', { name: this.spec.name }))
+        : (isBz
+          ? t('{name} · BZ 系列主插件', { name: this.spec.name })
+          : t('{name} · 独立插件', { name: this.spec.name })),
     });
 
     /* ---------- 描述与说明 ---------- */
     contentEl.createEl('p', { cls: 'bzhm-host-ext-desc', text: companionDesc(this.spec) });
     contentEl.createEl('p', {
       cls: 'bzhm-host-ext-note',
-      text: t('已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。'),
+      text: isBz
+        ? t('bz 需要从 GitHub 下载安装：点下面的按钮会拉取最新版，装好、自动启用并打开；GitHub 不通时会自动改走码云。')
+        : t('已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。'),
     });
 
     /* ---------- 阶段提示（安装时才出现） ---------- */

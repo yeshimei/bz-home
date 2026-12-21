@@ -12,9 +12,10 @@ describe('known 表', () => {
   it('每条登记都有名字、颜色与排位，且排位唯一', () => {
     const orders = new Set<number>();
     for (const [id, entry] of Object.entries(KNOWN_ENTRIES)) {
-      expect(id, id).toMatch(/^bz-[a-z-]+-open$/);
+      expect(id, id).toMatch(/^bz-[a-z-]+-(open|panel)$/);
       expect(entry.name, id).not.toBe('');
       expect(entry.color, id).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(entry.icon, id).not.toBe('');
       expect(orders.has(entry.order), `${id} 的 order 与其它条目重复`).toBe(false);
       orders.add(entry.order);
     }

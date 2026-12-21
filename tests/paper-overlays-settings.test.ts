@@ -36,6 +36,7 @@ interface EnvOpts {
   search?: Array<{ entry: Record<string, unknown> }>;
   byPath?: Record<string, Record<string, unknown> | null>;
   files?: Array<{ path: string; stat: { mtime: number } }>;
+  states?: Record<string, 'missing' | 'disabled' | 'ready'>;
 }
 
 function env(opts: EnvOpts = {}) {
@@ -83,6 +84,8 @@ function env(opts: EnvOpts = {}) {
     },
     addEntryFromForm: vi.fn(() => true),
     renderAll: vi.fn(),
+    runEntry: vi.fn(async () => {}),
+    bzEntryStatus: vi.fn((e: { id: string }) => opts.states?.[e.id] ?? null),
     setEntryOrder: vi.fn(),
     isCustomEntry: (id: string) => id.startsWith('user:'),
     getEntry: (id: string) => (entries as Array<{ id: string }>).find((e) => e.id === id),
@@ -449,6 +452,34 @@ describe('设置 · 入口', () => {
     expect(ids[0]).toBe('bz-review');
     expect(ids[ids.length - 1]).toBe('bz-reader');
     overlay.close();
+  });
+
+  it('未安装的 BZ 入口在设置里标未安装，点胶囊与行都走首页同一套安装引导', () => {
+    const { overlay, plugin } = mountSettings('entries', {
+      states: { 'bz-reader': 'missing', 'bz-review': 'disabled' },
+    });
+    const chip = document.querySelector('[data-bz-chip="bz-reader"]') as HTMLElement;
+    expect(chip.classList.contains('is-missing')).toBe(true);
+    expect(chip.querySelector('.bzhm-bz-st')?.textContent).toBe(t('未安装'));
+    expect(document.querySelector('[data-bz-chip="bz-review"] .bzhm-bz-st')?.textContent).toBe(t('已停用'));
+    const row = document.querySelector('[data-entry-id="bz-reader"]') as HTMLElement;
+    expect(row.textContent).toContain(t('未安装'));
+    expect(row.classList.contains('is-missing')).toBe(true);
+
+    // 已安装但停用：仍属「已安装」，点胶囊保持切换显隐
+    (document.querySelector('[data-bz-chip="bz-review"]') as HTMLElement).click();
+    expect(plugin.setCopyEntryHidden).toHaveBeenCalledWith('main', 'bz-review', true);
+    expect(plugin.runEntry).not.toHaveBeenCalled();
+
+    (document.querySelector('[data-bz-chip="bz-reader"]') as HTMLElement).click();
+    expect(plugin.runEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'bz-reader' }), 'main');
+    expect(plugin.setCopyEntryHidden).not.toHaveBeenCalledWith('main', 'bz-reader', true);
+    expect(layer()).toBeNull();
+
+    const again = mountSettings('entries', { states: { 'bz-reader': 'missing' } });
+    (document.querySelector('[data-entry-id="bz-reader"]') as HTMLElement).click();
+    expect(again.plugin.runEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'bz-reader' }), 'main');
+    again.overlay.close();
   });
 
   it('添加入口按钮从设置返回添加页', () => {

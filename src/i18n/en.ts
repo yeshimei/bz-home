@@ -265,6 +265,9 @@ export const EN: Record<string, string> = {
   '未安装': 'Not installed',
   '已停用': 'Disabled',
   '未安装 · 点击安装': 'Not installed · click to install',
+  '已停用 · 点击启用并打开': 'Disabled · click to enable and open',
+  '日记、备忘、番茄钟、收藏、归物、影视、剪藏、书库、游戏库、知识盒、工具坞等 BZ 全套功能':
+    'The full BZ toolkit: diary, memos, pomodoro, favorites, belongings, cinema, clipping, bookshelf, game shelf, knowledge box, toolbox and more',
   '已安装 · 点击启用': 'Installed · click to enable',
   '点击安装 →': 'Click to install →',
   '点击启用 →': 'Click to enable →',
@@ -284,6 +287,12 @@ export const EN: Record<string, string> = {
   '已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。':
     'Available in the Obsidian community plugin store. No need to go looking: the button below installs it, enables it and opens it.',
   '{name} · 独立插件': '{name} · standalone plugin',
+  '{name} · BZ 系列主插件': '{name} · BZ suite main plugin',
+  '{name} · BZ 系列主插件 · 安装不完整，重装一下': '{name} · BZ suite main plugin · incomplete install, reinstall',
+  'bz 需要从 GitHub 下载安装：点下面的按钮会拉取最新版，装好、自动启用并打开；GitHub 不通时会自动改走码云。':
+    'bz installs from GitHub: the button below fetches the latest version, installs it, enables it and opens it. If GitHub is unreachable it automatically falls back to Gitee.',
+  '{name} 已就绪，但「{domain}」没能自动打开：从它自己的侧边栏图标或命令面板进入':
+    '{name} is ready, but “{domain}” did not open automatically. Use its own sidebar icon or the command palette.',
   '{name} · 独立插件 · 安装不完整，重装一下': '{name} · standalone plugin · incomplete install, reinstall',
   '{name} 最新版清单': '{name} latest manifest',
   '{name} 最新版（码云 API）': '{name} latest (Gitee API)',
