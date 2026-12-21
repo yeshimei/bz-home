@@ -1,0 +1,330 @@
+/* ============================================================
+ * bz home · 工作台 · 共享契约
+ *
+ * 原型（C:\Users\PC\Doubao\chats\2026-12-18\new-chat-6）落地到插件后的
+ * 唯一类型来源：持久化配置、域数据快照、小组件定义、动作总线。
+ * 组件、provider、网格视图、设置面板都只认这一份。
+ * ============================================================ */
+
+/** 四个域：读书 / 复习 / 记账 / 首页（通用） */
+export type Domain = 'reader' | 'review' | 'bill' | 'home';
+
+/** 一份副本的三页 */
+export type PageId = 'entries' | 'timeline' | 'workspace';
+
+/**
+ * 域数据源状态：
+ * - ok      读到数据
+ * - empty   插件在、但没有数据（空书架 / 没有卡片 / 没有账本）
+ * - missing 插件未安装或未启用
+ * - error   读取抛错 / 数据损坏
+ */
+export type SourceStatus = 'ok' | 'empty' | 'missing' | 'error';
+
+/* ---------------- 持久化配置 ---------------- */
+
+export interface WorkbenchItem {
+  /** 实例 id，副本内唯一 */
+  iid: string;
+  /** 小组件定义 id（38 个之一） */
+  id: string;
+  /** 列宽 1–12（对齐 12 列栅格） */
+  w: number;
+  /** 行高 1–8 */
+  h: number;
+}
+
+export interface PageOrder {
+  /** 可见页顺序 */
+  order: PageId[];
+  /** 隐藏页（不进浮窗 / 标签页并排） */
+  hidden: PageId[];
+}
+
+export type SingleFormKey = 'left' | 'right' | 'edge-left' | 'edge-right';
+
+export type TriggerKey = 'ribbon' | 'statusbar' | 'header' | 'island' | 'bottom' | 'edge-left' | 'edge-right';
+
+export interface TriggerConfig {
+  /** float = 打开浮窗首页；page = 打开单页 */
+  mode: 'float' | 'page';
+  page: PageId;
+}
+
+export interface WorkbenchConfig {
+  /** 布局 schema 版本：旧版配置按组件默认尺寸自动迁移（见 model.WB_SCHEMA） */
+  schema: number;
+  items: WorkbenchItem[];
+  /** 浮窗三页编排；tab（标签页 / 笔记）固定只有工作台，tab 字段只为兼容旧数据保留 */
+  pages: { float: PageOrder; tab: PageOrder };
+  single: Record<SingleFormKey, PageId>;
+  triggers: Record<TriggerKey, TriggerConfig>;
+}
+
+/* ---------------- 域数据快照 ---------------- */
+
+export interface ReaderBook {
+  id: string;
+  title: string;
+  short: string;
+  author: string;
+  /** 0–100 */
+  progress: number;
+  color?: string;
+  minutesToday?: number;
+  lastReadAt?: number;
+}
+
+export interface ReaderHighlight {
+  text: string;
+  book: string;
+  chapter: string;
+  pct: number;
+  at?: number;
+}
+
+export interface ReaderBookmark {
+  chapter: string;
+  note: string;
+  pct: number;
+  at?: number;
+}
+
+export interface ReaderSnap {
+  status: SourceStatus;
+  message?: string;
+  /** 正在读的一本；书架为空时 null */
+  book: ReaderBook | null;
+  shelf: ReaderBook[];
+  totalBooks: number;
+  minutesToday: number;
+  goalMin: number;
+  streak: number;
+  /** 字 / 分钟；未知为 0 */
+  wpm: number;
+  wordsToday: number;
+  /** 7 个数：本周每天阅读分钟 */
+  weekMinutes: number[];
+  /** 28 个数：近 28 天阅读分钟 */
+  heat: number[];
+  highlights: ReaderHighlight[];
+  bookmarks: ReaderBookmark[];
+}
+
+export interface ReviewDeck {
+  id: string;
+  name: string;
+  due: number;
+  total: number;
+  retention?: number;
+  color?: string;
+}
+
+export interface ReviewFlashCard {
+  id: string;
+  q: string;
+  a: string;
+  deck: string;
+}
+
+export interface ReviewClozeCard {
+  id: string;
+  before: string;
+  answer: string;
+  after: string;
+  hint: string;
+}
+
+export interface ReviewQuizCard {
+  id: string;
+  q: string;
+  options: string[];
+  answer: number;
+  explain: string;
+}
+
+export interface ReviewSnap {
+  status: SourceStatus;
+  message?: string;
+  due: number;
+  overdue: number;
+  todayNew: number;
+  tomorrow: number;
+  future: number;
+  streak: number;
+  /** 0–1 */
+  retention: number;
+  reviewedToday: number;
+  decks: ReviewDeck[];
+  /** 7 个数：本周每天复习量 */
+  week: number[];
+  /** 28 个数：近 28 天复习量 */
+  heat: number[];
+  flash: ReviewFlashCard[];
+  cloze: ReviewClozeCard[];
+  quiz: ReviewQuizCard[];
+  rated: { again: number; hard: number; good: number; easy: number };
+}
+
+export interface BillCategory {
+  name: string;
+  value: number;
+  color?: string;
+}
+
+export interface BillTrendPoint {
+  m: string;
+  v: number;
+}
+
+export interface BillMerchant {
+  name: string;
+  v: number;
+}
+
+export interface BillTxn {
+  id: string;
+  merchant: string;
+  cat: string;
+  /** 支出为负、收入为正 */
+  amount: number;
+  time: string;
+  at?: number;
+}
+
+export interface BillPendingItem {
+  id: string;
+  merchant: string;
+  amount: number;
+  guess: string;
+}
+
+export interface BillSnap {
+  status: SourceStatus;
+  message?: string;
+  month: string;
+  monthExpense: number;
+  monthIncome: number;
+  lastMonthExpense: number;
+  budget: number;
+  todaySpent: number;
+  pendingReview: number;
+  needJudge: number;
+  inboxCount: number;
+  refunds: number;
+  categories: BillCategory[];
+  trend: BillTrendPoint[];
+  merchants: BillMerchant[];
+  recent: BillTxn[];
+  pending: BillPendingItem[];
+}
+
+export interface HomeTodo {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface HomeAgendaItem {
+  time: string;
+  domain: Domain;
+  text: string;
+}
+
+export interface HomeSnap {
+  status: SourceStatus;
+  message?: string;
+  todos: HomeTodo[];
+  note: string;
+  pomodoro: { total: number; left: number; running: boolean; done: number };
+  countdown: { label: string; date: string; days: number };
+  quick: Array<{ key: string; name: string; domain: Domain }>;
+  overview: { minutes: number; due: number; spent: number; focus: number };
+  today: HomeAgendaItem[];
+  /** 今天是否写过日记 / 字数 */
+  diary: { written: boolean; words: number };
+}
+
+export interface WorkbenchData {
+  reader: ReaderSnap;
+  review: ReviewSnap;
+  bill: BillSnap;
+  home: HomeSnap;
+  loadedAt: number;
+}
+
+/* ---------------- 动作总线 ---------------- */
+
+export interface ActionResult {
+  ok: boolean;
+  message?: string;
+}
+
+/**
+ * 小组件能调用的全部外部能力。动作字符串由各域 provider 与组件约定：
+ * reader: open-book | prev-chapter | next-chapter | search | copy | tts-toggle | ai-explain | ...
+ * review: start-session | rate | next-flash | answer-cloze | submit-cloze | answer-quiz | add-card | ...
+ * bill: add-txn | confirm-pending | ignore-pending | import | ...
+ * home:  toggle-todo | add-todo | save-note | pomodoro-start | pomodoro-pause | pomodoro-reset | launch | ...
+ */
+export interface WorkbenchServices {
+  act(domain: Domain, action: string, payload?: Record<string, unknown>): Promise<ActionResult>;
+  openEntry(entryId: string): void;
+  toast(message: string): void;
+  /** 写一条 L2 动作到时间线 */
+  log(domain: Domain, text: string): void;
+  /** 重新读取四域数据并刷新所有工作台卡片 */
+  refresh(): Promise<void>;
+  openUrl?(url: string): void;
+}
+
+/* ---------------- 小组件定义 ---------------- */
+
+export interface WidgetContext {
+  /** 卡片正文容器（已带 .bzhm-wb-bd）；组件往里放内容 */
+  el: HTMLElement;
+  /** 卡片根（.bzhm-wb[data-id]） */
+  card: HTMLElement;
+  item: WorkbenchItem;
+  def: WorkbenchWidgetDef;
+  data: WorkbenchData;
+  svc: WorkbenchServices;
+  esc(s: unknown): string;
+  /** 定时器：销毁时自动清掉 */
+  interval(fn: () => void, ms: number): void;
+  /** 组件自己挂的监听器清理 */
+  onCleanup(fn: () => void): void;
+  /** 让这张卡重挂载（局部刷新，不重画整格） */
+  rerender(): void;
+}
+
+export interface WorkbenchWidgetDef {
+  id: string;
+  domain: Domain;
+  name: string;
+  desc: string;
+  /** 默认尺寸（12 列栅格下的列宽、行数） */
+  w: number;
+  h: number;
+  minW: number;
+  minH: number;
+  mount(ctx: WidgetContext): void;
+}
+
+/* ---------------- provider ---------------- */
+
+export interface ProviderDeps {
+  app: unknown;
+  /** 把文本写进剪贴板（Obsidian 环境与测试桩各自实现） */
+  copyText?(text: string): Promise<void> | void;
+  /** 执行命令（打开域主界面等） */
+  runCommand?(id: string): boolean;
+  /** 当前时间戳（测试可注入） */
+  now?(): number;
+}
+
+export interface DomainProvider<Snap, Actions extends string = string> {
+  domain: Domain;
+  load(deps: ProviderDeps): Promise<Snap>;
+  act(deps: ProviderDeps, action: Actions, payload?: Record<string, unknown>): Promise<ActionResult>;
+}

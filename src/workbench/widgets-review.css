@@ -1,0 +1,839 @@
+/* ============================================================
+ * bz home · 工作台 · bz Review（复习）域小组件样式
+ * 纸感令牌一律走 --wb-*；派生面用 color-mix，不写死颜色。
+ * 选择器全部带 .bzhm-wb-review- 前缀，不碰全局标签。
+ * ============================================================ */
+
+/* ---------------- 今日到期 ---------------- */
+
+.bzhm-wb-review-due {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bzhm-wb-review-due-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: clamp(26px, 13cqw, 34px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-due-sub {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  color: var(--wb-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.bzhm-wb-review-due .bzhm-wb-review-btn {
+  margin-top: auto;
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* ---------------- 复习计划 ---------------- */
+
+.bzhm-wb-review-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-plan-cols {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  min-width: 0;
+}
+
+/* Obsidian 原生 button 带底色与圆角：三列计划格必须是纸面透明按钮 */
+.bzhm-wb-review-plan button.bzhm-wb-review-plan-col,
+.bzhm-wb-review-plan button.bzhm-wb-review-plan-col:hover {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  height: auto;
+  color: inherit;
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 6px;
+  cursor: pointer;
+  text-align: center;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 1px solid var(--wb-line2);
+}
+
+.bzhm-wb-review-plan button.bzhm-wb-review-plan-col:first-child {
+  border-left: 0;
+}
+
+.bzhm-wb-review-plan button.bzhm-wb-review-plan-col:hover {
+  background: color-mix(in srgb, var(--wb-c-review) 6%, transparent);
+}
+
+.bzhm-wb-review-plan-col {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-left: 1px solid var(--wb-line2);
+  padding: 0 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  text-align: center;
+  background: transparent;
+  transition: background 150ms ease;
+}
+
+.bzhm-wb-review-plan-col:first-child {
+  border-left: 0;
+}
+
+.bzhm-wb-review-plan-col:hover {
+  background: color-mix(in srgb, var(--wb-c-review) 6%, transparent);
+}
+
+.bzhm-wb-review-plan-label {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+  white-space: nowrap;
+}
+
+.bzhm-wb-review-plan-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: clamp(24px, 9.5cqw, 34px);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-plan-col:hover .bzhm-wb-review-plan-num {
+  color: var(--wb-c-review);
+}
+
+.bzhm-wb-review-plan-decks {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bzhm-wb-review-chip {
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--wb-dim);
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 最小允许宽度（minW=4，内容宽约 212px）：牌组名堆成两行完整显示，不再截成「《卡片笔…」 */
+@container (max-width: 236px) {
+  .bzhm-wb-review-plan-decks {
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+  }
+
+  .bzhm-wb-review-plan-decks .bzhm-wb-review-chip { max-width: 100%; }
+}
+
+/* ---------------- 牌组 ---------------- */
+
+.bzhm-wb-review-decks {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+  min-width: 0;
+}
+
+.bzhm-wb-review-deck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--wb-line2);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.bzhm-wb-review-deck:last-child {
+  border-bottom: 0;
+}
+
+.bzhm-wb-review-deck:hover {
+  background: color-mix(in srgb, var(--wb-c-review) 6%, transparent);
+}
+
+.bzhm-wb-review-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--wb-c-review);
+}
+
+.bzhm-wb-review-deck-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  color: var(--wb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bzhm-wb-review-deck-due {
+  font-family: var(--wb-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+  flex: none;
+}
+
+.bzhm-wb-review-minibar {
+  width: 40px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--wb-line2);
+  overflow: hidden;
+  flex: none;
+}
+
+.bzhm-wb-review-minibar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--wb-c-review);
+}
+
+/* 最小允许宽度（minW=4，内容宽约 212px）：收起留存条，把整行留给牌组名 */
+@container (max-width: 236px) {
+  .bzhm-wb-review-decks .bzhm-wb-review-deck { gap: 6px; }
+
+  .bzhm-wb-review-decks .bzhm-wb-review-minibar { display: none; }
+
+  .bzhm-wb-review-decks .bzhm-wb-review-deck-name { font-size: 12.5px; }
+}
+
+/* ---------------- 闪卡快测 ---------------- */
+
+.bzhm-wb-review-flash {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-flash-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+  min-width: 0;
+}
+
+.bzhm-wb-review-flash-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.bzhm-wb-review-flash-empty,
+.bzhm-wb-review-empty {
+  align-items: center;
+  justify-content: center;
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-review-flash-deck {
+  font-family: var(--wb-mono);
+  font-size: 9.5px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  color: var(--wb-c-review);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bzhm-wb-review-flash-q {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: clamp(17px, 6.4cqw, 26px);
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--wb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.bzhm-wb-review-flash-a {
+  font-family: var(--wb-serif);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--wb-ink2);
+  border-top: 1px solid var(--wb-line);
+  padding-top: 12px;
+}
+
+.bzhm-wb-review-rate {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: auto;
+}
+
+.bzhm-wb-review-rate button {
+  height: 38px;
+  border: 1px solid var(--wb-line-strong);
+  border-radius: 6px;
+  background: transparent;
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  min-width: 0;
+}
+
+.bzhm-wb-review-rate button[data-key="again"] {
+  color: var(--wb-red);
+  border-color: color-mix(in srgb, var(--wb-red) 35%, transparent);
+}
+
+.bzhm-wb-review-rate button[data-key="hard"] {
+  color: var(--wb-amber);
+  border-color: color-mix(in srgb, var(--wb-amber) 35%, transparent);
+}
+
+.bzhm-wb-review-rate button[data-key="good"] {
+  color: var(--wb-ink2);
+}
+
+.bzhm-wb-review-rate button[data-key="easy"] {
+  color: var(--wb-green);
+  border-color: color-mix(in srgb, var(--wb-green) 35%, transparent);
+}
+
+.bzhm-wb-review-rate button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.bzhm-wb-review-center {
+  display: flex;
+  justify-content: center;
+  margin-top: auto;
+}
+
+/* ---------------- 挖空填空 ---------------- */
+
+.bzhm-wb-review-cloze {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-cloze-text {
+  font-family: var(--wb-serif);
+  font-size: clamp(14px, 5.6cqw, 16px);
+  line-height: 2;
+  color: var(--wb-ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bzhm-wb-review-cloze-text input {
+  display: inline-block;
+  vertical-align: baseline;
+  width: clamp(56px, 26cqw, 88px);
+  max-width: 50%;
+  height: 26px;
+  margin: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--wb-line-strong);
+  background: transparent;
+  padding: 0 2px;
+  font-family: var(--wb-mono);
+  font-size: 13px;
+  line-height: 1;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-cloze-text input:focus {
+  outline: none;
+  border-bottom-color: var(--wb-c-review);
+}
+
+.bzhm-wb-review-cloze-text input.is-ok {
+  border-bottom-color: var(--wb-green);
+  color: var(--wb-green);
+}
+
+.bzhm-wb-review-cloze-text input.is-no {
+  border-bottom-color: var(--wb-red);
+  color: var(--wb-red);
+}
+
+.bzhm-wb-review-cloze-ans {
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+}
+
+.bzhm-wb-review-row {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---------------- AI 做题 ---------------- */
+
+.bzhm-wb-review-quiz {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-quiz-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+  min-width: 0;
+}
+
+.bzhm-wb-review-quiz-q {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: clamp(16px, 4.2cqw, 21px);
+  flex: none;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--wb-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bzhm-wb-review-opts {
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.bzhm-wb-review-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 31px;
+  padding: 2px 2px;
+  border: 0;
+  border-top: 1px solid var(--wb-line2);
+  background: transparent;
+  font-family: var(--wb-sans);
+  font-size: 12.5px;
+  color: var(--wb-ink2);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bzhm-wb-review-opts .bzhm-wb-review-opt:last-child {
+  border-bottom: 1px solid var(--wb-line2);
+}
+
+.bzhm-wb-review-opt:hover:not(:disabled) {
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-opt:disabled {
+  cursor: default;
+}
+
+.bzhm-wb-review-opt.is-ok {
+  color: var(--wb-green);
+}
+
+.bzhm-wb-review-opt.is-no {
+  color: var(--wb-red);
+}
+
+.bzhm-wb-review-opt-k {
+  font-family: var(--wb-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--wb-dim);
+  flex: none;
+}
+
+.bzhm-wb-review-opt.is-ok .bzhm-wb-review-opt-k,
+.bzhm-wb-review-opt.is-no .bzhm-wb-review-opt-k {
+  color: currentColor;
+}
+
+.bzhm-wb-review-quiz-explain {
+  font-family: var(--wb-serif);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--wb-ink2);
+  border-top: 1px solid var(--wb-line);
+  padding-top: 10px;
+}
+
+/* ---------------- 连续打卡 ---------------- */
+
+.bzhm-wb-review-streak {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-streak-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.bzhm-wb-review-streak-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: clamp(24px, 11cqw, 30px);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-streak-unit {
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-review-week {
+  display: flex;
+  gap: 6px;
+}
+
+.bzhm-wb-review-dot7 {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wb-line2);
+}
+
+.bzhm-wb-review-dot7.is-on {
+  background: var(--wb-c-review);
+}
+
+.bzhm-wb-review-streak .bzhm-wb-review-retention {
+  display: flex;
+  flex-direction: row;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: auto;
+  margin-top: auto;
+  min-width: 0;
+}
+
+.bzhm-wb-review-ring {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.bzhm-wb-review-retention-txt {
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+}
+
+/* ---------------- 复习热力 ---------------- */
+
+.bzhm-wb-review-heat {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-heat-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+}
+
+.bzhm-wb-review-heat-cell {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 4px;
+  background: var(--wb-line2);
+}
+
+.bzhm-wb-review-heat-cell.lv1 {
+  background: color-mix(in srgb, var(--wb-c-review) 18%, transparent);
+}
+
+.bzhm-wb-review-heat-cell.lv2 {
+  background: color-mix(in srgb, var(--wb-c-review) 38%, transparent);
+}
+
+.bzhm-wb-review-heat-cell.lv3 {
+  background: color-mix(in srgb, var(--wb-c-review) 60%, transparent);
+}
+
+.bzhm-wb-review-heat-cell.lv4 {
+  background: var(--wb-c-review);
+}
+
+.bzhm-wb-review-heat-foot {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+  cursor: pointer;
+}
+
+/* ---------------- 快速制卡 ---------------- */
+
+.bzhm-wb-review-newcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-newcard .bzhm-wb-btn {
+  margin-top: auto;
+  align-self: flex-start;
+}
+
+.bzhm-wb-review-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bzhm-wb-review-field label {
+  font-family: var(--wb-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-review-field input {
+  height: 34px;
+  border: 0;
+  border-bottom: 1px solid var(--wb-line-strong);
+  background: transparent;
+  padding: 0 2px;
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  color: var(--wb-ink);
+  min-width: 0;
+}
+
+.bzhm-wb-review-field input:focus {
+  outline: none;
+  border-bottom-color: var(--wb-c-review);
+}
+
+/* ---------------- 留存率 ---------------- */
+
+.bzhm-wb-review-retention {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-width: 0;
+}
+
+.bzhm-wb-review-ret-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  overflow: auto;
+  min-width: 0;
+}
+
+.bzhm-wb-review-ret-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.bzhm-wb-review-ret-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-family: var(--wb-sans);
+  font-size: 12.5px;
+  color: var(--wb-ink);
+  gap: 8px;
+}
+
+.bzhm-wb-review-ret-pct {
+  font-family: var(--wb-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+  flex: none;
+}
+
+.bzhm-wb-review-ret-row.is-weak .bzhm-wb-review-ret-pct {
+  color: var(--wb-amber);
+}
+
+.bzhm-wb-review-ret-bar {
+  height: 3px;
+  background: var(--wb-line2);
+  overflow: hidden;
+}
+
+.bzhm-wb-review-ret-bar i {
+  display: block;
+  height: 100%;
+  background: var(--wb-c-review);
+}
+
+.bzhm-wb-review-ret-row.is-weak .bzhm-wb-review-ret-bar i {
+  background: var(--wb-amber);
+}
+
+.bzhm-wb-review-ret-foot {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+  border-top: 1px solid var(--wb-line);
+  padding-top: 10px;
+}
+
+/* ---------------- 按钮 / 内联提示 ---------------- */
+
+.bzhm-wb-review-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--wb-line-strong);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--wb-ink2);
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  min-width: 0;
+}
+
+.bzhm-wb-review-btn--primary {
+  background: var(--wb-ink);
+  border-color: var(--wb-ink);
+  color: var(--wb-paper);
+}
+
+.bzhm-wb-review-btn--primary:hover {
+  background: var(--wb-ink2);
+  border-color: var(--wb-ink2);
+}
+
+.bzhm-wb-review-btn-ghost:hover {
+  background: color-mix(in srgb, var(--wb-ink) 6%, transparent);
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.bzhm-wb-review-btn:disabled:hover {
+  background: transparent;
+}
+
+.bzhm-wb-review-hint {
+  font-family: var(--wb-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--wb-dim);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

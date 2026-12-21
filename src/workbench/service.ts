@@ -1,0 +1,143 @@
+/* ============================================================
+ * bz home · 工作台 · 数据服务（四域 provider 的聚合与动作总线）
+ *
+ * - load()：并发读读书 / 复习 / 记账，再带着它们算首页概览
+ * - act()：把组件动作转给对应域 provider，成功后写时间线并刷新
+ * - 任何域读取抛错只影响该域（status:error），不拖垮其它域
+ * ============================================================ */
+import type { App } from 'obsidian';
+import type { ActionResult, Domain, WorkbenchData, WorkbenchServices } from './types';
+import { emptyReaderSnap, loadReader, actReader } from './provider-reader';
+import { emptyReviewSnap, loadReview, actReview } from './provider-review';
+import { emptyBillSnap, loadBill, actBill } from './provider-bill';
+import { emptyHomeSnap, loadHome, actHome, snapshotHomeMem } from './provider-home';
+import type { HomePersist } from './provider-home';
+
+export interface ServiceOptions {
+  app: unknown;
+  copyText?: (text: string) => Promise<void> | void;
+  runCommand?: (id: string) => boolean;
+  now?: () => number;
+  openEntry?: (entryId: string) => void;
+  toast?: (msg: string) => void;
+  log?: (domain: Domain, text: string) => void;
+  openUrl?: (url: string) => void;
+  /** 首页待办 / 速记 / 倒计时 / 番茄钟的落盘回调（宿主写入副本 data.home 并保存） */
+  homeState?: { save?: (state: HomePersist) => void };
+}
+
+function emptyData(at = 0): WorkbenchData {
+  return {
+    reader: emptyReaderSnap('empty'),
+    review: emptyReviewSnap('empty'),
+    bill: emptyBillSnap('empty'),
+    home: emptyHomeSnap('empty'),
+    loadedAt: at,
+  };
+}
+
+export class WorkbenchService implements WorkbenchServices {
+  private opts: ServiceOptions;
+  private data: WorkbenchData;
+  private inflight: Promise<WorkbenchData> | null = null;
+  private listeners = new Set<(d: WorkbenchData) => void>();
+  private now: () => number;
+
+  constructor(opts: ServiceOptions) {
+    this.opts = opts;
+    this.now = opts.now || (() => Date.now());
+    this.data = emptyData(this.now());
+  }
+
+  /** 最近一次读到的快照（未加载前是四域空快照） */
+  snapshot(): WorkbenchData {
+    return this.data;
+  }
+
+  subscribe(fn: (d: WorkbenchData) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private deps() {
+    const app = this.opts.app as App;
+    return {
+      app: app as unknown,
+      copyText: this.opts.copyText,
+      runCommand: this.opts.runCommand,
+      now: this.now,
+    };
+  }
+
+  /** 读取四域；并发调用复用同一次读取 */
+  load(): Promise<WorkbenchData> {
+    if (this.inflight) return this.inflight;
+    const deps = this.deps();
+    const p = (async () => {
+      const [reader, review, bill] = await Promise.all([
+        loadReader(deps).catch((e: unknown) => emptyReaderSnap('error', msgOf(e))),
+        loadReview(deps).catch((e: unknown) => emptyReviewSnap('error', msgOf(e))),
+        loadBill(deps).catch((e: unknown) => emptyBillSnap('error', msgOf(e))),
+      ]);
+      const home = await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)));
+      this.data = { reader, review, bill, home, loadedAt: this.now() };
+      for (const fn of this.listeners) {
+        try { fn(this.data); } catch { /* 单个订阅者出错不影响其它 */ }
+      }
+      return this.data;
+    })();
+    this.inflight = p;
+    void p.finally(() => { if (this.inflight === p) this.inflight = null; });
+    return p;
+  }
+
+  refresh(): Promise<void> {
+    return this.load().then(() => undefined);
+  }
+
+  async act(domain: Domain, action: string, payload?: Record<string, unknown>): Promise<ActionResult> {
+    const deps = this.deps();
+    let res: ActionResult;
+    try {
+      if (domain === 'reader') res = await actReader(deps, action, payload);
+      else if (domain === 'review') res = await actReview(deps, action, payload);
+      else if (domain === 'bill') res = await actBill(deps, action, payload);
+      else {
+        res = await actHome(deps, action, payload, this.data);
+        if (res.ok && action !== 'launch') {
+          try { this.opts.homeState?.save?.(snapshotHomeMem()); } catch { /* 落盘失败不影响本次动作 */ }
+        }
+      }
+    } catch (e: unknown) {
+      res = { ok: false, message: msgOf(e) };
+    }
+    if (res.ok) {
+      if (res.message && this.opts.toast) this.opts.toast(res.message);
+      await this.load();
+    } else if (res.message && this.opts.toast) {
+      this.opts.toast(res.message);
+    }
+    return res;
+  }
+
+  openEntry(entryId: string): void {
+    this.opts.openEntry?.(entryId);
+  }
+
+  toast(message: string): void {
+    this.opts.toast?.(message);
+  }
+
+  log(domain: Domain, text: string): void {
+    this.opts.log?.(domain, text);
+  }
+
+  openUrl(url: string): void {
+    this.opts.openUrl?.(url);
+  }
+}
+
+function msgOf(e: unknown): string {
+  if (e instanceof Error && e.message) return e.message;
+  return typeof e === 'string' ? e : '未知错误';
+}

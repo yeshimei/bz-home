@@ -36,6 +36,13 @@ import type {
 } from './surface/protocol';
 import { RESERVED_PROVIDER_IDS } from './surface/protocol';
 import { TimelineStore } from './timeline/store';
+import { WorkbenchService } from './workbench/service';
+import { hydrateHomeMem, normalizeHomePersist, snapshotHomeMem } from './workbench/provider-home';
+import type { HomePersist } from './workbench/provider-home';
+import { cloneWorkbench, defaultWorkbench, normalizeWorkbench } from './workbench/model';
+import { DOMAIN_LABEL, KNOWN_WIDGET_IDS } from './workbench/registry';
+import type { PageId, WorkbenchConfig, Domain, TriggerKey } from './workbench/types';
+import type { WorkbenchBridge } from './workbench/view';
 import {
   COMPANIONS,
   COMPANION_COLOR,
@@ -121,6 +128,10 @@ export interface CopyData {
   pinned?: boolean;
   /** 图标区 / 状态栏 / 页眉图标这枚图标的自定义链接；缺省 = 打开入口面板 */
   iconLink?: IconLink;
+  /** 这份副本的工作台配置（组件清单、页面编排、单页、入口行为） */
+  workbench?: WorkbenchConfig;
+  /** 首页组件状态：待办 / 速记 / 倒计时 / 番茄钟（跨重启保留） */
+  home?: HomePersist;
 }
 
 export interface StoredEntry {
@@ -215,6 +226,8 @@ export interface CopyRuntime {
   panel: Panel;
   host: HostManager;
   paper: PaperOverlay;
+  wbService: WorkbenchService;
+  wbBridge: WorkbenchBridge;
 }
 
 /** 副本布局导出：只含布局与外观，不含入口内容、激活、语言等全局设置 */
@@ -276,6 +289,8 @@ export default class BzHomePlugin extends Plugin {
   private activationGate: ActivationGate | null = null;
   /** 时间线：与 bz 内容首页同源的动态采集（各域数据现算，后台按域汇入） */
   private timeline: TimelineStore | null = null;
+  /** 工作台动作日志（时间线 store 无公开写入口，先落内存，汇入面板时间线） */
+  private wbActions = new Map<string, PanelTimelineItem[]>();
   /** 点过入口后稍等域数据落盘，再补一轮 */
   private timelineRefreshTimer: number | null = null;
   /** 库内 md 变动后的合并重算（只在面板可见时跑） */
@@ -831,6 +846,45 @@ export default class BzHomePlugin extends Plugin {
     this.scheduleSave();
   }
 
+  /** 读副本当前归一化后的工作台配置；缺省回退全新缺省 */
+  workbenchConfig(copyId: string): WorkbenchConfig {
+    const rt = this.copies.get(copyId);
+    return rt?.data.workbench ?? defaultWorkbench();
+  }
+
+  /** 某触发物的入口行为配置；非触发形态返回 null */
+  workbenchTrigger(copyId: string, kind: string): { mode: 'float' | 'page'; page: PageId } | null {
+    const cfg = this.workbenchConfig(copyId);
+    const t = cfg.triggers[kind as TriggerKey];
+    return t ? { mode: t.mode, page: t.page } : null;
+  }
+
+  /** 工作台改动回写：持久化 + 刷新本副本面板与设置层 */
+  private applyWorkbench(copyId: string, next: WorkbenchConfig): void {
+    const rt = this.copies.get(copyId);
+    if (!rt) return;
+    rt.data.workbench = cloneWorkbench(next);
+    this.scheduleSave();
+    rt.panel.render();
+    rt.paper.refreshIfOpen();
+  }
+
+  /** 工作台动作落内存时间线（store 无公开写入口，见 wbActions 说明） */
+  private workbenchLog(copyId: string, domain: Domain, text: string): void {
+    const list = this.wbActions.get(copyId) ?? [];
+    const at = Date.now();
+    list.unshift({
+      day: t('今天'),
+      time: this.timelineTime(at),
+      name: t(DOMAIN_LABEL[domain]),
+      title: text,
+      sub: '',
+      at,
+    });
+    this.wbActions.set(copyId, list.slice(0, 18));
+    this.refreshTimeline();
+  }
+
   /* ---------------- 图标自定义链接 ---------------- */
 
   getIconLink(copyId: string): IconLink | undefined {
@@ -1080,6 +1134,7 @@ export default class BzHomePlugin extends Plugin {
       split: src.data.split,
       open: true,
       hidden: [...(src.data.hidden || [])],
+      workbench: src.data.workbench ? cloneWorkbench(src.data.workbench) : defaultWorkbench(),
     };
     const rt = this.createRuntimeAfterInsert(copy);
     this.activeId = id;
@@ -1156,6 +1211,38 @@ export default class BzHomePlugin extends Plugin {
 
   private createRuntime(copy: CopyData): CopyRuntime {
     const paper = new PaperOverlay(this.app, this, copy.id);
+    hydrateHomeMem(copy.home);
+    const wbService = new WorkbenchService({
+      app: this.app,
+      homeState: {
+        save: (state) => {
+          copy.home = snapshotHomeMem();
+          this.scheduleSave();
+        },
+      },
+      copyText: (text) => { void navigator.clipboard?.writeText(text); },
+      runCommand: (id) => {
+        const commands = (this.app as unknown as {
+          commands?: { executeCommandById?: (cmd: string) => unknown };
+        }).commands;
+        try { commands?.executeCommandById?.(id); return true; } catch { return false; }
+      },
+      openEntry: (entryId) => {
+        const entry = this.registry.get(entryId);
+        if (entry) void this.runEntry(entry, copy.id);
+      },
+      toast: (msg) => new Notice(msg),
+      log: (domain, text) => this.workbenchLog(copy.id, domain, text),
+      openUrl: (url) => { void this.openExternal(url); },
+    });
+    const wbBridge: WorkbenchBridge = {
+      config: () => this.workbenchConfig(copy.id),
+      service: wbService,
+      onChange: (next) => this.applyWorkbench(copy.id, next),
+      openSettings: () => paper.openSettings('workbench'),
+      openPicker: () => this.copies.get(copy.id)?.panel.openWorkbenchPicker(),
+      onEditChange: (on) => this.copies.get(copy.id)?.panel.syncWorkbenchEditing(on),
+    };
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
       run: (entry) => {
@@ -1189,9 +1276,10 @@ export default class BzHomePlugin extends Plugin {
       split: copy.split,
       onSplitChange: (value) => this.setCopySplit(copy.id, value),
       place: (kind) => this.placeCopy(copy.id, kind as HostKind),
+      workbench: wbBridge,
     });
     const host = new HostManager(this, panel, copy.id);
-    const rt: CopyRuntime = { data: copy, panel, host, paper };
+    const rt: CopyRuntime = { data: copy, panel, host, paper, wbService, wbBridge };
     this.copies.set(copy.id, rt);
     this.registerView(
       this.viewTypeOf(copy.id),
@@ -1955,10 +2043,11 @@ export default class BzHomePlugin extends Plugin {
   private timelineFor(copyId: string): PanelTimelineItem[] {
     if (!this.recordTimeline) return [];
     const dynamic = this.timeline?.items() ?? [];
-    if (dynamic.length) return dynamic;
     // 还在后台汇入：先让面板显示「正在汇入…」，不要先闪一段 L1 再被顶掉
-    if (this.timeline?.isPending || (this.timeline && !this.timeline.hasRun)) return [];
-    return this.recentTimeline(copyId);
+    const pending = this.timeline?.isPending || (this.timeline && !this.timeline.hasRun);
+    const base = dynamic.length ? dynamic : pending ? [] : this.recentTimeline(copyId);
+    const actions = this.wbActions.get(copyId) ?? [];
+    return [...actions, ...base];
   }
 
   private recentTimeline(copyId: string): PanelTimelineItem[] {
@@ -2793,6 +2882,8 @@ export default class BzHomePlugin extends Plugin {
           statusIndex: Number.isFinite(item.statusIndex) ? Math.floor(item.statusIndex as number) : undefined,
           ribbonIndex: Number.isFinite(item.ribbonIndex) ? Math.floor(item.ribbonIndex as number) : undefined,
           iconLink: normalizeIconLink(item.iconLink),
+          workbench: normalizeWorkbench(item.workbench, KNOWN_WIDGET_IDS),
+          home: normalizeHomePersist(item.home),
         });
       }
     }

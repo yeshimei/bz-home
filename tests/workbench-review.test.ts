@@ -1,0 +1,658 @@
+/* ============================================================
+ * bz home · 工作台 · bz Review（复习）域测试
+ *
+ * 覆盖：loadReview ok / empty / missing / error 与字段映射；
+ *       actReview 成功 / 失败；10 个组件 mount（真实渲染 / 降级态 / 交互调 act）。
+ * ============================================================ */
+import { describe, expect, it, vi } from 'vitest';
+import {
+  actReview,
+  emptyReviewSnap,
+  loadReview,
+} from '../src/workbench/provider-review';
+import { REVIEW_WIDGETS } from '../src/workbench/widgets-review';
+import type {
+  ProviderDeps,
+  ReviewSnap,
+  WidgetContext,
+  WorkbenchData,
+  WorkbenchWidgetDef,
+} from '../src/workbench/types';
+
+const NOW = new Date(2026, 11, 18, 10, 0, 0).getTime();
+
+/* ---------------- 假 App / 依赖 ---------------- */
+
+function fakeApp(
+  files: Record<string, string>,
+  opts: {
+    plugins?: Record<string, unknown>;
+    manifests?: Record<string, unknown>;
+  } = {},
+): unknown {
+  const store = new Map(Object.entries(files));
+  return {
+    vault: {
+      configDir: '.obsidian',
+      adapter: {
+        exists: async (p: string) => store.has(p),
+        read: async (p: string) => {
+          if (!store.has(p)) throw new Error(`ENOENT ${p}`);
+          return store.get(p)!;
+        },
+      },
+    },
+    plugins: {
+      manifests: opts.manifests ?? {},
+      plugins: opts.plugins ?? {},
+    },
+  };
+}
+
+function makeDeps(app: unknown, runCommand?: (id: string) => boolean): ProviderDeps {
+  return { app, runCommand, now: () => NOW };
+}
+
+/* ---------------- 样本数据 ---------------- */
+
+const REVIEW_JSON = JSON.stringify([
+  {
+    id: 'r1',
+    filePath: 'anki:guid:b1',
+    name: '为什么不摘抄？',
+    nextReviewDate: '2026-12-18 22:00:00',
+    totalReviews: 1,
+    reviewHistory: [{ timestamp: '2026-12-17T10:00:00Z', rating: 'good' }],
+    card: {
+      key: 'anki:guid:b1',
+      bookTitle: '卡片笔记',
+      text: '摘抄绕过自己的理解',
+      mode: 'flashcard',
+      qa: { q: '为什么不摘抄？', a: '摘抄绕过自己的理解' },
+    },
+  },
+  {
+    id: 'r2',
+    filePath: 'anki:guid:b2',
+    name: '逾期卡',
+    nextReviewDate: '2026-12-17 09:00:00',
+    totalReviews: 1,
+    reviewHistory: [{ timestamp: '2026-12-16T10:00:00Z', rating: 'again' }],
+    card: {
+      key: 'anki:guid:b2',
+      bookTitle: '卡片笔记',
+      text: '逾期答案',
+      mode: 'flashcard',
+      qa: { q: '逾期问题？', a: '逾期答案' },
+    },
+  },
+  {
+    id: 'r3',
+    filePath: 'manual:new1',
+    name: '新卡',
+    nextReviewDate: '2026-12-18 12:00:00',
+    totalReviews: 0,
+    reviewHistory: [],
+    card: {
+      key: 'manual:new1',
+      bookTitle: '手动创建',
+      text: '新卡答案',
+      mode: 'flashcard',
+      qa: { q: '新卡问题？', a: '新卡答案' },
+    },
+  },
+  {
+    id: 'r4',
+    filePath: 'anki:guid:c1',
+    name: '名句填空',
+    nextReviewDate: '2027-01-20 22:00:00',
+    totalReviews: 1,
+    reviewHistory: [{ timestamp: '2026-07-20T10:00:00Z', rating: 'good' }],
+    card: {
+      key: 'anki:guid:c1',
+      bookTitle: '古诗文',
+      mode: 'cloze',
+      cloze: { text: '问渠那得{{1}}。', blanks: ['为有源头活水来'] },
+    },
+  },
+  {
+    id: 'r5',
+    filePath: 'manual:q1',
+    name: '状态码解读',
+    nextReviewDate: '2026-12-19 12:00:00',
+    totalReviews: 0,
+    reviewHistory: [],
+    card: {
+      key: 'manual:q1',
+      bookTitle: 'HTTP 笔记',
+      text: '状态码分类原文',
+      mode: 'quiz',
+      displayTitle: '5 开头状态码属于？',
+    },
+  },
+]);
+
+const QUIZ_JSON = JSON.stringify({
+  'manual:q1': {
+    questions: [
+      {
+        question: '5 开头状态码属于？',
+        options: ['成功', '重定向', '客户端错误', '服务端错误'],
+        correctIndices: [3],
+        explain: '5 开头是服务端错误',
+      },
+    ],
+  },
+});
+
+function reviewFiles(): Record<string, string> {
+  return {
+    '.obsidian/plugins/bz-review/manifest.json': JSON.stringify({ id: 'bz-review', name: 'bz Review', version: '0.1.0' }),
+    '.obsidian/plugins/bz-review/data.json': JSON.stringify({ storagePath: 'bz-review/storage' }),
+    'bz-review/storage/review.json': REVIEW_JSON,
+    'bz-review/storage/review-quiz.json': QUIZ_JSON,
+  };
+}
+
+/* ---------------- provider: 读取 ---------------- */
+
+describe('loadReview', () => {
+  it('已安装且有卡：字段映射与聚合口径', async () => {
+    const snap = await loadReview(makeDeps(fakeApp(reviewFiles())));
+    expect(snap.status).toBe('ok');
+
+    // 到期 / 逾期 / 新卡 / 明天 / 未来（r1、r3 今天到期；r3、r5 未复习新卡）
+    expect(snap.due).toBe(2);
+    expect(snap.overdue).toBe(1);
+    expect(snap.todayNew).toBe(2);
+    expect(snap.tomorrow).toBe(1);
+    expect(snap.future).toBe(1);
+
+    // 闪卡：flashcard / plain 带 qa
+    expect(snap.flash).toHaveLength(3);
+    expect(snap.flash[0]).toMatchObject({ q: '为什么不摘抄？', a: '摘抄绕过自己的理解', deck: '卡片笔记' });
+
+    // 挖空：前后文 / 答案 / 提示
+    expect(snap.cloze).toHaveLength(1);
+    expect(snap.cloze[0]).toMatchObject({
+      before: '问渠那得',
+      answer: '为有源头活水来',
+      after: '。',
+    });
+
+    // 做题：题库按钥匙拼接，选项 / 答案 / 解析
+    expect(snap.quiz).toHaveLength(1);
+    expect(snap.quiz[0]).toMatchObject({
+      q: '5 开头状态码属于？',
+      answer: 3,
+      explain: '5 开头是服务端错误',
+    });
+    expect(snap.quiz[0].options).toHaveLength(4);
+
+    // 牌组聚合
+    const deckNames = snap.decks.map((d) => d.name);
+    expect(deckNames).toEqual(expect.arrayContaining(['卡片笔记', '手动创建', '古诗文', 'HTTP 笔记']));
+    const cardDeck = snap.decks.find((d) => d.name === '卡片笔记');
+    expect(cardDeck?.total).toBe(2);
+    expect(cardDeck?.due).toBe(2);
+
+    // 评级分布与留存：good 2 / again 1 → 留存 2/3
+    expect(snap.rated).toMatchObject({ again: 1, hard: 0, good: 2, easy: 0 });
+    expect(snap.retention).toBeCloseTo(2 / 3);
+
+    // 周 / 热力量表长度固定
+    expect(snap.week).toHaveLength(7);
+    expect(snap.heat).toHaveLength(28);
+    expect(snap.reviewedToday).toBe(0);
+  });
+
+  it('已安装但排期表为空：empty 诚实空态', async () => {
+    const files = reviewFiles();
+    files['bz-review/storage/review.json'] = '[]';
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('empty');
+    expect(snap.message).toBe('还没有卡片');
+    expect(snap.flash).toEqual([]);
+    expect(snap.decks).toEqual([]);
+  });
+
+  it('插件未安装：missing', async () => {
+    const snap = await loadReview(makeDeps(fakeApp({})));
+    expect(snap.status).toBe('missing');
+    expect(snap.message).toBe('bz Review 未启用');
+  });
+
+  it('落盘 JSON 损坏：error + message，不抛到上层', async () => {
+    const files = reviewFiles();
+    files['bz-review/storage/review.json'] = '{不是合法JSON';
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('error');
+    expect(snap.message).toBeTruthy();
+  });
+
+  it('review.json 缺失但插件在：按 empty 处理', async () => {
+    const files = reviewFiles();
+    delete files['bz-review/storage/review.json'];
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('empty');
+  });
+
+  it('review.json 为 { items: [] } 外壳时同样解析', async () => {
+    const files = reviewFiles();
+    files['bz-review/storage/review.json'] = JSON.stringify({ items: JSON.parse(REVIEW_JSON) });
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('ok');
+    expect(snap.flash.length).toBeGreaterThan(0);
+    expect(snap.quiz.length).toBe(1);
+  });
+
+  it('storagePath 误配 .json 尾段时剥到所在目录', async () => {
+    const files = reviewFiles();
+    files['.obsidian/plugins/bz-review/data.json'] = JSON.stringify({ storagePath: 'bz-review/storage/review.json' });
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('ok');
+    expect(snap.decks.length).toBeGreaterThan(0);
+  });
+
+  it('reviewHistory 非数组与 cloze 缺 blanks：防御分支不抛错', async () => {
+    const items: Array<Record<string, unknown>> = JSON.parse(REVIEW_JSON);
+    items[0].reviewHistory = null;
+    const cloze = items.find((x) => (x.card as Record<string, unknown>).mode === 'cloze');
+    if (cloze) delete (cloze.card as Record<string, Record<string, unknown>>).cloze!.blanks;
+    const files = reviewFiles();
+    files['bz-review/storage/review.json'] = JSON.stringify(items);
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('ok');
+    expect(snap.cloze[0].answer).toBe('');
+  });
+
+  it('data.json 异常时回退缺省存储目录', async () => {
+    const files = reviewFiles();
+    files['.obsidian/plugins/bz-review/data.json'] = '[1,2,3]';
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('ok');
+  });
+
+  it('题库文件非对象时按空题库处理', async () => {
+    const files = reviewFiles();
+    files['bz-review/storage/review-quiz.json'] = '[1,2,3]';
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('ok');
+    expect(snap.quiz).toEqual([]);
+  });
+
+  it('数值时间戳 / 纯日期字符串 / 外壳缺 items 均兼容', async () => {
+    const items = [{
+      id: 'r6',
+      filePath: 'manual:r6',
+      name: '数值时间',
+      nextReviewDate: '2026-12-18',
+      totalReviews: 1,
+      reviewHistory: [{ timestamp: 1734432000000, rating: 'good' }],
+      card: { bookTitle: '手动创建', mode: 'flashcard', qa: { q: '数值时间问题？', a: '答案' } },
+    }];
+    const files = reviewFiles();
+    files['bz-review/storage/review.json'] = JSON.stringify(items);
+    files['bz-review/storage/review-quiz.json'] = JSON.stringify({});
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('ok');
+    expect(snap.due).toBeGreaterThan(0);
+
+    files['bz-review/storage/review.json'] = JSON.stringify({ foo: [] });
+    const empty = await loadReview(makeDeps(fakeApp(files)));
+    expect(empty.status).toBe('empty');
+  });
+});
+
+/* ---------------- provider: 动作 ---------------- */
+
+describe('actReview', () => {
+  function pluginInstance() {
+    return {
+      reviewApi: {
+        addCards: vi.fn(async () => ({ added: 1, exists: 0, notFound: 0 })),
+        openCardFlow: vi.fn(),
+        focusCard: vi.fn(async () => undefined),
+      },
+    };
+  }
+
+  it('open：命令可用 → ok', async () => {
+    const runCommand = vi.fn(() => true);
+    const res = await actReview(makeDeps(fakeApp({}), runCommand), 'open');
+    expect(res.ok).toBe(true);
+    expect(runCommand).toHaveBeenCalledWith('review-open');
+  });
+
+  it('start-session：命令可用 → ok', async () => {
+    const runCommand = vi.fn(() => true);
+    const res = await actReview(makeDeps(fakeApp({}), runCommand), 'start-session');
+    expect(res.ok).toBe(true);
+    expect(runCommand).toHaveBeenCalledWith('review-start');
+  });
+
+  it('open-flow：插件门面可用 → ok 并调用 openCardFlow', async () => {
+    const inst = pluginInstance();
+    const app = fakeApp({}, { plugins: { 'bz-review': inst } });
+    const res = await actReview(makeDeps(app), 'open-flow', { deck: '卡片笔记' });
+    expect(res.ok).toBe(true);
+    expect(inst.reviewApi.openCardFlow).toHaveBeenCalledWith({ bookTitle: '卡片笔记' });
+  });
+
+  it('add-card：入参齐全且新增成功 → ok；缺字段 / 无插件 → 失败', async () => {
+    const inst = pluginInstance();
+    const app = fakeApp({}, { plugins: { 'bz-review': inst } });
+    const deps = makeDeps(app);
+
+    const ok = await actReview(deps, 'add-card', { q: '问题？', a: '答案' });
+    expect(ok.ok).toBe(true);
+    expect(inst.reviewApi.addCards).toHaveBeenCalled();
+
+    const missing = await actReview(deps, 'add-card', { q: '', a: '答案' });
+    expect(missing.ok).toBe(false);
+    expect(missing.message).toBeTruthy();
+
+    const noPlugin = await actReview(makeDeps(fakeApp({})), 'add-card', { q: '问题？', a: '答案' });
+    expect(noPlugin.ok).toBe(false);
+    expect(noPlugin.message).toBe('bz Review 未启用');
+  });
+
+  it('focus-card：有钥匙 → ok；缺钥匙 / 无插件 → 失败', async () => {
+    const inst = pluginInstance();
+    const app = fakeApp({}, { plugins: { 'bz-review': inst } });
+    const res = await actReview(makeDeps(app), 'focus-card', { key: 'anki:guid:b1' });
+    expect(res.ok).toBe(true);
+    expect(inst.reviewApi.focusCard).toHaveBeenCalledWith('anki:guid:b1');
+
+    const noKey = await actReview(makeDeps(app), 'focus-card', {});
+    expect(noKey.ok).toBe(false);
+  });
+
+  it('open：带钥匙走 focusCard；无命令且无钥匙 → 失败', async () => {
+    const inst = pluginInstance();
+    const app = fakeApp({}, { plugins: { 'bz-review': inst } });
+    const byKey = await actReview(makeDeps(app), 'open', { key: 'anki:guid:b1' });
+    expect(byKey.ok).toBe(true);
+    expect(inst.reviewApi.focusCard).toHaveBeenCalledWith('anki:guid:b1');
+
+    const noCmd = await actReview(makeDeps(fakeApp({})), 'open');
+    expect(noCmd.ok).toBe(false);
+    expect(noCmd.message).toBe('bz Review 未启用');
+  });
+
+  it('start-session：无命令入口 → 失败', async () => {
+    const res = await actReview(makeDeps(fakeApp({})), 'start-session');
+    expect(res.ok).toBe(false);
+    expect(res.message).toBe('bz Review 未启用');
+  });
+
+  it('add-card：额度为 0 视为未加入；显式钥匙原样透传', async () => {
+    const inst = pluginInstance();
+    inst.reviewApi.addCards = vi.fn(async () => ({ added: 0, exists: 1, notFound: 0 }));
+    const app = fakeApp({}, { plugins: { 'bz-review': inst } });
+    const deps = makeDeps(app);
+
+    const existed = await actReview(deps, 'add-card', { q: '问题？', a: '答案', key: 'manual:home:custom' });
+    expect(existed.ok).toBe(false);
+    expect(existed.message).toBe('卡片已存在或未能加入');
+    expect(inst.reviewApi.addCards).toHaveBeenCalledWith([
+      expect.objectContaining({ key: 'manual:home:custom', qa: { q: '问题？', a: '答案' } }),
+    ]);
+  });
+
+  it('rate：工作台侧不替插件评级，如实返回失败', async () => {
+    const res = await actReview(makeDeps(fakeApp({})), 'rate', { id: 'r1', rating: 'good' });
+    expect(res.ok).toBe(false);
+    expect(res.message).toBe('评级需在复习面板内完成');
+  });
+
+  it('纯界面动作（翻面 / 下一张 / 作答）放行；未知动作失败', async () => {
+    const deps = makeDeps(fakeApp({}));
+    for (const action of ['reveal', 'next-flash', 'submit-cloze', 'next-cloze', 'answer-quiz', 'next-quiz', 'plan']) {
+      const res = await actReview(deps, action);
+      expect(res.ok).toBe(true);
+    }
+    const unknown = await actReview(deps, 'no-such-action');
+    expect(unknown.ok).toBe(false);
+    expect(unknown.message).toBe('未知动作');
+  });
+});
+
+/* ---------------- 组件 mount ---------------- */
+
+interface SvcSpy {
+  act: ReturnType<typeof vi.fn>;
+  toast: ReturnType<typeof vi.fn>;
+  log: ReturnType<typeof vi.fn>;
+}
+
+function makeCtx(snap: ReviewSnap, svc: SvcSpy): WidgetContext & { __cleanups: Array<() => void> } {
+  const el = document.createElement('div');
+  const card = document.createElement('div');
+  card.append(el);
+  const data = { review: snap, reader: {}, bill: {}, home: {}, loadedAt: 0 } as WorkbenchData;
+  const def = REVIEW_WIDGETS[0];
+  const cleanups: Array<() => void> = [];
+  return {
+    el,
+    card,
+    item: { iid: 't', id: def.id, w: 3, h: 2 },
+    def,
+    data,
+    svc,
+    esc: (s: unknown): string =>
+      String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!)),
+    interval: () => undefined,
+    onCleanup: (fn) => cleanups.push(fn),
+    rerender: () => undefined,
+    __cleanups: cleanups,
+  };
+}
+
+function svcSpy(): SvcSpy {
+  return { act: vi.fn(async () => ({ ok: true })), toast: vi.fn(), log: vi.fn() };
+}
+
+async function okSnap(): Promise<ReviewSnap> {
+  return loadReview(makeDeps(fakeApp(reviewFiles())));
+}
+
+const WIDGET_CASES: Array<{
+  id: string;
+  renderText: string;
+  act: string;
+  selector: string;
+  fillInputs?: boolean;
+}> = [
+  { id: 'review-due', renderText: '开始本轮', act: 'start-session', selector: '[data-act="start"]' },
+  { id: 'review-plan', renderText: '已逾期', act: 'plan', selector: '[data-act="plan"]' },
+  { id: 'review-decks', renderText: '卡片笔记', act: 'open', selector: '[data-act="deck"]' },
+  { id: 'review-flash', renderText: '为什么不摘抄？', act: 'reveal', selector: '[data-act="reveal"]' },
+  { id: 'review-cloze', renderText: '问渠那得', act: 'submit-cloze', selector: '[data-act="submit"]' },
+  { id: 'review-quiz', renderText: '5 开头状态码属于？', act: 'answer-quiz', selector: '[data-act="opt"]' },
+  { id: 'review-streak', renderText: '天连续打卡', act: 'open', selector: '[data-act="open"]' },
+  { id: 'review-heat', renderText: '近 28 天', act: 'open', selector: '[data-act="open"]' },
+  { id: 'review-newcard', renderText: '加入牌组', act: 'add-card', selector: '[data-act="add"]', fillInputs: true },
+  { id: 'review-retention', renderText: '整体留存率', act: 'open', selector: '[data-act="deck"]' },
+];
+
+describe('REVIEW_WIDGETS 组件', () => {
+  it('注册数量与 id 与契约一致', () => {
+    expect(REVIEW_WIDGETS).toHaveLength(10);
+    expect(REVIEW_WIDGETS.map((w) => w.id)).toEqual([
+      'review-due', 'review-plan', 'review-decks', 'review-flash', 'review-cloze',
+      'review-quiz', 'review-streak', 'review-heat', 'review-newcard', 'review-retention',
+    ]);
+  });
+
+  for (const c of WIDGET_CASES) {
+    const def = REVIEW_WIDGETS.find((w) => w.id === c.id) as WorkbenchWidgetDef;
+
+    it(`${c.id}：真实数据渲染`, async () => {
+      const snap = await okSnap();
+      const svc = svcSpy();
+      const ctx = makeCtx(snap, svc);
+      def.mount(ctx);
+      expect(ctx.el.textContent).toContain(c.renderText);
+    });
+
+    it(`${c.id}：missing 降级态`, () => {
+      const svc = svcSpy();
+      const ctx = makeCtx(emptyReviewSnap('missing', 'bz Review 未启用'), svc);
+      def.mount(ctx);
+      expect(ctx.el.textContent).toContain('bz Review 未启用');
+      expect(ctx.el.querySelector('.bzhm-wb-state')).not.toBeNull();
+    });
+
+    it(`${c.id}：empty 降级态`, () => {
+      const svc = svcSpy();
+      const ctx = makeCtx(emptyReviewSnap('empty', '还没有卡片'), svc);
+      def.mount(ctx);
+      expect(ctx.el.textContent).toContain('还没有卡片');
+    });
+
+    it(`${c.id}：交互调用 svc.act`, async () => {
+      const snap = await okSnap();
+      const svc = svcSpy();
+      const ctx = makeCtx(snap, svc);
+      def.mount(ctx);
+
+      if (c.fillInputs) {
+        const inputs = ctx.el.querySelectorAll('input');
+        inputs[0].value = '问题？';
+        inputs[1].value = '答案';
+        inputs[0].dispatchEvent(new Event('input'));
+        inputs[1].dispatchEvent(new Event('input'));
+      }
+      const btn = ctx.el.querySelector(c.selector) as HTMLElement;
+      expect(btn).not.toBeNull();
+      btn.click();
+      await Promise.resolve();
+      expect(svc.act).toHaveBeenCalledWith('review', c.act, expect.objectContaining({}));
+      ctx.__cleanups.forEach((fn) => fn());
+    });
+  }
+
+  it('flash：翻面后出现答案与评级按钮', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-flash');
+    const reveal = ctx.el.querySelector('[data-act="reveal"]') as HTMLElement;
+    reveal.click();
+    await Promise.resolve();
+    expect(ctx.el.textContent).toContain('摘抄绕过自己的理解');
+    expect(ctx.el.querySelectorAll('[data-act="rate"]')).toHaveLength(4);
+  });
+
+  it('quiz：点选项后判分并露出解析', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-quiz');
+    const opt = ctx.el.querySelector('[data-i="3"]') as HTMLElement;
+    opt.click();
+    await Promise.resolve();
+    expect(ctx.el.textContent).toContain('5 开头是服务端错误');
+    expect(svc.act).toHaveBeenCalledWith('review', 'answer-quiz', expect.objectContaining({ ok: true }));
+    (ctx.el.querySelector('[data-act="next"]') as HTMLElement).click();
+    await Promise.resolve();
+    expect(svc.act).toHaveBeenCalledWith('review', 'next-quiz', {});
+  });
+
+  it('cloze：提交后按答案判分并显示下一题', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-cloze');
+    const inp = ctx.el.querySelector('input') as HTMLInputElement;
+    inp.value = '为有源头活水来';
+    inp.dispatchEvent(new Event('input'));
+    (ctx.el.querySelector('[data-act="submit"]') as HTMLElement).click();
+    await Promise.resolve();
+    expect(ctx.el.textContent).toContain('回答正确');
+    expect(svc.act).toHaveBeenCalledWith('review', 'submit-cloze', expect.objectContaining({ ok: true }));
+    (ctx.el.querySelector('[data-act="next"]') as HTMLElement).click();
+    await Promise.resolve();
+    expect(svc.act).toHaveBeenCalledWith('review', 'next-cloze', {});
+  });
+
+  it('decks 与 retention：域正常但无牌组时空态', () => {
+    const snap = emptyReviewSnap('ok');
+    for (const id of ['review-decks', 'review-retention']) {
+      const svc = svcSpy();
+      const ctx = makeCtx(snap, svc);
+      defMount(ctx, id);
+      expect(ctx.el.textContent).toContain('还没有牌组');
+    }
+  });
+
+  it('flash / cloze / quiz：域正常但无题目时空态', async () => {
+    const snap = await okSnap();
+    snap.flash = [];
+    snap.cloze = [];
+    snap.quiz = [];
+    for (const id of ['review-flash', 'review-cloze', 'review-quiz']) {
+      const svc = svcSpy();
+      const ctx = makeCtx(snap, svc);
+      defMount(ctx, id);
+      expect(ctx.el.textContent).toMatch(/暂无卡片|暂无题目/);
+    }
+  });
+
+  it('flash：评级被插件拒绝时内联提示且不翻卡', async () => {
+    const snap = await okSnap();
+    const svc = {
+      act: vi.fn(async () => ({ ok: false, message: '评级需在复习面板内完成' })),
+      toast: vi.fn(),
+      log: vi.fn(),
+    };
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-flash');
+    (ctx.el.querySelector('[data-act="reveal"]') as HTMLElement).click();
+    await Promise.resolve();
+    (ctx.el.querySelector('[data-key="good"]') as HTMLElement).click();
+    await Promise.resolve();
+    expect(ctx.el.textContent).toContain('评级需在复习面板内完成');
+    expect(ctx.el.querySelector('.bzhm-wb-review-hint')).not.toBeNull();
+  });
+
+  it('error 降级态：显示读取失败', () => {
+    const svc = svcSpy();
+    const ctx = makeCtx(emptyReviewSnap('error', 'review.json 解析失败'), svc);
+    defMount(ctx, 'review-due');
+    expect(ctx.el.textContent).toContain('读取失败');
+  });
+
+  it('decks：打开失败时内联提示', async () => {
+    const snap = await okSnap();
+    const svc = {
+      act: vi.fn(async () => ({ ok: false, message: 'bz Review 未启用' })),
+      toast: vi.fn(),
+      log: vi.fn(),
+    };
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-decks');
+    (ctx.el.querySelector('[data-act="deck"]') as HTMLElement).click();
+    await Promise.resolve();
+    expect(ctx.el.textContent).toContain('bz Review 未启用');
+  });
+
+  it('flash：评级成功后进入下一张', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-flash');
+    (ctx.el.querySelector('[data-act="reveal"]') as HTMLElement).click();
+    await Promise.resolve();
+    (ctx.el.querySelector('[data-key="good"]') as HTMLElement).click();
+    await Promise.resolve();
+    expect(svc.act).toHaveBeenCalledWith('review', 'rate', expect.objectContaining({ rating: 'good' }));
+    expect(ctx.el.textContent).toContain('2 / 3');
+  });
+});
+
+function defMount(ctx: WidgetContext, id: string): void {
+  const def = REVIEW_WIDGETS.find((w) => w.id === id) as WorkbenchWidgetDef;
+  def.mount(ctx);
+}

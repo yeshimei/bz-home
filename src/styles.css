@@ -124,8 +124,8 @@ body[data-bzhm-density="comfort"] .bzhm-fmenu {
   line-height: 1.65;
 }
 
-.bzhm-panel button,
-.bzhm-fmenu button {
+/* :where() 零优先级：面板 / 形态菜单的按钮默认重置，不压过组件自己的单类按钮样式 */
+:where(.bzhm-panel, .bzhm-fmenu) button {
   appearance: none;
   -webkit-appearance: none;
   margin: 0;
@@ -451,6 +451,30 @@ button.bzhm-about-row:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 三栏模式入口列只有 240px：名字与状态分两行排，名字不再被行尾灰字挤成两三个字 */
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-entries-col .bzhm-erow {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 0 8px;
+  align-items: center;
+  width: 100%;
+  height: 46px;
+  padding: 0 6px;
+  box-sizing: border-box;
+}
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-entries-col .bzhm-erow > .bzhm-dot { grid-column: 1; grid-row: 1 / 3; }
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-entries-col .bzhm-erow > .bzhm-eic { grid-column: 2; grid-row: 1 / 3; width: 26px; height: 26px; }
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-entries-col .bzhm-erow > .bzhm-enm { grid-column: 3; grid-row: 1; align-self: end; line-height: 1.35; }
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-entries-col .bzhm-erow > .bzhm-ect {
+  grid-column: 3;
+  grid-row: 2;
+  align-self: start;
+  margin-left: 0;
+  max-width: 100%;
+  font-size: 10.5px;
+  line-height: 1.35;
 }
 .bzhm-ect--warn .bzhm-ect-badge { color: var(--amber-ink); }
 .bzhm-ect--off .bzhm-ect-badge { color: var(--dim); }
@@ -933,6 +957,7 @@ body[data-bzhm-motion="lite"] .bzhm-host-host--enter-tab.bzhm-host-host--enter-t
   color: var(--ink2);
   letter-spacing: .01em;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .bzhm-tl-title b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .bzhm-tl-en { color: var(--c, var(--accent)); font-weight: 500; margin-right: 3px; }
@@ -1940,6 +1965,9 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
   .bzhm-set-tab .bzhm-set-count { margin-left: 0; }
   .bzhm-set-nav-foot { display: none; }
   .bzhm-set-pane { padding: 14px 16px 16px; }
+  .bzhm-set-row { flex-wrap: wrap; gap: 6px 12px; }
+  .bzhm-set-row > .bzhm-set-l { flex: 1 1 auto; white-space: nowrap; }
+  .bzhm-set-row > .bzhm-set-seg { margin-left: auto; }
   .bzhm-add-pane { padding: 8px 14px 0; }
   .bzhm-add-added { padding-left: 0; padding-right: 0; }
 }

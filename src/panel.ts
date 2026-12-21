@@ -13,6 +13,9 @@ import { Platform, setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
 import { t, tn, locale } from './i18n';
 import { setHtml, replaceHtml } from './ui/dom';
+import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
+import type { PageId } from './workbench/types';
+import { PAGE_NAME, singlePageFor, visiblePages } from './workbench/model';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -97,6 +100,10 @@ export interface PanelApi {
   headStyle?(): HeadStyle;
   /** 形态下拉：直接切到另一种宿主 */
   place?(kind: string): void;
+  /** 工作台桥；缺省时面板退回旧的「入口 + 时间线」两栏 */
+  workbench?: WorkbenchBridge;
+  /** 一次性页面覆盖（入口行为 mode=page 时只显示指定页）；空数组 = 不覆盖 */
+  workbenchOverridePages?: PageId[];
 }
 
 const SHAPES: Array<[string, string]> = [
@@ -198,6 +205,10 @@ function weekdayAria(index: number): string {
 
 const SPLIT_KEY = 'bzhm-host-panel-split';
 const DEFAULT_SPLIT = 0.46;
+/** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
+const NARROW_WIDTH = 760;
+/** 浮窗含工作台三页时：内容宽低于此值改为顶部三页切换条 + 单页全宽，够宽才三栏并排 */
+const TRI_WIDTH = 1180;
 
 function initialSplit(): number {
   try {
@@ -278,6 +289,13 @@ export class Panel {
   private selectedDay: string | null = null;
   /** 不可见期间被标脏：下次显示时整份重画 */
   private dirty = false;
+  /** 当前形态下可见的页（入口 / 时间线 / 工作台） */
+  private pages: PageId[] = ['entries', 'timeline'];
+  /** 浮窗窄宽三页切换条当前显示的那一页（默认工作台） */
+  private activeTab: PageId | null = null;
+  private wbView: WorkbenchView | null = null;
+  /** 窄宽监听：面板内宽不足时切三页切换条 / 两栏堆叠 */
+  private bodyRO: ResizeObserver | null = null;
 
   private formMenu: HTMLElement | null = null;
   private formMenuTrigger: HTMLElement | null = null;
@@ -303,8 +321,106 @@ export class Panel {
     setHtml(root, this.frameHtml());
     this.root = root;
     this.bind(root);
+    this.observeBody();
     this.render();
     return root;
+  }
+
+  /** 观察面板正文宽度：驱动窄宽三页切换条 / 两栏堆叠 */
+  private observeBody(): void {
+    this.bodyRO?.disconnect();
+    this.bodyRO = null;
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    if (body && typeof ResizeObserver !== 'undefined') {
+      this.bodyRO = new ResizeObserver(() => this.syncNarrow());
+      this.bodyRO.observe(body);
+    }
+  }
+
+  /**
+   * 宽度策略：
+   * - 浮窗含工作台且不止一页：内容宽 < TRI_WIDTH → 顶部三页切换条 + 单页全宽（默认工作台）；够宽才三栏
+   * - 其余（浮窗只有入口 + 时间线）：内宽 < NARROW_WIDTH 纵向堆叠
+   * - 标签页（全宽画布）与左右栏页 / 贴边：不参与
+   */
+  private syncNarrow(): void {
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    if (!body) return;
+    const w = body.clientWidth;
+    const pages = this.pages;
+    const three = pages.includes('workspace') && pages.length > 1;
+    const tabsMode = three && w > 0 && w < TRI_WIDTH;
+    body.classList.toggle('bzhm-p-body--tabs', tabsMode);
+    body.classList.toggle('bzhm-p-body--narrow', !three && w > 0 && w < NARROW_WIDTH);
+    if (tabsMode) {
+      if (!this.activeTab || !pages.includes(this.activeTab)) {
+        this.activeTab = pages.includes('workspace') ? 'workspace' : pages[0];
+      }
+      body.dataset.active = this.activeTab;
+    } else {
+      this.activeTab = null;
+      delete body.dataset.active;
+    }
+    this.renderTabsBar();
+  }
+
+  /** 顶部三页切换条：按当前可见页重画（轻量：只有标签 + 计数） */
+  private renderTabsBar(): void {
+    const bar = this.root?.querySelector<HTMLElement>('.bzhm-p-tabs');
+    if (!bar) return;
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    const tabsMode = body?.classList.contains('bzhm-p-body--tabs') === true;
+    if (!tabsMode || this.pages.length <= 1) {
+      bar.replaceChildren();
+      return;
+    }
+    const entriesCount = this.api.entries().length;
+    const wbCount = this.api.workbench?.config().items.length ?? 0;
+    const tlCount = (this.api.timeline?.() ?? []).length;
+    const counts: Record<PageId, string> = {
+      entries: pad2(entriesCount),
+      timeline: tlCount ? String(tlCount) : '',
+      workspace: String(wbCount),
+    };
+    setHtml(bar, this.pages.map((p) => {
+      const on = p === this.activeTab;
+      return `<button type="button" class="bzhm-p-tab${on ? ' is-on' : ''}" role="tab" aria-selected="${on}" data-wb-tab="${p}">`
+        + `${escapeHtml(PAGE_NAME[p])}${counts[p] ? `<em data-wb-tab-count="${p}">${escapeHtml(counts[p])}</em>` : ''}</button>`;
+    }).join(''));
+  }
+
+  /** 窄宽切换条：切页不重建 DOM，只切 data-active */
+  private setActiveTab(page: PageId): void {
+    if (!this.pages.includes(page)) return;
+    this.activeTab = page;
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    if (!body) return;
+    body.dataset.active = page;
+    body.querySelectorAll<HTMLElement>('[data-wb-tab]').forEach((el) => {
+      const on = el.dataset.wbTab === page;
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  /** 工作台头部两个按钮的同步（编辑态文案 / 组件数量） */
+  private syncWbButtons(editing?: boolean): void {
+    const root = this.root;
+    if (!root) return;
+    const on = editing ?? this.wbView?.isEditing() ?? false;
+    root.querySelectorAll<HTMLElement>('[data-wb-edit]').forEach((el) => {
+      el.textContent = on ? t('完成') : t('编辑');
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-pressed', String(on));
+    });
+    const count = String(this.api.workbench?.config().items.length ?? 0);
+    root.querySelectorAll<HTMLElement>('[data-wb-count]').forEach((el) => { el.textContent = count; });
+    root.querySelectorAll<HTMLElement>('[data-wb-tab-count="workspace"]').forEach((el) => { el.textContent = count; });
+  }
+
+  /** 工作台编辑态切换（由 WorkbenchView 回调） */
+  syncWorkbenchEditing(on: boolean): void {
+    this.syncWbButtons(on);
   }
 
   /** 已建好的根（可能不在 DOM 里） */
@@ -325,6 +441,10 @@ export class Panel {
     this.closeFormMenu();
     this.endSplitDrag();
     window.removeEventListener('resize', this.onResize);
+    this.bodyRO?.disconnect();
+    this.bodyRO = null;
+    this.wbView?.destroy();
+    this.wbView = null;
     this.api.destroy?.();
     this.root?.remove();
     this.root = null;
@@ -338,9 +458,22 @@ export class Panel {
   /** 当前形态：同步形态胶囊、下拉当前项、头部形态图标 */
   setHost(kind: string, label: string): void {
     this.closeFormMenu();
+    const wasTab = this.hostKind === 'tab';
+    const isTab = kind === 'tab';
     this.hostKind = kind;
     this.setHostLabel(label);
-    const glyph = this.root?.querySelector<HTMLElement>('[data-form-glyph]');
+    const root = this.root;
+    if (wasTab !== isTab && root) {
+      // 标签页 / 笔记是专用的全宽工作台画布，其余形态是「面板头 + 三栏」：骨架不同，整副重建
+      this.endSplitDrag();
+      this.wbView?.destroy();
+      this.wbView = null;
+      this.activeTab = null;
+      setHtml(root, this.frameHtml());
+      this.bind(root);
+      this.observeBody();
+    }
+    const glyph = root?.querySelector<HTMLElement>('[data-form-glyph]');
     if (glyph) setHtml(glyph, icon(ICONS[kind] ? kind : 'layout', 14));
     if (this.formMenu) this.syncMenuCurrent();
   }
@@ -374,6 +507,17 @@ export class Panel {
     this.closeFormMenu();
   }
 
+  /** 一次性页面覆盖：入口行为 mode=page 时只显示指定页；undefined 清除覆盖 */
+  setWorkbenchOverride(pages: PageId[] | undefined): void {
+    this.api.workbenchOverridePages = pages && pages.length ? [...pages] : undefined;
+    this.render();
+  }
+
+  /** 打开工作台组件库画廊 */
+  openWorkbenchPicker(): void {
+    this.wbView?.openPicker();
+  }
+
   setCopyName(name: string): void {
     this.copyName = name;
     const menuCopy = this.formMenu?.querySelector<HTMLElement>('.bzhm-fmenu-copy');
@@ -385,18 +529,64 @@ export class Panel {
 
   /* ---------------- 分块重渲染 ---------------- */
 
+  /** 当前形态下该显示哪些页；无工作台桥时退回旧两栏 */
+  private resolvePages(): PageId[] {
+    const wb = this.api.workbench;
+    if (!wb) return ['entries', 'timeline'];
+    const override = this.api.workbenchOverridePages;
+    if (override && override.length) return override;
+    const cfg = wb.config();
+    const kind = this.hostKind;
+    if (kind === 'float') return visiblePages(cfg, 'float');
+    // 标签页 / 笔记固定且只显示工作台
+    if (kind === 'tab') return ['workspace'];
+    if (kind === 'left' || kind === 'right' || kind === 'edge-left' || kind === 'edge-right') {
+      return [singlePageFor(cfg, kind)];
+    }
+    return ['entries', 'timeline'];
+  }
+
   /** 整份重画：入口 + 时间线 + meta。宿主 show 流程调用 */
   render(): void {
     const root = this.root;
     if (!root) return;
+    this.pages = this.resolvePages();
+    root.dataset.pages = this.pages.join(' ');
+    const body = root.querySelector<HTMLElement>('.bzhm-p-body');
+    if (body) body.dataset.pages = this.pages.join(' ');
+    this.syncNarrow();
     // 先把后台采集踢起来，再画时间线：这一帧就能显示「正在汇入…」而不是先闪一下空态
     this.api.timelineKick?.();
     this.dirty = false;
     this.renderHead();
-    this.renderEntries();
-    this.renderTimeline();
+    if (this.pages.includes('entries')) this.renderEntries();
+    if (this.pages.includes('timeline')) this.renderTimeline();
+    this.renderWorkbench();
     this.renderMeta();
     this.renderUpdate();
+    this.renderTabsBar();
+    this.syncWbButtons();
+  }
+
+  /** 工作台栏：可见时建 / 复用视图，不可见时销毁 */
+  private renderWorkbench(): void {
+    const root = this.root;
+    const host = root?.querySelector<HTMLElement>('.bzhm-wb-host');
+    const wb = this.api.workbench;
+    const visible = this.pages.includes('workspace');
+    if (!wb || !visible || !host) {
+      this.wbView?.destroy();
+      this.wbView = null;
+      host?.replaceChildren();
+      return;
+    }
+    if (!this.wbView) {
+      this.wbView = new WorkbenchView(host, wb);
+    } else {
+      this.wbView.setConfig(wb.config());
+    }
+    this.syncWbButtons();
+    void wb.service.load();
   }
 
   /** 只重画入口列（注册表 / 显隐 / 顺序 / 徽章状态变化） */
@@ -445,6 +635,8 @@ export class Panel {
 
     const cnt = root.querySelector<HTMLElement>('[data-count="entries"]');
     if (cnt) cnt.textContent = pad2(visible.length);
+    const tabCnt = root.querySelector<HTMLElement>('[data-wb-tab-count="entries"]');
+    if (tabCnt) tabCnt.textContent = pad2(visible.length);
     this.refreshScrollHint(list);
   }
 
@@ -777,8 +969,40 @@ export class Panel {
     </div>`;
   }
 
+  /** 标签页 / 笔记：专用的全宽工作台画布（没有日期头牌，三页 / 图标区 / 时间线都不出现） */
+  private tabFrameHtml(): string {
+    const count = this.api.workbench?.config().items.length ?? 0;
+    return `
+      <div class="bzhm-panel bzhm-panel--wb" data-head="none">
+        <div class="bzhm-grip" role="button">
+          <span class="bzhm-grip-bar"></span>
+          <span class="bzhm-sr">${t('拖动切换停靠形态')}</span>
+        </div>
+        <div class="bzhm-wb-top">
+          <div class="bzhm-wb-top-l">
+            <span class="bzhm-wb-top-title">${t('工作台')}</span>
+            <span class="bzhm-wb-top-cnt" data-wb-count>${count}</span>
+          </div>
+          <div class="bzhm-wb-top-acts">
+            <button type="button" class="bzhm-wb-hbtn" data-wb-edit aria-pressed="false">${t('编辑')}</button>
+            <button type="button" class="bzhm-wb-hbtn bzhm-wb-hbtn--add" data-wb-add>＋ ${t('组件')}</button>
+            <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="${t('切换形态')}"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
+            <button type="button" class="bzhm-icb" data-settings-open aria-haspopup="dialog" aria-label="${t('设置')}">${icon('gear', 14)}</button>
+          </div>
+        </div>
+        <div class="bzhm-upd" data-upd hidden></div>
+        <div class="bzhm-wb-page">
+          <div class="bzhm-wb-col">
+            <div class="bzhm-wb-host"></div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   private frameHtml(): string {
+    if (this.hostKind === 'tab' && this.api.workbench) return this.tabFrameHtml();
     const pct = Math.round(this.split * 100);
+    const wbCount = this.api.workbench?.config().items.length ?? 0;
     return `
       <div class="bzhm-panel" data-head="${this.headStyle()}">
         <div class="bzhm-grip" role="button">
@@ -798,7 +1022,8 @@ export class Panel {
           </div>
         </div>
         <div class="bzhm-upd" data-upd hidden></div>
-        <div class="bzhm-p-body" style="--bzhm-p-left:${(this.split * 100).toFixed(2)}%">
+        <div class="bzhm-p-body" data-pages="entries timeline" style="--bzhm-p-left:${(this.split * 100).toFixed(2)}%">
+          <nav class="bzhm-p-tabs" data-p-tabs role="tablist" aria-label="${t('页面')}"></nav>
           <div class="bzhm-entries-col bzhm-p-entries">
             <div class="bzhm-col-head">
               <span class="bzhm-lbl">${t('入口')}</span>
@@ -825,6 +1050,17 @@ export class Panel {
               ${this.dialHtml()}
               <div class="bzhm-tl-scroll bzhm-noscroll"><div class="bzhm-tl-list"></div></div>
             </div>
+          </div>
+          <div class="bzhm-wb-col">
+            <div class="bzhm-col-head">
+              <span class="bzhm-lbl">${t('工作台')}</span>
+              <span class="bzhm-cnt" data-wb-count>${wbCount}</span>
+              <div class="bzhm-col-acts">
+                <button type="button" class="bzhm-wb-hbtn" data-wb-edit aria-pressed="false">${t('编辑')}</button>
+                <button type="button" class="bzhm-wb-hbtn bzhm-wb-hbtn--add" data-wb-add>＋ ${t('组件')}</button>
+              </div>
+            </div>
+            <div class="bzhm-wb-host"></div>
           </div>
         </div>
       </div>`;
@@ -902,6 +1138,7 @@ export class Panel {
       if (tl.clientHeight > 0) this.tlScroll = tl.scrollTop;
     });
     tlScroll?.addEventListener('scroll', () => this.refreshScrollHint(tlScroll));
+    window.removeEventListener('resize', this.onResize);
     window.addEventListener('resize', this.onResize);
 
     const split = root.querySelector<HTMLElement>('.bzhm-p-split');
@@ -940,6 +1177,20 @@ export class Panel {
       if (target.closest('[data-add]')) {
         const panel = this.panelEl();
         if (panel) this.api.add?.(panel);
+        return;
+      }
+      if (target.closest('[data-wb-add]')) {
+        this.wbView?.openPicker();
+        return;
+      }
+      if (target.closest('[data-wb-edit]')) {
+        this.wbView?.toggleEdit();
+        return;
+      }
+      const wbTab = target.closest<HTMLElement>('[data-wb-tab]');
+      if (wbTab) {
+        const page = wbTab.dataset.wbTab as PageId;
+        if (page) this.setActiveTab(page);
         return;
       }
       if (target.closest('[data-upd-notes]')) {
