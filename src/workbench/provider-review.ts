@@ -26,6 +26,8 @@ import type {
 const PLUGIN_ID = 'bz-review';
 const FALLBACK_DIR = 'bz-review/storage';
 const DAY_MS = 86_400_000;
+/** 到期预测桶位数：[0] 今天（含逾期），[1..13] 未来 1–13 天 */
+const FORECAST_DAYS = 14;
 
 /* ---------------- 落盘原始形状（宽松收口） ---------------- */
 
@@ -238,6 +240,7 @@ function buildSnap(items: RawItem[], bank: RawQuizBank, now: number): ReviewSnap
   const snap = emptyReviewSnap('ok');
   const deckMap = new Map<string, DeckAgg>();
   const dayCount = new Map<string, number>();
+  const forecast = Array.from({ length: FORECAST_DAYS }, () => 0);
   const ratedKeys = new Set(['again', 'hard', 'good', 'easy']);
   let ratedTotal = 0;
   let goodEasy = 0;
@@ -282,6 +285,9 @@ function buildSnap(items: RawItem[], bank: RawQuizBank, now: number): ReviewSnap
       else if (diff === 0) snap.due += 1;
       else if (diff === 1) snap.tomorrow += 1;
       else snap.future += 1;
+      // 预测桶：逾期与今天到期合并进 [0]；超出 14 天的不进预测
+      if (diff <= 0) forecast[0] += 1;
+      else if (diff < FORECAST_DAYS) forecast[diff] += 1;
     }
     if (isNew) snap.todayNew += 1;
 
@@ -384,6 +390,7 @@ function buildSnap(items: RawItem[], bank: RawQuizBank, now: number): ReviewSnap
   snap.heat = buckets(28);
   snap.reviewedToday = dayCount.get(dayKey(now)) ?? 0;
   snap.retention = ratedTotal > 0 ? goodEasy / ratedTotal : 0;
+  snap.forecast = forecast;
 
   return snap;
 }

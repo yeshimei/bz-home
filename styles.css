@@ -11791,6 +11791,251 @@ body[data-bzhm-motion="off"] .bzhm-wb-wset { animation: none; }
   padding-top: 10px;
 }
 
+/* ---------------- 到期预测 ---------------- */
+
+.bzhm-wb-review-fc {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bzhm-wb-review-fc-bars {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  min-height: 0;
+}
+
+.bzhm-wb-review-fc-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bzhm-wb-review-fc-val {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--wb-ink2);
+  font-variant-numeric: tabular-nums;
+  min-height: 10px;
+}
+
+.bzhm-wb-review-fc-track {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 22px;
+  display: flex;
+  align-items: flex-end;
+  min-height: 0;
+}
+
+.bzhm-wb-review-fc-track i {
+  display: block;
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in srgb, var(--wb-c-review) 30%, transparent);
+}
+
+.bzhm-wb-review-fc-track i.is-peak {
+  background: color-mix(in srgb, var(--wb-c-review) 62%, transparent);
+}
+
+.bzhm-wb-review-fc-track i.is-today {
+  background: var(--wb-c-review);
+}
+
+.bzhm-wb-review-fc-lab {
+  font-family: var(--wb-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+  white-space: nowrap;
+}
+
+/* ---------------- 今日复习 ---------------- */
+
+.bzhm-wb-review-today {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bzhm-wb-review-today-stats {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+}
+
+.bzhm-wb-review-today-stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bzhm-wb-review-today-stat + .bzhm-wb-review-today-stat {
+  border-left: 1px solid var(--wb-line2);
+}
+
+.bzhm-wb-review-today-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: clamp(22px, 10cqw, 30px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-today-lab {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-review-today .bzhm-wb-review-btn {
+  align-self: flex-start;
+}
+
+/* ---------------- 评分分布 ---------------- */
+
+.bzhm-wb-review-ratings {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.bzhm-wb-review-rrows {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  min-height: 0;
+}
+
+.bzhm-wb-review-rrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bzhm-wb-review-rdot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.bzhm-wb-review-rdot.is-again { background: var(--wb-red); }
+.bzhm-wb-review-rdot.is-hard { background: var(--wb-amber); }
+.bzhm-wb-review-rdot.is-good { background: var(--wb-ink2); }
+.bzhm-wb-review-rdot.is-easy { background: var(--wb-green); }
+
+.bzhm-wb-review-rname {
+  flex: none;
+  width: 34px;
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+}
+
+.bzhm-wb-review-rbar {
+  flex: 1 1 auto;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--wb-line2);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.bzhm-wb-review-rbar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.bzhm-wb-review-rbar i.is-again { background: var(--wb-red); }
+.bzhm-wb-review-rbar i.is-hard { background: var(--wb-amber); }
+.bzhm-wb-review-rbar i.is-good { background: var(--wb-ink2); }
+.bzhm-wb-review-rbar i.is-easy { background: var(--wb-green); }
+
+.bzhm-wb-review-rnum {
+  flex: none;
+  width: 24px;
+  text-align: right;
+  font-family: var(--wb-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.bzhm-wb-review-ratings-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  border-top: 1px solid var(--wb-line);
+  padding-top: 10px;
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+}
+
+.bzhm-wb-review-ratings-pct {
+  font-family: var(--wb-mono);
+  font-size: 12px;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-review-ratings-total {
+  margin-left: auto;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  color: var(--wb-dim);
+}
+
+/* 矮卡（h=2）：评分两行两列紧凑排布，去掉条形与留存脚注 */
+.bzhm-wb-card[data-h="2"] .bzhm-wb-review-rrows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-review-rbar {
+  display: none;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-review-ratings-foot {
+  display: none;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-review-rname {
+  width: 32px;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-review-rnum {
+  margin-left: auto;
+}
+
 /* ---------------- 按钮 / 内联提示 ---------------- */
 
 .bzhm-wb-review-btn {

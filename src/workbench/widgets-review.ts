@@ -160,6 +160,20 @@ const reviewDecks: WorkbenchWidgetDef = {
   h: 3,
   minW: 4,
   minH: 2,
+  settings: [
+    {
+      key: 'max',
+      label: '显示牌组',
+      type: 'select',
+      default: 'all',
+      options: [
+        { label: '全部', value: 'all' },
+        { label: '5 个', value: '5' },
+        { label: '8 个', value: '8' },
+        { label: '12 个', value: '12' },
+      ],
+    },
+  ],
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
@@ -167,7 +181,9 @@ const reviewDecks: WorkbenchWidgetDef = {
       renderEmpty(ctx, '还没有牌组');
       return;
     }
-    setHtml(ctx.el, `<div class="bzhm-wb-review-decks">${r.decks.map((d) => {
+    const limit = ctx.settings.max === '5' ? 5 : ctx.settings.max === '8' ? 8 : ctx.settings.max === '12' ? 12 : 0;
+    const decks = limit > 0 ? r.decks.slice(0, limit) : r.decks;
+    setHtml(ctx.el, `<div class="bzhm-wb-review-decks">${decks.map((d) => {
       const pct = Math.round((d.retention ?? 0) * 100);
       return `<div class="bzhm-wb-review-deck" data-act="deck" data-id="${ctx.esc(d.id)}" data-name="${ctx.esc(d.name)}">
         <span class="bzhm-wb-review-dot"></span>
@@ -454,10 +470,24 @@ const reviewHeat: WorkbenchWidgetDef = {
   h: 3,
   minW: 3,
   minH: 2,
+  settings: [
+    {
+      key: 'days',
+      label: '天数',
+      type: 'select',
+      default: '28',
+      options: [
+        { label: '7 天', value: '7' },
+        { label: '14 天', value: '14' },
+        { label: '28 天', value: '28' },
+      ],
+    },
+  ],
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
-    const heat = r.heat;
+    const days = Number(ctx.settings.days) === 7 ? 7 : Number(ctx.settings.days) === 14 ? 14 : 28;
+    const heat = r.heat.slice(-days);
     const max = Math.max(...heat, 1);
     const lv = (v: number): string => {
       if (!v) return 'lv0';
@@ -467,12 +497,13 @@ const reviewHeat: WorkbenchWidgetDef = {
       if (t <= 0.75) return 'lv3';
       return 'lv4';
     };
+    const rows = days === 7 ? 1 : days === 14 ? 2 : 4;
     const cells = heat.map((v) => `<span class="bzhm-wb-review-heat-cell ${lv(v)}" title="${v} 张"></span>`).join('');
     const sum = heat.reduce((a, b) => a + b, 0);
     setHtml(ctx.el, `
       <div class="bzhm-wb-review-heat">
-        <div class="bzhm-wb-review-heat-grid">${cells}</div>
-        <div class="bzhm-wb-review-heat-foot" data-act="open">近 28 天 · ${sum} 张</div>
+        <div class="bzhm-wb-review-heat-grid" style="grid-template-rows: repeat(${rows}, minmax(0, 1fr))">${cells}</div>
+        <div class="bzhm-wb-review-heat-foot" data-act="open">近 ${days} 天 · ${sum} 张</div>
       </div>`);
     bind(ctx, (btn) => {
       if (btn.dataset.act !== 'open') return;
@@ -574,6 +605,165 @@ const reviewRetention: WorkbenchWidgetDef = {
   },
 };
 
+/* ---------------- 11. 到期预测 ---------------- */
+
+const WEEK_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+function forecastLabels(n: number): string[] {
+  const out: string[] = [];
+  const now = new Date();
+  for (let i = 0; i < n; i += 1) {
+    if (i === 0) out.push('今天');
+    else if (i === 1) out.push('明天');
+    else if (i === 2) out.push('后天');
+    else {
+      const d = new Date(now);
+      d.setDate(d.getDate() + i);
+      out.push(WEEK_LABELS[d.getDay()]);
+    }
+  }
+  return out;
+}
+
+const reviewForecast: WorkbenchWidgetDef = {
+  id: 'review-forecast',
+  domain: 'review',
+  name: '到期预测',
+  desc: '未来几天到期量分布',
+  w: 4,
+  h: 3,
+  minW: 3,
+  minH: 2,
+  settings: [
+    {
+      key: 'days',
+      label: '天数',
+      type: 'select',
+      default: '7',
+      options: [
+        { label: '7 天', value: '7' },
+        { label: '14 天', value: '14' },
+      ],
+    },
+  ],
+  mount(ctx) {
+    const r = ctx.data.review;
+    if (renderState(ctx, r)) return;
+    const days = Number(ctx.settings.days) === 14 ? 14 : 7;
+    const data = r.forecast.slice(0, days);
+    if (!data.length || data.every((v) => v === 0)) {
+      renderEmpty(ctx, '近期没有到期卡片');
+      return;
+    }
+    const max = Math.max(...data, 1);
+    const peak = data.indexOf(Math.max(...data));
+    const labels = forecastLabels(data.length);
+    const cols = data.map((v, i) => {
+      const h = v === 0 ? 8 : Math.max(18, Math.round((v / max) * 100));
+      const cls = [
+        'bzhm-wb-review-fc-bar',
+        i === 0 ? ' is-today' : '',
+        i === peak && v > 0 ? ' is-peak' : '',
+      ].join('');
+      return `<div class="bzhm-wb-review-fc-col">
+        <span class="bzhm-wb-review-fc-val">${v > 0 ? ctx.esc(v) : ''}</span>
+        <div class="bzhm-wb-review-fc-track"><i class="${cls}" style="height:${h}%"></i></div>
+        <span class="bzhm-wb-review-fc-lab">${ctx.esc(labels[i])}</span>
+      </div>`;
+    }).join('');
+    setHtml(ctx.el, `<div class="bzhm-wb-review-fc"><div class="bzhm-wb-review-fc-bars">${cols}</div></div>`);
+  },
+};
+
+/* ---------------- 12. 今日复习 ---------------- */
+
+const reviewToday: WorkbenchWidgetDef = {
+  id: 'review-today',
+  domain: 'review',
+  name: '今日复习',
+  desc: '今日待复习与已复习一览',
+  w: 3,
+  h: 2,
+  minW: 3,
+  minH: 2,
+  mount(ctx) {
+    const r = ctx.data.review;
+    if (renderState(ctx, r)) return;
+    const due = r.due + r.todayNew;
+    const stats = [
+      { label: '待复习', val: due },
+      { label: '已复习', val: r.reviewedToday },
+      { label: '逾期', val: r.overdue },
+    ];
+    setHtml(ctx.el, `
+      <div class="bzhm-wb-review-today">
+        <div class="bzhm-wb-review-today-stats">
+          ${stats.map((s) => `<div class="bzhm-wb-review-today-stat">
+            <span class="bzhm-wb-review-today-num">${ctx.esc(s.val)}</span>
+            <span class="bzhm-wb-review-today-lab">${ctx.esc(s.label)}</span>
+          </div>`).join('')}
+        </div>
+        <button class="bzhm-wb-review-btn bzhm-wb-review-btn--primary" data-act="start">开始本轮</button>
+      </div>`);
+    bind(ctx, (btn) => {
+      if (btn.dataset.act !== 'start') return;
+      void ctx.svc.act('review', 'start-session', {}).then((res) => {
+        if (!res.ok) hint(ctx, res.message);
+      });
+    });
+  },
+};
+
+/* ---------------- 13. 评分分布 ---------------- */
+
+const RATING_META = [
+  { key: 'again', label: '忘了', cls: 'is-again' },
+  { key: 'hard', label: '困难', cls: 'is-hard' },
+  { key: 'good', label: '一般', cls: 'is-good' },
+  { key: 'easy', label: '简单', cls: 'is-easy' },
+] as const;
+
+const reviewRatings: WorkbenchWidgetDef = {
+  id: 'review-ratings',
+  domain: 'review',
+  name: '评分分布',
+  desc: '四档评级占比与留存参考',
+  w: 4,
+  h: 3,
+  minW: 3,
+  minH: 2,
+  mount(ctx) {
+    const r = ctx.data.review;
+    if (renderState(ctx, r)) return;
+    const total = RATING_META.reduce((n, m) => n + r.rated[m.key], 0);
+    if (total === 0) {
+      renderEmpty(ctx, '还没有评分记录');
+      return;
+    }
+    const rows = RATING_META.map((m) => {
+      const v = r.rated[m.key];
+      const pct = Math.round((v / total) * 100);
+      return `<div class="bzhm-wb-review-rrow">
+        <span class="bzhm-wb-review-rdot ${m.cls}"></span>
+        <span class="bzhm-wb-review-rname">${m.label}</span>
+        <span class="bzhm-wb-review-rbar"><i class="${m.cls}" style="width:${pct}%"></i></span>
+        <span class="bzhm-wb-review-rnum">${ctx.esc(v)}</span>
+      </div>`;
+    }).join('');
+    const kept = r.rated.good + r.rated.easy;
+    const retention = Math.round((kept / total) * 100);
+    setHtml(ctx.el, `
+      <div class="bzhm-wb-review-ratings">
+        <div class="bzhm-wb-review-rrows">${rows}</div>
+        <div class="bzhm-wb-review-ratings-foot">
+          <span>留存率</span>
+          <span class="bzhm-wb-review-ratings-pct">${retention}%</span>
+          <span class="bzhm-wb-review-ratings-total">共 ${total} 次</span>
+        </div>
+      </div>`);
+  },
+};
+
 export const REVIEW_WIDGETS: WorkbenchWidgetDef[] = [
   reviewDue,
   reviewPlan,
@@ -585,4 +775,7 @@ export const REVIEW_WIDGETS: WorkbenchWidgetDef[] = [
   reviewHeat,
   reviewNewcard,
   reviewRetention,
+  reviewForecast,
+  reviewToday,
+  reviewRatings,
 ];

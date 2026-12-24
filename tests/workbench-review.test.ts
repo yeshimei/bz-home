@@ -15,6 +15,7 @@ import type {
   ProviderDeps,
   ReviewSnap,
   WidgetContext,
+  WidgetSettings,
   WorkbenchData,
   WorkbenchWidgetDef,
 } from '../src/workbench/types';
@@ -204,6 +205,12 @@ describe('loadReview', () => {
     expect(snap.week).toHaveLength(7);
     expect(snap.heat).toHaveLength(28);
     expect(snap.reviewedToday).toBe(0);
+
+    // 到期预测：[0] = 逾期 + 今天到期（r1/r2/r3），[1] = 明天（r5），r4 超出 14 天不计
+    expect(snap.forecast).toHaveLength(14);
+    expect(snap.forecast[0]).toBe(3);
+    expect(snap.forecast[1]).toBe(1);
+    expect(snap.forecast.slice(2)).toEqual(Array.from({ length: 12 }, () => 0));
   });
 
   it('已安装但排期表为空：empty 诚实空态', async () => {
@@ -426,7 +433,11 @@ interface SvcSpy {
   log: ReturnType<typeof vi.fn>;
 }
 
-function makeCtx(snap: ReviewSnap, svc: SvcSpy): WidgetContext & { __cleanups: Array<() => void> } {
+function makeCtx(
+  snap: ReviewSnap,
+  svc: SvcSpy,
+  settings: WidgetSettings = {},
+): WidgetContext & { __cleanups: Array<() => void> } {
   const el = document.createElement('div');
   const card = document.createElement('div');
   card.append(el);
@@ -440,6 +451,7 @@ function makeCtx(snap: ReviewSnap, svc: SvcSpy): WidgetContext & { __cleanups: A
     def,
     data,
     svc,
+    settings,
     esc: (s: unknown): string =>
       String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!)),
     interval: () => undefined,
@@ -460,8 +472,8 @@ async function okSnap(): Promise<ReviewSnap> {
 const WIDGET_CASES: Array<{
   id: string;
   renderText: string;
-  act: string;
-  selector: string;
+  act?: string;
+  selector?: string;
   fillInputs?: boolean;
 }> = [
   { id: 'review-due', renderText: '开始本轮', act: 'start-session', selector: '[data-act="start"]' },
@@ -474,14 +486,18 @@ const WIDGET_CASES: Array<{
   { id: 'review-heat', renderText: '近 28 天', act: 'open', selector: '[data-act="open"]' },
   { id: 'review-newcard', renderText: '加入牌组', act: 'add-card', selector: '[data-act="add"]', fillInputs: true },
   { id: 'review-retention', renderText: '整体留存率', act: 'open', selector: '[data-act="deck"]' },
+  { id: 'review-forecast', renderText: '今天' },
+  { id: 'review-today', renderText: '待复习', act: 'start-session', selector: '[data-act="start"]' },
+  { id: 'review-ratings', renderText: '留存率' },
 ];
 
 describe('REVIEW_WIDGETS 组件', () => {
   it('注册数量与 id 与契约一致', () => {
-    expect(REVIEW_WIDGETS).toHaveLength(10);
+    expect(REVIEW_WIDGETS).toHaveLength(13);
     expect(REVIEW_WIDGETS.map((w) => w.id)).toEqual([
       'review-due', 'review-plan', 'review-decks', 'review-flash', 'review-cloze',
       'review-quiz', 'review-streak', 'review-heat', 'review-newcard', 'review-retention',
+      'review-forecast', 'review-today', 'review-ratings',
     ]);
   });
 
@@ -511,26 +527,28 @@ describe('REVIEW_WIDGETS 组件', () => {
       expect(ctx.el.textContent).toContain('还没有卡片');
     });
 
-    it(`${c.id}：交互调用 svc.act`, async () => {
-      const snap = await okSnap();
-      const svc = svcSpy();
-      const ctx = makeCtx(snap, svc);
-      def.mount(ctx);
+    if (c.selector && c.act) {
+      it(`${c.id}：交互调用 svc.act`, async () => {
+        const snap = await okSnap();
+        const svc = svcSpy();
+        const ctx = makeCtx(snap, svc);
+        def.mount(ctx);
 
-      if (c.fillInputs) {
-        const inputs = ctx.el.querySelectorAll('input');
-        inputs[0].value = '问题？';
-        inputs[1].value = '答案';
-        inputs[0].dispatchEvent(new Event('input'));
-        inputs[1].dispatchEvent(new Event('input'));
-      }
-      const btn = ctx.el.querySelector(c.selector) as HTMLElement;
-      expect(btn).not.toBeNull();
-      btn.click();
-      await Promise.resolve();
-      expect(svc.act).toHaveBeenCalledWith('review', c.act, expect.objectContaining({}));
-      ctx.__cleanups.forEach((fn) => fn());
-    });
+        if (c.fillInputs) {
+          const inputs = ctx.el.querySelectorAll('input');
+          inputs[0].value = '问题？';
+          inputs[1].value = '答案';
+          inputs[0].dispatchEvent(new Event('input'));
+          inputs[1].dispatchEvent(new Event('input'));
+        }
+        const btn = ctx.el.querySelector(c.selector) as HTMLElement;
+        expect(btn).not.toBeNull();
+        btn.click();
+        await Promise.resolve();
+        expect(svc.act).toHaveBeenCalledWith('review', c.act, expect.objectContaining({}));
+        ctx.__cleanups.forEach((fn) => fn());
+      });
+    }
   }
 
   it('flash：翻面后出现答案与评级按钮', async () => {
@@ -649,6 +667,141 @@ describe('REVIEW_WIDGETS 组件', () => {
     await Promise.resolve();
     expect(svc.act).toHaveBeenCalledWith('review', 'rate', expect.objectContaining({ rating: 'good' }));
     expect(ctx.el.textContent).toContain('2 / 3');
+  });
+});
+
+/* ---------------- provider: 到期预测边界 ---------------- */
+
+describe('loadReview forecast 聚合', () => {
+  function forecastItem(id: string, date: string): Record<string, unknown> {
+    return {
+      id,
+      filePath: `manual:${id}`,
+      name: id,
+      nextReviewDate: date,
+      totalReviews: 1,
+      reviewHistory: [{ timestamp: '2026-12-10T10:00:00Z', rating: 'good' }],
+      card: { bookTitle: '手动创建', mode: 'flashcard', qa: { q: `${id}？`, a: '答案' } },
+    };
+  }
+
+  it('逾期 / 今天 / 第 13 天入桶；第 14 天与完成 / 暂停卡不计', async () => {
+    const items = [
+      forecastItem('ov', '2026-12-17 09:00:00'),
+      forecastItem('today', '2026-12-18 12:00:00'),
+      forecastItem('d1', '2026-12-19 12:00:00'),
+      forecastItem('d3', '2026-12-21 12:00:00'),
+      forecastItem('d13', '2026-12-31 12:00:00'),
+      forecastItem('d14', '2027-01-01 12:00:00'),
+      { ...forecastItem('done', '2026-12-19 12:00:00'), completed: true },
+      { ...forecastItem('susp', '2026-12-19 12:00:00'), suspended: true },
+    ];
+    const files = reviewFiles();
+    files['bz-review/storage/review.json'] = JSON.stringify(items);
+    files['bz-review/storage/review-quiz.json'] = '{}';
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.status).toBe('ok');
+    expect(snap.forecast).toEqual([2, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+  });
+});
+
+/* ---------------- 组件：设置项与空态 ---------------- */
+
+function defOf(id: string): WorkbenchWidgetDef {
+  return REVIEW_WIDGETS.find((w) => w.id === id) as WorkbenchWidgetDef;
+}
+
+function snapWithDecks(n: number): ReviewSnap {
+  const snap = emptyReviewSnap('ok');
+  snap.decks = Array.from({ length: n }, (_, i) => ({
+    id: `d${i}`,
+    name: `牌组 ${i + 1}`,
+    due: i,
+    total: 10,
+    retention: 0.9,
+  }));
+  return snap;
+}
+
+describe('新组件设置与空态', () => {
+  it('设置项声明：forecast 7/14 默认 7；heat 7/14/28 默认 28；decks 上限默认全部', () => {
+    const fc = defOf('review-forecast');
+    expect(fc.settings?.map((s) => s.key)).toEqual(['days']);
+    const fcDays = fc.settings?.[0];
+    expect(fcDays?.type).toBe('select');
+    expect(fcDays?.default).toBe('7');
+    expect(fcDays?.options?.map((o) => o.value)).toEqual(['7', '14']);
+
+    const heatDays = defOf('review-heat').settings?.[0];
+    expect(heatDays?.key).toBe('days');
+    expect(heatDays?.default).toBe('28');
+    expect(heatDays?.options?.map((o) => o.value)).toEqual(['7', '14', '28']);
+
+    const max = defOf('review-decks').settings?.[0];
+    expect(max?.key).toBe('max');
+    expect(max?.default).toBe('all');
+
+    expect(defOf('review-today').settings ?? []).toEqual([]);
+    expect(defOf('review-ratings').settings ?? []).toEqual([]);
+  });
+
+  it('forecast：默认 7 根柱，设置 14 天渲染 14 根', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    let ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-forecast');
+    expect(ctx.el.querySelectorAll('.bzhm-wb-review-fc-col')).toHaveLength(7);
+
+    ctx = makeCtx(snap, svc, { days: '14' });
+    defMount(ctx, 'review-forecast');
+    expect(ctx.el.querySelectorAll('.bzhm-wb-review-fc-col')).toHaveLength(14);
+  });
+
+  it('forecast：全 0 时空态', () => {
+    const snap = emptyReviewSnap('ok');
+    snap.forecast = Array.from({ length: 14 }, () => 0);
+    const ctx = makeCtx(snap, svcSpy());
+    defMount(ctx, 'review-forecast');
+    expect(ctx.el.textContent).toContain('近期没有到期卡片');
+  });
+
+  it('heat：设置 7 天只渲染 7 格并显示近 7 天', () => {
+    const snap = emptyReviewSnap('ok');
+    snap.heat = Array.from({ length: 28 }, (_, i) => i % 3);
+    const ctx = makeCtx(snap, svcSpy(), { days: '7' });
+    defMount(ctx, 'review-heat');
+    expect(ctx.el.querySelectorAll('.bzhm-wb-review-heat-cell')).toHaveLength(7);
+    expect(ctx.el.textContent).toContain('近 7 天');
+  });
+
+  it('decks：设置上限 5 只渲染 5 个牌组', () => {
+    const ctx = makeCtx(snapWithDecks(12), svcSpy(), { max: '5' });
+    defMount(ctx, 'review-decks');
+    expect(ctx.el.querySelectorAll('.bzhm-wb-review-deck')).toHaveLength(5);
+  });
+
+  it('ratings：全 0 时空态；有数据时四档齐全', async () => {
+    const empty = emptyReviewSnap('ok');
+    let ctx = makeCtx(empty, svcSpy());
+    defMount(ctx, 'review-ratings');
+    expect(ctx.el.textContent).toContain('还没有评分记录');
+
+    const snap = await okSnap();
+    ctx = makeCtx(snap, svcSpy());
+    defMount(ctx, 'review-ratings');
+    expect(ctx.el.textContent).toContain('忘了');
+    expect(ctx.el.textContent).toContain('简单');
+    expect(ctx.el.textContent).toContain('留存率');
+  });
+
+  it('today：待复习 = 到期 + 新卡，并展示已复习与逾期', async () => {
+    const snap = await okSnap();
+    const ctx = makeCtx(snap, svcSpy());
+    defMount(ctx, 'review-today');
+    const nums = [...ctx.el.querySelectorAll('.bzhm-wb-review-today-num')].map((n) => n.textContent);
+    expect(nums[0]).toBe('4');
+    expect(ctx.el.textContent).toContain('已复习');
+    expect(ctx.el.textContent).toContain('逾期');
   });
 });
 
