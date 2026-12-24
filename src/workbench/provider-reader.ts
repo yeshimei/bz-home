@@ -133,6 +133,8 @@ export function emptyReaderSnap(status: SourceStatus = 'empty', message?: string
     book: null,
     shelf: [],
     totalBooks: 0,
+    finishedBooks: 0,
+    totalMinutes: 0,
     minutesToday: 0,
     goalMin: 0,
     streak: 0,
@@ -314,23 +316,29 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
     const weekFrom = now - 6 * DAY_MS;
 
     const books: MappedBook[] = [];
+    let allSec = 0;
+    let finished = 0;
     for (const rawBook of rawBooks) {
       const mapped = mapBook(rawBook, todayKey, days);
       if (!mapped) continue;
       books.push(mapped);
       const reading = obj(obj(rawBook)?.reading);
       const meta = obj(obj(rawBook)?.meta);
+      const statsRaw = obj(reading?.stats);
       const wordCount = Math.max(0, Math.round(num(meta?.wordCount)));
       const sessions = Array.isArray(reading?.sessions)
         ? (reading.sessions as unknown[]).filter((s): s is Record<string, unknown> => !!obj(s))
         : [];
       sessions.sort((a, b) => num(a.start) - num(b.start));
+      const completed = num(statsRaw?.completedTime) > 0;
+      if (completed || mapped.progress >= 99) finished += 1;
       let prevPct = 0;
       for (const ss of sessions) {
         const start = num(ss.start);
         if (!start || start <= 0) continue;
         const sec = Math.max(0, Math.round(num(ss.durationSeconds)));
         if (!sec) continue;
+        allSec += sec;
         const k = dayKeyOf(start);
         sessionSec[k] = (sessionSec[k] || 0) + sec;
         const pct = typeof ss.percent === 'number' ? Math.min(1, Math.max(0, ss.percent)) : null;
@@ -391,6 +399,8 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
       },
       shelf,
       totalBooks: books.length,
+      finishedBooks: finished,
+      totalMinutes: Math.round(allSec / 60),
       minutesToday: Math.round(days[todayKey] || 0),
       goalMin: num(root.goal),
       streak: computeStreak(days, now),

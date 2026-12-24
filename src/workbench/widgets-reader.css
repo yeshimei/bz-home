@@ -447,6 +447,10 @@
   gap: 4px;
 }
 
+.bzhm-wb-reader-heat.days14 {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
 .bzhm-wb-reader-cell {
   border-radius: 4px;
   min-width: 0;
@@ -635,4 +639,145 @@
   color: var(--wb-ink);
   border-radius: 2px;
   padding: 0 1px;
+}
+
+/* ---------------- 读书进度清单 ---------------- */
+
+.bzhm-wb-reader-progress {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bzhm-wb-reader-prog {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  min-width: 0;
+  cursor: pointer;
+  transition: background 160ms;
+}
+
+.bzhm-wb-reader-prog:hover {
+  background: var(--wb-mini);
+}
+
+.bzhm-wb-reader-prog-title {
+  font-family: var(--wb-sans);
+  font-size: 13px;
+  color: var(--wb-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.bzhm-wb-reader-prog-side {
+  flex: none;
+  width: 86px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.bzhm-wb-reader-prog-side .bzhm-wb-reader-bar {
+  width: 100%;
+  flex: none;
+  height: 5px;
+}
+
+@container (max-width: 250px) {
+  .bzhm-wb-reader-prog-author {
+    display: none;
+  }
+
+  .bzhm-wb-reader-prog-side {
+    width: 64px;
+  }
+}
+
+/* ---------------- 读书里程碑 ---------------- */
+
+.bzhm-wb-reader-ms {
+  height: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.bzhm-wb-reader-ms-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--wb-line2);
+  border-radius: 10px;
+  background: var(--wb-mini);
+  min-width: 0;
+}
+
+.bzhm-wb-reader-ms-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--wb-c-reader);
+  background: color-mix(in srgb, var(--wb-c-reader) 13%, transparent);
+}
+
+.bzhm-wb-reader-ms-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bzhm-wb-reader-ms-v {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bzhm-wb-reader-ms-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--wb-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bzhm-wb-reader-unit {
+  font-family: var(--wb-sans);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--wb-dim);
+  white-space: nowrap;
+}
+
+@container (max-width: 230px) {
+  .bzhm-wb-reader-ms-cell {
+    padding: 6px 7px;
+    gap: 7px;
+  }
+
+  .bzhm-wb-reader-ms-ic {
+    width: 24px;
+    height: 24px;
+  }
+
+  .bzhm-wb-reader-ms-num {
+    font-size: 16px;
+  }
 }
