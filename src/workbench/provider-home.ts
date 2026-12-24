@@ -276,12 +276,23 @@ function buildToday(
   return out.slice(0, 8);
 }
 
-function daysLeft(dateStr: string, now: number): number {
+/**
+ * 纯函数：目标日期距今还剩几天（同一天为 0，过去的日期为 0，非法日期为 0）。
+ * 组件与 provider 共用，便于单测。
+ */
+export function daysLeftBetween(dateStr: string, now: number): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
   if (!m) return 0;
   const today = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate());
   const target = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return Math.max(0, Math.ceil((target.getTime() - today.getTime()) / DAY_MS));
+}
+
+/** 番茄钟专注分钟数收口：1–120，非法输入回落 undefined（调用方保留原值） */
+function normalizeFocusMinutes(v: unknown): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  const x = Math.round(v);
+  return x >= 1 && x <= 120 ? x : undefined;
 }
 
 /** 待办 / 速记 / 倒计时 / 番茄钟状态的落盘形状（挂在副本 data.home 下） */
@@ -315,8 +326,8 @@ export function normalizeHomePersist(state: unknown): HomePersist | undefined {
   const pm = s.pomo && typeof s.pomo === 'object' ? (s.pomo as Record<string, unknown>) : null;
   const pomo: PomoSnap | null = pm && typeof pm.left === 'number' && Number.isFinite(pm.left)
     ? {
-      total: Math.max(1, num(pm.total) || 25),
-      left: Math.max(0, Math.min(POMO_TOTAL, pm.left)),
+      total: Math.min(120, Math.max(1, num(pm.total) || 25)),
+      left: Math.max(0, Math.round(pm.left)),
       running: pm.running === true,
       done: Math.max(0, Math.round(num(pm.done))),
     }
@@ -407,7 +418,7 @@ export async function loadHome(
   }
 
   const countDate = mem.countdown.date;
-  const countdown = { ...mem.countdown, days: countDate ? daysLeft(countDate, now) : 0 };
+  const countdown = { ...mem.countdown, days: countDate ? daysLeftBetween(countDate, now) : 0 };
 
   return {
     status: 'ok',
@@ -482,6 +493,12 @@ export async function actHome(
 
     case 'pomodoro-start': {
       const pomo = await currentPomo(deps);
+      const minutes = normalizeFocusMinutes(p.minutes);
+      // 全新开始才按设置的分钟数重置；暂停后继续走这里不传 minutes，不打乱正在跑的计时
+      if (minutes !== undefined && pomo.left >= pomo.total * 60) {
+        pomo.total = minutes;
+        pomo.left = minutes * 60;
+      }
       pomo.running = true;
       return { ok: true, message: '开始专注' };
     }
@@ -494,6 +511,8 @@ export async function actHome(
 
     case 'pomodoro-reset': {
       const pomo = await currentPomo(deps);
+      const minutes = normalizeFocusMinutes(p.minutes);
+      if (minutes !== undefined) pomo.total = minutes;
       pomo.left = pomo.total * 60;
       pomo.running = false;
       return { ok: true, message: '已重置' };
@@ -520,7 +539,7 @@ export async function actHome(
       const label = str(p.label);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: '日期格式不正确' };
       const now = deps.now ? deps.now() : Date.now();
-      mem.countdown = { label: label || '目标', date, days: daysLeft(date, now) };
+      mem.countdown = { label: label || '目标', date, days: daysLeftBetween(date, now) };
       return { ok: true, message: '已设置' };
     }
 

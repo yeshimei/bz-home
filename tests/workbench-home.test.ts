@@ -19,6 +19,7 @@ import type {
 } from '../src/workbench/types';
 import {
   actHome,
+  daysLeftBetween,
   emptyHomeSnap,
   loadHome,
   hydrateHomeMem,
@@ -133,6 +134,8 @@ const ESC_MAP: Record<string, string> = {
 const escapeHtml = (s: unknown): string =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ESC_MAP[c]);
 
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
 interface Harness {
   ctx: WidgetContext;
   el: HTMLElement;
@@ -145,7 +148,7 @@ interface Harness {
   cleanups: Array<() => void>;
 }
 
-function harness(def: WorkbenchWidgetDef, data: WorkbenchData): Harness {
+function harness(def: WorkbenchWidgetDef, data: WorkbenchData, settings: Record<string, unknown> = {}): Harness {
   const el = document.createElement('div');
   el.className = 'bzhm-wb-bd';
   const act = vi.fn(async () => ({ ok: true }));
@@ -166,6 +169,7 @@ function harness(def: WorkbenchWidgetDef, data: WorkbenchData): Harness {
     interval: (fn) => intervals.push(fn),
     onCleanup: (fn) => cleanups.push(fn),
     rerender,
+    settings: { ...settings },
   };
   return { ctx, el, act, openEntry, toast, log, rerender, intervals, cleanups };
 }
@@ -368,6 +372,47 @@ describe('actHome', () => {
     expect(res.ok).toBe(false);
     expect(res.message).toContain('未知动作');
   });
+
+  it('番茄钟开始 / 重置按传入分钟数起算；非法分钟数保留原值', async () => {
+    await actHome(depsOf({}), 'pomodoro-start', { minutes: 5 });
+    let snap = await loadHome(depsOf({}), makeData());
+    expect(snap.pomodoro.total).toBe(5);
+    expect(snap.pomodoro.left).toBe(300);
+    expect(snap.pomodoro.running).toBe(true);
+
+    await actHome(depsOf({}), 'pomodoro-pause');
+    // 越界分钟数不参与收口，保留上一段时长
+    await actHome(depsOf({}), 'pomodoro-start', { minutes: 999 });
+    snap = await loadHome(depsOf({}), makeData());
+    expect(snap.pomodoro.total).toBe(5);
+
+    const reset = await actHome(depsOf({}), 'pomodoro-reset', { minutes: 8 });
+    expect(reset.ok).toBe(true);
+    snap = await loadHome(depsOf({}), makeData());
+    expect(snap.pomodoro.total).toBe(8);
+    expect(snap.pomodoro.left).toBe(480);
+    expect(snap.pomodoro.running).toBe(false);
+  });
+
+  it('旧落盘数据：120 分钟番茄钟原样回落，不被旧上限截断', () => {
+    hydrateHomeMem({ pomo: { total: 120, left: 7200, running: false, done: 1 } });
+    const saved = snapshotHomeMem();
+    expect(saved.pomo?.total).toBe(120);
+    expect(saved.pomo?.left).toBe(7200);
+    expect(saved.pomo?.done).toBe(1);
+  });
+});
+
+describe('daysLeftBetween 纯函数', () => {
+  it('同一天为 0、未来按整天数、过去与非法日期为 0', () => {
+    const now = new Date(2026, 11, 18, 10, 20, 0).getTime();
+    expect(daysLeftBetween('2026-12-18', now)).toBe(0);
+    expect(daysLeftBetween('2026-12-19', now)).toBe(1);
+    expect(daysLeftBetween('2027-01-01', now)).toBe(14);
+    expect(daysLeftBetween('2026-12-17', now)).toBe(0);
+    expect(daysLeftBetween('2026/12/19', now)).toBe(0);
+    expect(daysLeftBetween('', now)).toBe(0);
+  });
 });
 
 /* ================= 小组件 ================= */
@@ -382,6 +427,17 @@ describe('home-clock', () => {
     h.intervals[0]();
     expect(h.el.querySelector('.bzhm-wb-home-clock-sec')?.textContent).toMatch(/秒/);
   });
+
+  it('12 小时制、隐藏秒与日期时对应节点隐藏，不留空行', () => {
+    const h = harness(defOf('home-clock'), makeData(), { h24: false, seconds: false, date: false });
+    defOf('home-clock').mount(h.ctx);
+    const n = new Date();
+    const hour12 = n.getHours() % 12 || 12;
+    expect(h.el.querySelector('.bzhm-wb-home-clock-h')?.textContent).toBe(pad2(hour12));
+    expect(h.el.querySelector('.bzhm-wb-home-clock-sec')?.style.display).toBe('none');
+    expect(h.el.querySelector('.bzhm-wb-home-clock-date')?.style.display).toBe('none');
+    expect(h.el.querySelector('.bzhm-wb-home-clock-meta')?.style.display).toBe('none');
+  });
 });
 
 describe('home-pomodoro', () => {
@@ -392,12 +448,12 @@ describe('home-pomodoro', () => {
     expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('25:00');
 
     click(h.el.querySelector('[data-act="toggle"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-start');
+    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-start', { minutes: 25 });
     h.intervals[0]();
     expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('24:59');
 
     click(h.el.querySelector('[data-act="reset"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-reset');
+    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-reset', { minutes: 25 });
     expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('25:00');
   });
 
@@ -408,6 +464,29 @@ describe('home-pomodoro', () => {
     h.intervals[0]();
     expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-done');
     expect(h.el.querySelector('.bzhm-wb-home-pomo-done')?.textContent).toBe('今日已完成 3 段');
+  });
+
+  it('专注分钟设置：全新开始与重置都按该分钟数起算', () => {
+    const data = makeData({ pomodoro: { total: 25, left: 1500, running: false, done: 0 } });
+    const h = harness(defOf('home-pomodoro'), data, { focusMin: 5 });
+    defOf('home-pomodoro').mount(h.ctx);
+    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('05:00');
+
+    click(h.el.querySelector('[data-act="toggle"]'));
+    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-start', { minutes: 5 });
+
+    click(h.el.querySelector('[data-act="reset"]'));
+    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-reset', { minutes: 5 });
+    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('05:00');
+  });
+
+  it('暂停后继续不按新设置重置剩余时间', () => {
+    const data = makeData({ pomodoro: { total: 25, left: 1200, running: false, done: 0 } });
+    const h = harness(defOf('home-pomodoro'), data, { focusMin: 5 });
+    defOf('home-pomodoro').mount(h.ctx);
+    click(h.el.querySelector('[data-act="toggle"]'));
+    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-start');
+    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('20:00');
   });
 });
 
@@ -516,6 +595,29 @@ describe('home-overview', () => {
     const nums = [...h.el.querySelectorAll('.bzhm-wb-home-overview-num')].map((n) => n.textContent);
     expect(nums).toEqual(['0', '0', '0', '0']);
   });
+
+  it('按开关隐藏概览项，未隐藏的项保留', () => {
+    const data: WorkbenchData = {
+      reader: makeReader({ minutesToday: 32 }),
+      review: makeReview({ due: 5 }),
+      bill: makeBill({ todaySpent: 18 }),
+      home: { ...emptyHomeSnap('ok'), overview: { minutes: 32, due: 5, spent: 18, focus: 2 } },
+      loadedAt: NOW,
+    };
+    const h = harness(defOf('home-overview'), data, { showMinutes: false, showFocus: false });
+    defOf('home-overview').mount(h.ctx);
+    const nums = [...h.el.querySelectorAll('.bzhm-wb-home-overview-num')].map((n) => n.textContent);
+    expect(nums).toEqual(['5', '18']);
+  });
+
+  it('全部隐藏时显示空态', () => {
+    const h = harness(defOf('home-overview'), makeData(), {
+      showMinutes: false, showDue: false, showSpent: false, showFocus: false,
+    });
+    defOf('home-overview').mount(h.ctx);
+    expect(h.el.querySelector('.bzhm-wb-home-overview-stat')).toBeNull();
+    expect(h.el.querySelector('.bzhm-wb-home-overview-empty')?.textContent).toContain('暂无概览项');
+  });
 });
 
 describe('home-countdown', () => {
@@ -544,6 +646,58 @@ describe('home-countdown', () => {
     defOf('home-countdown').mount(h.ctx);
     click(h.el.querySelector('.bzhm-wb-home-count-num'));
     expect(h.act).not.toHaveBeenCalled();
+  });
+
+  it('自定义名称与日期优先于快照，隐藏切换箭头', () => {
+    const data = makeData({ countdown: { label: '元旦', date: '2027-01-01', days: 14 } });
+    const h = harness(defOf('home-countdown'), data, { label: '期末考试', date: '2027-06-30' });
+    defOf('home-countdown').mount(h.ctx);
+    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 期末考试');
+    expect(h.el.querySelector('.bzhm-wb-home-count-arrow')).toBeNull();
+    const days = Number(h.el.querySelector('.bzhm-wb-home-count-num')?.textContent);
+    expect(days).toBeGreaterThanOrEqual(0);
+  });
+
+  it('自定义日期非法时回落快照；名称为空用默认「目标」', () => {
+    const data = makeData({ countdown: { label: '元旦', date: '2027-01-01', days: 14 } });
+    const h = harness(defOf('home-countdown'), data, { label: '', date: '不是日期' });
+    defOf('home-countdown').mount(h.ctx);
+    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 元旦');
+
+    const empty = makeData({ countdown: { label: '', date: '', days: 0 } });
+    const h2 = harness(defOf('home-countdown'), empty, { label: '', date: '2027-06-30' });
+    defOf('home-countdown').mount(h2.ctx);
+    expect(h2.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 目标');
+  });
+});
+
+describe('组件设置声明', () => {
+  const byId = Object.fromEntries(HOME_WIDGETS.map((d) => [d.id, d]));
+
+  it('时钟：24 小时制 / 显示秒 / 显示日期，默认全开', () => {
+    const fields = byId['home-clock'].settings ?? [];
+    expect(fields.map((f) => [f.key, f.type, f.default])).toEqual([
+      ['h24', 'toggle', true],
+      ['seconds', 'toggle', true],
+      ['date', 'toggle', true],
+    ]);
+  });
+
+  it('番茄钟：专注分钟 1–120、步长 5、默认 25', () => {
+    const [f] = byId['home-pomodoro'].settings ?? [];
+    expect(f).toMatchObject({ key: 'focusMin', type: 'number', default: 25, min: 5, max: 120, step: 5 });
+  });
+
+  it('概览：阅读 / 到期 / 花费 / 专注四个开关默认全开', () => {
+    const fields = byId['home-overview'].settings ?? [];
+    expect(fields.map((f) => f.key)).toEqual(['showMinutes', 'showDue', 'showSpent', 'showFocus']);
+    expect(fields.every((f) => f.type === 'toggle' && f.default === true)).toBe(true);
+  });
+
+  it('倒计时：目标名称文本限长 20，目标日期为空', () => {
+    const fields = byId['home-countdown'].settings ?? [];
+    expect(fields[0]).toMatchObject({ key: 'label', type: 'text', default: '', maxLength: 20 });
+    expect(fields[1]).toMatchObject({ key: 'date', type: 'date', default: '' });
   });
 });
 

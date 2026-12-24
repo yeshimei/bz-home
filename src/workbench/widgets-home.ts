@@ -11,6 +11,7 @@ import type {
   WorkbenchWidgetDef,
 } from './types';
 import { setHtml } from '../ui/dom';
+import { daysLeftBetween } from './provider-home';
 
 const DOMAIN_VAR: Record<Domain, string> = {
   reader: 'var(--wb-c-reader)',
@@ -21,6 +22,26 @@ const DOMAIN_VAR: Record<Domain, string> = {
 };
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+/* ---------------- 设置值防御读取（model 已按类型夹紧，这里再兜一层） ---------------- */
+
+const asBool = (v: unknown, def: boolean): boolean => {
+  if (v === undefined || v === null || v === '') return def;
+  return v === true || v === 'true' || v === 1 || v === '1';
+};
+
+const asNum = (v: unknown, lo: number, hi: number, def: number): number => {
+  const n = typeof v === 'number' && Number.isFinite(v)
+    ? v
+    : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))
+      ? Number(v)
+      : NaN;
+  if (!Number.isFinite(n)) return def;
+  return Math.min(hi, Math.max(lo, Math.round(n)));
+};
+
+const asText = (v: unknown, max: number): string =>
+  typeof v === 'string' ? v.trim().slice(0, max) : '';
 
 const COUNTDOWN_PRESETS = [
   { label: '元旦', date: '2027-01-01' },
@@ -40,6 +61,10 @@ function makeRoot(ctx: WidgetContext, cls: string): HTMLElement {
 /* ---------------- 1. 时钟 ---------------- */
 
 function mountClock(ctx: WidgetContext): void {
+  const h24 = asBool(ctx.settings.h24, true);
+  const showSec = asBool(ctx.settings.seconds, true);
+  const showDate = asBool(ctx.settings.date, true);
+
   const root = makeRoot(ctx, 'bzhm-wb-home-clock');
   setHtml(root,
     '<div class="bzhm-wb-home-clock-time">' +
@@ -57,13 +82,19 @@ function mountClock(ctx: WidgetContext): void {
   const colonEl = root.querySelector('.bzhm-wb-home-clock-colon') as HTMLElement;
   const secEl = root.querySelector('.bzhm-wb-home-clock-sec') as HTMLElement;
   const dateEl = root.querySelector('.bzhm-wb-home-clock-date') as HTMLElement;
+  const metaEl = root.querySelector('.bzhm-wb-home-clock-meta') as HTMLElement;
+
+  secEl.style.display = showSec ? '' : 'none';
+  dateEl.style.display = showDate ? '' : 'none';
+  metaEl.style.display = showSec || showDate ? '' : 'none';
 
   const render = (): void => {
     const n = new Date();
-    hEl.textContent = pad2(n.getHours());
+    const rawHour = n.getHours();
+    hEl.textContent = pad2(h24 ? rawHour : (rawHour % 12 || 12));
     mEl.textContent = pad2(n.getMinutes());
-    secEl.textContent = `${pad2(n.getSeconds())} 秒`;
-    dateEl.textContent = `${n.getMonth() + 1}月${n.getDate()}日 ${WEEK[n.getDay()]}`;
+    if (showSec) secEl.textContent = `${pad2(n.getSeconds())} 秒`;
+    if (showDate) dateEl.textContent = `${n.getMonth() + 1}月${n.getDate()}日 ${WEEK[n.getDay()]}`;
     const breathe = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin((n.getSeconds() / 59) * Math.PI * 2));
     colonEl.style.opacity = breathe.toFixed(2);
   };
@@ -74,11 +105,17 @@ function mountClock(ctx: WidgetContext): void {
 /* ---------------- 2. 番茄钟 ---------------- */
 
 function mountPomodoro(ctx: WidgetContext): void {
+  const focusMin = asNum(ctx.settings.focusMin, 5, 120, 25);
   const initial = ctx.data.home.pomodoro;
-  const total = (initial.total || 25) * 60;
+  let total = (initial.total || 25) * 60;
   let left = typeof initial.left === 'number' ? initial.left : total;
   let running = !!initial.running;
   let done = initial.done || 0;
+  // 空闲态按设置的专注分钟数起算；进行中 / 暂停的真实会话保留快照剩余时间
+  if (!running && left >= total) {
+    total = focusMin * 60;
+    left = total;
+  }
 
   const root = makeRoot(ctx, 'bzhm-wb-home-pomo');
   setHtml(root,
@@ -134,13 +171,28 @@ function mountPomodoro(ctx: WidgetContext): void {
     if (!btn) return;
     const act = btn.getAttribute('data-act');
     if (act === 'toggle') {
-      running = !running;
-      void ctx.svc.act('home', running ? 'pomodoro-start' : 'pomodoro-pause');
-      ctx.svc.log('home', running ? '开始专注' : '暂停专注');
+      if (!running) {
+        // 空闲 / 刚重置才算全新开始，按设置的专注分钟数起；暂停后继续不打乱剩余时间
+        const fresh = left >= total;
+        running = true;
+        if (fresh) {
+          total = focusMin * 60;
+          left = total;
+          void ctx.svc.act('home', 'pomodoro-start', { minutes: focusMin });
+        } else {
+          void ctx.svc.act('home', 'pomodoro-start');
+        }
+        ctx.svc.log('home', '开始专注');
+      } else {
+        running = false;
+        void ctx.svc.act('home', 'pomodoro-pause');
+        ctx.svc.log('home', '暂停专注');
+      }
     } else if (act === 'reset') {
+      total = focusMin * 60;
       left = total;
       running = false;
-      void ctx.svc.act('home', 'pomodoro-reset');
+      void ctx.svc.act('home', 'pomodoro-reset', { minutes: focusMin });
     }
     render();
   });
@@ -288,18 +340,23 @@ function mountLaunch(ctx: WidgetContext): void {
 
 function mountOverview(ctx: WidgetContext): void {
   const d = ctx.data;
-  const stats = [
-    { color: DOMAIN_VAR.reader, num: d.reader.minutesToday, unit: '分钟' },
-    { color: DOMAIN_VAR.review, num: d.review.due, unit: '张' },
-    { color: DOMAIN_VAR.bill, num: d.bill.todaySpent, unit: '元' },
-    { color: DOMAIN_VAR.home, num: d.home.overview.focus, unit: '段' },
-  ];
+  const s = ctx.settings;
+  const stats: Array<{ color: string; num: number; unit: string }> = [];
+  if (asBool(s.showMinutes, true)) stats.push({ color: DOMAIN_VAR.reader, num: d.reader.minutesToday, unit: '分钟' });
+  if (asBool(s.showDue, true)) stats.push({ color: DOMAIN_VAR.review, num: d.review.due, unit: '张' });
+  if (asBool(s.showSpent, true)) stats.push({ color: DOMAIN_VAR.bill, num: d.bill.todaySpent, unit: '元' });
+  if (asBool(s.showFocus, true)) stats.push({ color: DOMAIN_VAR.home, num: d.home.overview.focus, unit: '段' });
+
   const root = makeRoot(ctx, 'bzhm-wb-home-overview');
-  setHtml(root, stats.map((s) =>
+  if (!stats.length) {
+    setHtml(root, '<div class="bzhm-wb-home-overview-empty">暂无概览项</div>');
+    return;
+  }
+  setHtml(root, stats.map((st) =>
     '<div class="bzhm-wb-home-overview-stat">' +
-      `<span class="bzhm-wb-home-overview-dot" style="background:${s.color}"></span>` +
-      `<span class="bzhm-wb-home-overview-num">${ctx.esc(s.num)}</span>` +
-      `<span class="bzhm-wb-home-overview-unit">${ctx.esc(s.unit)}</span>` +
+      `<span class="bzhm-wb-home-overview-dot" style="background:${st.color}"></span>` +
+      `<span class="bzhm-wb-home-overview-num">${ctx.esc(st.num)}</span>` +
+      `<span class="bzhm-wb-home-overview-unit">${ctx.esc(st.unit)}</span>` +
     '</div>',
   ).join(''));
 }
@@ -308,13 +365,22 @@ function mountOverview(ctx: WidgetContext): void {
 
 function mountCountdown(ctx: WidgetContext): void {
   const cur = ctx.data.home.countdown;
-  let idx = COUNTDOWN_PRESETS.findIndex((p) => p.date === cur.date);
-  if (idx < 0) idx = 0;
+  const setLabel = asText(ctx.settings.label, 20);
+  const setDate = asText(ctx.settings.date, 10);
+  const custom = /^\d{4}-\d{2}-\d{2}$/.test(setDate);
+  const presetIdx = COUNTDOWN_PRESETS.findIndex((p) => p.date === cur.date);
+  let idx = presetIdx < 0 ? 0 : presetIdx;
+
+  let target: { label: string; date: string; days: number } | null = custom
+    ? { label: setLabel || '目标', date: setDate, days: daysLeftBetween(setDate, Date.now()) }
+    : cur.date
+      ? { label: cur.label || '目标', date: cur.date, days: cur.days || 0 }
+      : null;
 
   const root = makeRoot(ctx, 'bzhm-wb-home-count');
 
   const render = (): void => {
-    if (!cur.date) {
+    if (!target) {
       setHtml(root,
         '<div class="bzhm-wb-home-count-empty">' +
           '<div class="bzhm-wb-home-count-label">设置目标日期</div>' +
@@ -326,19 +392,21 @@ function mountCountdown(ctx: WidgetContext): void {
         '</div>');
       return;
     }
-    const p = COUNTDOWN_PRESETS[idx];
-    const days = cur.days || 0;
-    setHtml(root,
-      '<div class="bzhm-wb-home-count-head">' +
-        `<span class="bzhm-wb-home-count-label">距 ${ctx.esc(p.label)}</span>` +
-        '<div class="bzhm-wb-home-count-nav">' +
+    const days = target.days;
+    const nav = custom
+      ? ''
+      : '<div class="bzhm-wb-home-count-nav">' +
           '<button class="bzhm-wb-home-count-arrow" data-dir="-1" aria-label="上一个">' +
             '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>' +
           '</button>' +
           '<button class="bzhm-wb-home-count-arrow" data-dir="1" aria-label="下一个">' +
             '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>' +
           '</button>' +
-        '</div>' +
+        '</div>';
+    setHtml(root,
+      '<div class="bzhm-wb-home-count-head">' +
+        `<span class="bzhm-wb-home-count-label">距 ${ctx.esc(target.label)}</span>` +
+        nav +
       '</div>' +
       `<div class="bzhm-wb-home-count-num">${ctx.esc(days)}</div>` +
       `<div class="bzhm-wb-home-count-sub">还有 ${ctx.esc(days)} 天</div>`);
@@ -350,18 +418,23 @@ function mountCountdown(ctx: WidgetContext): void {
     if (preset) {
       const p = COUNTDOWN_PRESETS[Number(preset.getAttribute('data-preset'))];
       void ctx.svc.act('home', 'set-countdown', { label: p.label, date: p.date });
-      cur.date = p.date;
-      cur.label = p.label;
-      render();
+      if (!custom && target) {
+        target.date = p.date;
+        target.label = p.label;
+        target.days = daysLeftBetween(p.date, Date.now());
+        render();
+      }
       return;
     }
+    if (custom) return;
     const arrow = (e.target as HTMLElement).closest('[data-dir]');
-    if (!arrow) return;
+    if (!arrow || !target) return;
     idx = (idx + Number(arrow.getAttribute('data-dir')) + COUNTDOWN_PRESETS.length) % COUNTDOWN_PRESETS.length;
     const p = COUNTDOWN_PRESETS[idx];
     void ctx.svc.act('home', 'set-countdown', { label: p.label, date: p.date });
-    cur.date = p.date;
-    cur.label = p.label;
+    target.date = p.date;
+    target.label = p.label;
+    target.days = daysLeftBetween(p.date, Date.now());
     render();
   });
 }
@@ -403,12 +476,38 @@ function mountToday(ctx: WidgetContext): void {
 /* ---------------- 注册表 ---------------- */
 
 export const HOME_WIDGETS: WorkbenchWidgetDef[] = [
-  { id: 'home-clock', domain: 'home', name: '时钟', desc: '当前时间与日期', w: 3, h: 2, minW: 3, minH: 2, mount: mountClock },
-  { id: 'home-pomodoro', domain: 'home', name: '番茄钟', desc: '25 分钟专注计时', w: 4, h: 3, minW: 3, minH: 3, mount: mountPomodoro },
+  {
+    id: 'home-clock', domain: 'home', name: '时钟', desc: '当前时间与日期', w: 3, h: 2, minW: 3, minH: 2, mount: mountClock,
+    settings: [
+      { key: 'h24', label: '24 小时制', type: 'toggle', default: true },
+      { key: 'seconds', label: '显示秒', type: 'toggle', default: true },
+      { key: 'date', label: '显示日期', type: 'toggle', default: true },
+    ],
+  },
+  {
+    id: 'home-pomodoro', domain: 'home', name: '番茄钟', desc: '专注计时', w: 4, h: 3, minW: 3, minH: 3, mount: mountPomodoro,
+    settings: [
+      { key: 'focusMin', label: '专注分钟', type: 'number', default: 25, min: 5, max: 120, step: 5 },
+    ],
+  },
   { id: 'home-todo', domain: 'home', name: '待办', desc: '今日事项勾选与增删', w: 4, h: 3, minW: 3, minH: 3, mount: mountTodo },
   { id: 'home-note', domain: 'home', name: '速记', desc: '随手记下要点', w: 4, h: 3, minW: 3, minH: 2, mount: mountNote },
   { id: 'home-launch', domain: 'home', name: '快捷入口', desc: '直达各功能面板', w: 3, h: 2, minW: 3, minH: 2, mount: mountLaunch },
-  { id: 'home-overview', domain: 'home', name: '今日概览', desc: '阅读复习支出专注一览', w: 6, h: 2, minW: 4, minH: 2, mount: mountOverview },
-  { id: 'home-countdown', domain: 'home', name: '倒计时', desc: '目标日期剩余天数', w: 3, h: 2, minW: 3, minH: 2, mount: mountCountdown },
+  {
+    id: 'home-overview', domain: 'home', name: '今日概览', desc: '阅读复习支出专注一览', w: 6, h: 2, minW: 4, minH: 2, mount: mountOverview,
+    settings: [
+      { key: 'showMinutes', label: '阅读分钟', type: 'toggle', default: true },
+      { key: 'showDue', label: '今日到期', type: 'toggle', default: true },
+      { key: 'showSpent', label: '今日花费', type: 'toggle', default: true },
+      { key: 'showFocus', label: '今日专注', type: 'toggle', default: true },
+    ],
+  },
+  {
+    id: 'home-countdown', domain: 'home', name: '倒计时', desc: '目标日期剩余天数', w: 3, h: 2, minW: 3, minH: 2, mount: mountCountdown,
+    settings: [
+      { key: 'label', label: '目标名称', type: 'text', default: '', maxLength: 20, placeholder: '自定义目标' },
+      { key: 'date', label: '目标日期', type: 'date', default: '' },
+    ],
+  },
   { id: 'home-today', domain: 'home', name: '今日动静', desc: '今天的活动时间线', w: 4, h: 3, minW: 4, minH: 2, mount: mountToday },
 ];
