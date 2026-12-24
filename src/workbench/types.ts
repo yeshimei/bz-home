@@ -213,6 +213,8 @@ export interface ReviewSnap {
   decks: ReviewDeck[];
   /** 7 个数：本周每天复习量 */
   week: number[];
+  /** 未来几天到期预测（[0] = 今天）；未知给空数组 */
+  forecast: number[];
   /** 28 个数：近 28 天复习量 */
   heat: number[];
   flash: ReviewFlashCard[];

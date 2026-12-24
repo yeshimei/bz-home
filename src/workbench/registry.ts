@@ -2,7 +2,7 @@
  * bz home · 工作台 · 组件注册表
  * 五个域的组件定义汇总到一处；未知 id 永不注册。
  * ============================================================ */
-import type { Domain, WorkbenchWidgetDef } from './types';
+import type { Domain, PaidDomain, WorkbenchWidgetDef } from './types';
 import { READER_WIDGETS } from './widgets-reader';
 import { REVIEW_WIDGETS } from './widgets-review';
 import { BILL_WIDGETS } from './widgets-bill';
@@ -11,13 +11,21 @@ import { BZ_WIDGETS } from './widgets-bz';
 
 const DOMAIN_ORDER: Domain[] = ['reader', 'review', 'bill', 'home', 'bz'];
 
+/** 付费域组件：没检测到对应插件高级版 / 赞助人码时只显示带锁提示 */
+const PAID_DOMAINS: readonly Domain[] = ['reader', 'review', 'bill'];
+
+function withRequires(def: WorkbenchWidgetDef): WorkbenchWidgetDef {
+  if (def.requires || !PAID_DOMAINS.includes(def.domain)) return def;
+  return { ...def, requires: def.domain as PaidDomain };
+}
+
 export const ALL_WIDGETS: WorkbenchWidgetDef[] = [
   ...READER_WIDGETS,
   ...REVIEW_WIDGETS,
   ...BILL_WIDGETS,
   ...HOME_WIDGETS,
   ...BZ_WIDGETS,
-];
+].map(withRequires);
 
 const BY_ID = new Map<string, WorkbenchWidgetDef>();
 for (const def of ALL_WIDGETS) if (!BY_ID.has(def.id)) BY_ID.set(def.id, def);

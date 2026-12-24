@@ -214,6 +214,7 @@ export function emptyReviewSnap(status: SourceStatus = 'empty', message?: string
     reviewedToday: 0,
     decks: [],
     week: Array.from({ length: 7 }, () => 0),
+    forecast: [],
     heat: Array.from({ length: 28 }, () => 0),
     flash: [],
     cloze: [],
