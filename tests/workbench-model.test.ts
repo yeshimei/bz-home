@@ -810,7 +810,7 @@ describe('组件设置（widgetSettings）', () => {
         'demo-widget': { count: 6, label: '考研', h24: true, bad: { x: 1 } },
         '': { count: 1 },
         bogus: 'not-object',
-        'x'.repeat(60): { count: 1 },
+        ['x'.repeat(60)]: { count: 1 },
       },
     };
     const n = normalizeWorkbench(raw);
@@ -888,7 +888,8 @@ describe('默认布局预设（LAYOUT_PRESETS）', () => {
       'bz-belongings', 'bz-cinema', 'bz-knowledge',
     ]);
     for (const p of LAYOUT_PRESETS) {
-      if (p.id === 'classic') continue;
+      // classic 保留缺省，light 沿用原型轻装布局，其余至少含一个新组件
+      if (p.id === 'classic' || p.id === 'light') continue;
       expect(p.items.some((x) => fresh.has(x.id)), p.id).toBe(true);
     }
   });

@@ -638,7 +638,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     name: '专注模式',
     desc: '工具区全在上面，下面两张是读写主线',
     items: [
-      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'home-launch' }, { id: 'review-streak' },
+      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'home-launch' }, { id: 'review-today' },
       { id: 'home-pomodoro' }, { id: 'home-todo' }, { id: 'home-note' },
       { id: 'reader-continue' }, { id: 'review-flash' },
     ],
@@ -657,20 +657,20 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
   {
     id: 'exam',
     name: '备考冲刺',
-    desc: '计划、牌组、做题连成一条线，阅读目标在旁边盯着',
+    desc: '计划、到期预测、做题连成一条线，阅读目标在旁边盯着',
     items: [
-      { id: 'review-plan' }, { id: 'review-decks' }, { id: 'reader-goal' },
+      { id: 'review-plan' }, { id: 'review-forecast' }, { id: 'reader-goal' },
       { id: 'review-quiz' }, { id: 'review-due' }, { id: 'home-clock' },
-      { id: 'review-streak' }, { id: 'home-countdown' },
+      { id: 'review-today' }, { id: 'home-countdown' },
       { id: 'reader-continue' }, { id: 'review-flash' },
     ],
   },
   {
     id: 'ledger',
     name: '读写与账',
-    desc: '阅读、记账、日记同屏，一天的花销和想法都在这儿',
+    desc: '阅读进度、记账、日记同屏，一天的花销和想法都在这儿',
     items: [
-      { id: 'reader-continue' }, { id: 'bill-trend' },
+      { id: 'reader-progress' }, { id: 'bill-trend' },
       { id: 'bill-month' }, { id: 'home-overview' },
       { id: 'bill-quick-add' }, { id: 'bz-diary' }, { id: 'home-note' },
       { id: 'home-clock' }, { id: 'bill-budget' }, { id: 'home-countdown' }, { id: 'home-launch' },
@@ -679,11 +679,11 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
   {
     id: 'bz-tools',
     name: 'BZ 工具台',
-    desc: '备忘录、日记、影院、收藏、剪藏、归物与知识盒一屏收齐',
+    desc: '备忘录、日记、影院、收藏、剪藏、归物、知识盒与待办一屏收齐',
     items: [
       { id: 'bz-memo' }, { id: 'bz-diary' }, { id: 'bz-cinema' },
-      { id: 'bz-favorites' }, { id: 'bz-clipbook' }, { id: 'bz-belongings' },
-      { id: 'bz-knowledge' }, { id: 'home-clock' },
+      { id: 'bz-favorites' }, { id: 'bz-belongings' }, { id: 'home-todo' },
+      { id: 'bz-clipbook' }, { id: 'bz-knowledge' }, { id: 'home-clock' },
     ],
   },
 ];
