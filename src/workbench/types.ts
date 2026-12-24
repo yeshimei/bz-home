@@ -6,8 +6,27 @@
  * 组件、provider、网格视图、设置面板都只认这一份。
  * ============================================================ */
 
-/** 四个域：读书 / 复习 / 记账 / 首页（通用） */
-export type Domain = 'reader' | 'review' | 'bill' | 'home';
+/** 五个域：读书 / 复习 / 记账 / 首页（通用）/ BZ 工具（bz 本体） */
+export type Domain = 'reader' | 'review' | 'bill' | 'home' | 'bz';
+
+/** 付费域：组件要对应插件的「高级版 / 赞助人」才解锁 */
+export type PaidDomain = 'reader' | 'review' | 'bill';
+
+/** 某个付费插件的授权档位：free = 基础版（组件显示带锁提示） */
+export type EntitlementTier = 'free' | 'pro' | 'patron';
+
+/**
+ * 当前用户的授权态（工作台组件解锁用）：
+ * - patron：任一插件检测到赞助人码（或 bz home 本身是赞助人激活），全部付费域组件解锁
+ * - 各域 pro：该插件自己的高级版码有效
+ * - free：没检测到有效的高级版 / 赞助人码 → 该域组件显示带锁提示
+ */
+export interface WorkbenchEntitlement {
+  patron: boolean;
+  reader: EntitlementTier;
+  review: EntitlementTier;
+  bill: EntitlementTier;
+}
 
 /** 一份副本的三页 */
 export type PageId = 'entries' | 'timeline' | 'workspace';
@@ -26,12 +45,46 @@ export type SourceStatus = 'ok' | 'empty' | 'missing' | 'error';
 export interface WorkbenchItem {
   /** 实例 id，副本内唯一 */
   iid: string;
-  /** 小组件定义 id（38 个之一） */
+  /** 小组件定义 id（注册表里的某个组件） */
   id: string;
   /** 列宽 1–12（对齐 12 列栅格） */
   w: number;
   /** 行高 1–8 */
   h: number;
+}
+
+/** 一个组件设置项的值 */
+export type WidgetSettingValue = string | number | boolean;
+
+/** 组件设置值的集合（key 对应 WidgetSettingDef.key） */
+export type WidgetSettings = Record<string, WidgetSettingValue>;
+
+/** 某个组件上一次保存的设置（按组件 id 存放，作用于该组件的所有实例） */
+export type WidgetSettingsMap = Record<string, WidgetSettings>;
+
+/** 组件设置项的类型 */
+export type WidgetSettingType = 'toggle' | 'select' | 'number' | 'text' | 'date';
+
+export interface WidgetSettingOption {
+  label: string;
+  value: string;
+}
+
+/** 组件设置项定义：组件库 / 卡片菜单里的设置表单按这张表渲染 */
+export interface WidgetSettingDef {
+  key: string;
+  label: string;
+  type: WidgetSettingType;
+  /** 缺省值；类型必须与 type 匹配 */
+  default: WidgetSettingValue;
+  /** select 的候选值 */
+  options?: WidgetSettingOption[];
+  /** number 的取值范围与步长 */
+  min?: number;
+  max?: number;
+  step?: number;
+  placeholder?: string;
+  maxLength?: number;
 }
 
 export interface PageOrder {
@@ -59,6 +112,8 @@ export interface WorkbenchConfig {
   pages: { float: PageOrder; tab: PageOrder };
   single: Record<SingleFormKey, PageId>;
   triggers: Record<TriggerKey, TriggerConfig>;
+  /** 组件设置（按组件 id 存；缺省 = 全用各组件声明的 default） */
+  widgetSettings?: WidgetSettingsMap;
 }
 
 /* ---------------- 域数据快照 ---------------- */
@@ -245,11 +300,120 @@ export interface HomeSnap {
   diary: { written: boolean; words: number };
 }
 
+export interface BzMemoEntry {
+  id: string;
+  title: string;
+  scene: string;
+  priority: string;
+  /** YYYY-MM-DD 或空 */
+  due: string;
+  created: string;
+  overdue: boolean;
+}
+
+export interface BzDiaryDay {
+  /** YYYY-MM-DD */
+  date: string;
+  words: number;
+  title: string;
+}
+
+export interface BzFavoriteItem {
+  title: string;
+  type: string;
+  url: string;
+  created: string;
+}
+
+export interface BzClipRead {
+  title: string;
+  at: string;
+}
+
+export interface BzBelongingItem {
+  name: string;
+  category: string;
+  price: number;
+  date: string;
+}
+
+export interface BzBelongingCategory {
+  name: string;
+  count: number;
+  value: number;
+}
+
+export interface BzCinemaItem {
+  name: string;
+  /** want / doing / done */
+  group: string;
+  stars: number;
+  at: string;
+}
+
+export interface BzKnowledgeItem {
+  title: string;
+  uploader: string;
+  status: string;
+  created: string;
+}
+
+/** bz 本体（主插件）快照：备忘录 / 日记本 / 收藏本 / 剪藏本 / 归物本 / 影院 / 知识盒 */
+export interface BzSnap {
+  status: SourceStatus;
+  message?: string;
+  memo: {
+    open: number;
+    total: number;
+    overdue: number;
+    dueToday: number;
+    doneToday: number;
+    items: BzMemoEntry[];
+  };
+  diary: {
+    written: boolean;
+    words: number;
+    streak: number;
+    /** 近 7 天（旧 → 新） */
+    days: BzDiaryDay[];
+  };
+  favorites: {
+    total: number;
+    pinned: number;
+    recent: BzFavoriteItem[];
+  };
+  clipbook: {
+    readThisWeek: number;
+    readTotal: number;
+    secondsTotal: number;
+    recent: BzClipRead[];
+  };
+  belongings: {
+    total: number;
+    value: number;
+    recent: BzBelongingItem[];
+    categories: BzBelongingCategory[];
+  };
+  cinema: {
+    want: number;
+    doing: number;
+    done: number;
+    recent: BzCinemaItem[];
+  };
+  knowledge: {
+    pending: number;
+    done: number;
+    total: number;
+    recent: BzKnowledgeItem[];
+  };
+}
+
 export interface WorkbenchData {
   reader: ReaderSnap;
   review: ReviewSnap;
   bill: BillSnap;
   home: HomeSnap;
+  bz: BzSnap;
   loadedAt: number;
 }
 
@@ -296,6 +460,8 @@ export interface WidgetContext {
   onCleanup(fn: () => void): void;
   /** 让这张卡重挂载（局部刷新，不重画整格） */
   rerender(): void;
+  /** 本组件当前生效的设置（声明里的 default 与用户保存值合并后的结果） */
+  settings: WidgetSettings;
 }
 
 export interface WorkbenchWidgetDef {
@@ -308,6 +474,13 @@ export interface WorkbenchWidgetDef {
   h: number;
   minW: number;
   minH: number;
+  /**
+   * 需要哪个付费插件的高级版 / 赞助人授权。
+   * 免费用户（未检测到高级版码或赞助人码）看到带锁提示，不渲染组件内容。
+   */
+  requires?: PaidDomain;
+  /** 可调设置项；没有就不进设置入口（不是所有组件都需要） */
+  settings?: WidgetSettingDef[];
   mount(ctx: WidgetContext): void;
 }
 

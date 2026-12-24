@@ -10,8 +10,13 @@ import type {
   SingleFormKey,
   TriggerConfig,
   TriggerKey,
+  WidgetSettingDef,
+  WidgetSettingValue,
+  WidgetSettings,
+  WidgetSettingsMap,
   WorkbenchConfig,
   WorkbenchItem,
+  WorkbenchWidgetDef,
 } from './types';
 
 /** 布局 schema 版本。v1（无版本字段 / schema < 2）是旧 ROW_H=76 的大卡体系 */
@@ -39,16 +44,21 @@ export const TRIGGER_NAME: Record<TriggerKey, string> = {
   'edge-right': '右贴边',
 };
 
-/** 38 个组件 id（顺序即画廊里的顺序：读书 → 复习 → 记账 → 首页） */
+/** 组件 id（顺序即画廊里的顺序：读书 → 复习 → 记账 → 首页 → BZ 工具） */
 export const WIDGET_IDS: readonly string[] = [
   'reader-continue', 'reader-goal', 'reader-shelf', 'reader-highlight', 'reader-heat',
   'reader-stats', 'reader-tts', 'reader-search', 'reader-bookmarks', 'reader-ai',
+  'reader-progress', 'reader-milestone',
   'review-due', 'review-plan', 'review-decks', 'review-flash', 'review-cloze',
   'review-quiz', 'review-streak', 'review-heat', 'review-newcard', 'review-retention',
+  'review-forecast', 'review-today', 'review-ratings',
   'bill-month', 'bill-quick-add', 'bill-donut', 'bill-trend', 'bill-budget',
   'bill-pending', 'bill-recent', 'bill-today', 'bill-top', 'bill-import',
+  'bill-cashflow', 'bill-pace',
   'home-clock', 'home-pomodoro', 'home-todo', 'home-note', 'home-launch',
   'home-overview', 'home-countdown', 'home-today',
+  'bz-memo', 'bz-diary', 'bz-favorites', 'bz-clipbook', 'bz-belongings',
+  'bz-cinema', 'bz-knowledge',
 ];
 
 export const MAX_ITEMS = 40;
@@ -63,7 +73,7 @@ export interface WidgetSizeSpec {
 }
 
 /**
- * 38 个组件的默认尺寸与最小尺寸（12 列栅格；ROW_H 58 / GAP 12）。
+ * 全部组件的默认尺寸与最小尺寸（12 列栅格；ROW_H 58 / GAP 12）。
  * 与 widgets-*.ts 的定义表同值，tests/workbench-model.test.ts 有一条断言守住两边不漂移。
  */
 export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
@@ -77,6 +87,8 @@ export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
   'reader-search': { w: 4, h: 3, minW: 3, minH: 2 },
   'reader-bookmarks': { w: 4, h: 3, minW: 3, minH: 2 },
   'reader-ai': { w: 4, h: 3, minW: 3, minH: 2 },
+  'reader-progress': { w: 6, h: 3, minW: 4, minH: 2 },
+  'reader-milestone': { w: 4, h: 2, minW: 3, minH: 2 },
   'review-due': { w: 3, h: 2, minW: 3, minH: 2 },
   'review-plan': { w: 4, h: 3, minW: 4, minH: 2 },
   'review-decks': { w: 4, h: 3, minW: 4, minH: 2 },
@@ -87,6 +99,9 @@ export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
   'review-heat': { w: 4, h: 3, minW: 3, minH: 2 },
   'review-newcard': { w: 4, h: 3, minW: 3, minH: 3 },
   'review-retention': { w: 4, h: 3, minW: 3, minH: 2 },
+  'review-forecast': { w: 4, h: 3, minW: 3, minH: 2 },
+  'review-today': { w: 3, h: 2, minW: 3, minH: 2 },
+  'review-ratings': { w: 4, h: 3, minW: 3, minH: 2 },
   'bill-month': { w: 6, h: 2, minW: 4, minH: 2 },
   'bill-quick-add': { w: 4, h: 3, minW: 4, minH: 3 },
   'bill-donut': { w: 4, h: 3, minW: 4, minH: 3 },
@@ -97,6 +112,8 @@ export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
   'bill-today': { w: 3, h: 2, minW: 3, minH: 2 },
   'bill-top': { w: 3, h: 3, minW: 3, minH: 3 },
   'bill-import': { w: 4, h: 3, minW: 4, minH: 3 },
+  'bill-cashflow': { w: 4, h: 2, minW: 3, minH: 2 },
+  'bill-pace': { w: 4, h: 3, minW: 3, minH: 2 },
   'home-clock': { w: 3, h: 2, minW: 3, minH: 2 },
   'home-pomodoro': { w: 4, h: 3, minW: 3, minH: 3 },
   'home-todo': { w: 4, h: 3, minW: 3, minH: 3 },
@@ -105,6 +122,13 @@ export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
   'home-overview': { w: 6, h: 2, minW: 4, minH: 2 },
   'home-countdown': { w: 3, h: 2, minW: 3, minH: 2 },
   'home-today': { w: 4, h: 3, minW: 4, minH: 2 },
+  'bz-memo': { w: 4, h: 3, minW: 3, minH: 2 },
+  'bz-diary': { w: 4, h: 3, minW: 3, minH: 2 },
+  'bz-favorites': { w: 4, h: 3, minW: 3, minH: 2 },
+  'bz-clipbook': { w: 4, h: 2, minW: 3, minH: 2 },
+  'bz-belongings': { w: 4, h: 3, minW: 3, minH: 2 },
+  'bz-cinema': { w: 4, h: 3, minW: 3, minH: 2 },
+  'bz-knowledge': { w: 4, h: 2, minW: 3, minH: 2 },
 };
 
 /**
@@ -154,6 +178,13 @@ export function sizeOf(id: string, fallback: WidgetSizeSpec = { w: 4, h: 3, minW
   return WIDGET_SIZES[id] ?? fallback;
 }
 
+function copySettingsMap(map: WidgetSettingsMap | undefined): WidgetSettingsMap {
+  const out: WidgetSettingsMap = {};
+  if (!map) return out;
+  for (const [id, vals] of Object.entries(map)) out[id] = { ...vals };
+  return out;
+}
+
 /** 深拷贝一份配置，避免调用方改到缺省常量 */
 export function cloneWorkbench(cfg: WorkbenchConfig): WorkbenchConfig {
   const triggers = {} as Record<TriggerKey, TriggerConfig>;
@@ -164,6 +195,7 @@ export function cloneWorkbench(cfg: WorkbenchConfig): WorkbenchConfig {
     pages: { float: copyOrder(cfg.pages.float), tab: copyOrder(cfg.pages.tab) },
     single: { ...cfg.single },
     triggers,
+    widgetSettings: copySettingsMap(cfg.widgetSettings),
   };
 }
 
@@ -187,6 +219,7 @@ export function defaultWorkbench(): WorkbenchConfig {
       single: { ...DEFAULT_SINGLE },
       triggers: DEFAULT_TRIGGERS,
     }).triggers,
+    widgetSettings: {},
   };
 }
 
@@ -271,6 +304,7 @@ export function normalizeWorkbench(raw: unknown, knownIds: ReadonlySet<string> =
   }
 
   out.schema = WB_SCHEMA;
+  out.widgetSettings = normalizeWidgetSettings(src.widgetSettings);
   return out;
 }
 
@@ -442,6 +476,248 @@ export function triggerOpens(kind: 'float' | 'tab' | 'left' | 'right' | 'edge-le
   if (kind === 'tab') return ['workspace'];
   if (kind === 'float') return visiblePages(cfg, 'float');
   return [singlePageFor(cfg, kind)];
+}
+
+/* ---------------- 组件设置 ---------------- */
+
+function coerceSetting(f: WidgetSettingDef, v: unknown): WidgetSettingValue {
+  switch (f.type) {
+    case 'toggle': {
+      if (v === true || v === 'true') return true;
+      if (v === false || v === 'false') return false;
+      return f.default === true;
+    }
+    case 'number': {
+      const raw = typeof v === 'number' && Number.isFinite(v)
+        ? v
+        : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))
+          ? Number(v)
+          : Number(f.default);
+      const lo = typeof f.min === 'number' ? f.min : -Infinity;
+      const hi = typeof f.max === 'number' ? f.max : Infinity;
+      let x = Math.min(hi, Math.max(lo, Number.isFinite(raw) ? raw : Number(f.default) || 0));
+      const step = typeof f.step === 'number' && f.step > 0 ? f.step : 0;
+      if (step) {
+        const base = typeof f.min === 'number' ? f.min : 0;
+        x = Math.round((x - base) / step) * step + base;
+      }
+      return Math.round(x * 1000) / 1000;
+    }
+    case 'select': {
+      const s = typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+      const opts = f.options ?? [];
+      return opts.some((o) => o.value === s) ? s : String(f.default);
+    }
+    case 'date': {
+      const s = typeof v === 'string' ? v.trim() : '';
+      return /^\d{4}-\d{2}-\d{2}$/.test(s) || s === '' ? s : String(f.default ?? '');
+    }
+    case 'text':
+    default: {
+      const s = typeof v === 'string' ? v.trim() : '';
+      const fallback = typeof f.default === 'string' ? f.default : '';
+      const max = typeof f.maxLength === 'number' && f.maxLength > 0 ? f.maxLength : 40;
+      return (s || fallback).slice(0, max);
+    }
+  }
+}
+
+/** 收集一份落盘设置里合法可留的键值（脏值丢弃，防手改把配置撑爆） */
+export function normalizeWidgetSettings(raw: unknown): WidgetSettingsMap {
+  const out: WidgetSettingsMap = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  let n = 0;
+  for (const [id, vals] of Object.entries(raw as Record<string, unknown>)) {
+    if (n >= 80) break;
+    if (!id || id.length > 48 || !vals || typeof vals !== 'object' || Array.isArray(vals)) continue;
+    const rec: WidgetSettings = {};
+    let m = 0;
+    for (const [k, v] of Object.entries(vals as Record<string, unknown>)) {
+      if (m >= 24) break;
+      if (!k || k.length > 40) continue;
+      if (typeof v === 'string') { rec[k] = v.slice(0, 200); m += 1; } else if (typeof v === 'number' && Number.isFinite(v)) { rec[k] = v; m += 1; } else if (typeof v === 'boolean') { rec[k] = v; m += 1; }
+    }
+    if (m > 0) { out[id] = rec; n += 1; }
+  }
+  return out;
+}
+
+/** 某组件当前生效的设置：声明里的 default 打底，落盘值逐项校验后覆盖 */
+export function widgetSettingsOf(
+  cfg: WorkbenchConfig,
+  def: Pick<WorkbenchWidgetDef, 'id' | 'settings'>,
+): WidgetSettings {
+  const out: WidgetSettings = {};
+  const fields = def.settings ?? [];
+  if (!fields.length) return out;
+  const saved = cfg.widgetSettings?.[def.id];
+  for (const f of fields) {
+    const v = saved && Object.prototype.hasOwnProperty.call(saved, f.key) ? saved[f.key] : f.default;
+    out[f.key] = coerceSetting(f, v);
+  }
+  return out;
+}
+
+/** 改一个组件的一个设置项（返回新配置；不原地改） */
+export function setWidgetSetting(
+  cfg: WorkbenchConfig,
+  widgetId: string,
+  key: string,
+  value: WidgetSettingValue,
+): WorkbenchConfig {
+  if (!widgetId || !key) return cfg;
+  const next = cloneWorkbench(cfg);
+  const cur = { ...((next.widgetSettings ?? {})[widgetId] ?? {}) };
+  cur[key] = typeof value === 'string' ? value.slice(0, 200) : value;
+  next.widgetSettings = { ...(next.widgetSettings ?? {}), [widgetId]: cur };
+  return next;
+}
+
+/** 清掉某个组件的全部设置（回到声明里的 default） */
+export function resetWidgetSettings(cfg: WorkbenchConfig, widgetId: string): WorkbenchConfig {
+  if (!cfg.widgetSettings || !Object.prototype.hasOwnProperty.call(cfg.widgetSettings, widgetId)) return cfg;
+  const next = cloneWorkbench(cfg);
+  const copy = { ...(next.widgetSettings ?? {}) };
+  delete copy[widgetId];
+  next.widgetSettings = copy;
+  return next;
+}
+
+/* ---------------- 默认布局（预设） ---------------- */
+
+export interface LayoutPresetItem {
+  id: string;
+  /** 缺省取 WIDGET_SIZES 的默认尺寸 */
+  w?: number;
+  h?: number;
+}
+
+export interface LayoutPreset {
+  id: string;
+  name: string;
+  desc: string;
+  items: readonly LayoutPresetItem[];
+}
+
+/**
+ * 8 套默认布局：不再分免费 / 赞助人，谁都能一键套用；
+ * 含付费插件组件的布局，免费用户套用后由组件自己显示带锁提示。
+ */
+export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
+  {
+    id: 'classic',
+    name: '经典',
+    desc: '读书、复习、记账与日常工具各就各位',
+    items: [
+      { id: 'reader-continue' }, { id: 'review-flash' },
+      { id: 'home-clock' }, { id: 'review-due' }, { id: 'bill-month' },
+      { id: 'bill-quick-add' }, { id: 'bill-donut' }, { id: 'home-todo' },
+      { id: 'home-today' }, { id: 'home-note' }, { id: 'reader-goal' },
+    ],
+  },
+  {
+    id: 'light',
+    name: '轻装上阵',
+    desc: '待办、速记、番茄钟打头，时钟与倒计时压阵',
+    items: [
+      { id: 'home-todo' }, { id: 'home-pomodoro' }, { id: 'home-note' },
+      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'home-launch' }, { id: 'review-due' },
+    ],
+  },
+  {
+    id: 'record',
+    name: '记录与回顾',
+    desc: '速记与待办当主角，日记和今日花费各留一格',
+    items: [
+      { id: 'home-note' }, { id: 'home-todo' }, { id: 'bz-diary' },
+      { id: 'home-clock' }, { id: 'home-launch' }, { id: 'home-countdown' }, { id: 'bill-today' },
+    ],
+  },
+  {
+    id: 'focus',
+    name: '专注模式',
+    desc: '工具区全在上面，下面两张是读写主线',
+    items: [
+      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'home-launch' }, { id: 'review-streak' },
+      { id: 'home-pomodoro' }, { id: 'home-todo' }, { id: 'home-note' },
+      { id: 'reader-continue' }, { id: 'review-flash' },
+    ],
+  },
+  {
+    id: 'allday',
+    name: '全天候',
+    desc: '上午待办与番茄钟，白天读书复习，晚上记账写日记',
+    items: [
+      { id: 'home-todo' }, { id: 'home-pomodoro' }, { id: 'bz-diary' },
+      { id: 'reader-continue' }, { id: 'review-flash' },
+      { id: 'home-clock' }, { id: 'review-due' }, { id: 'home-launch' }, { id: 'home-countdown' },
+      { id: 'bill-month' }, { id: 'home-overview' },
+    ],
+  },
+  {
+    id: 'exam',
+    name: '备考冲刺',
+    desc: '计划、牌组、做题连成一条线，阅读目标在旁边盯着',
+    items: [
+      { id: 'review-plan' }, { id: 'review-decks' }, { id: 'reader-goal' },
+      { id: 'review-quiz' }, { id: 'review-due' }, { id: 'home-clock' },
+      { id: 'review-streak' }, { id: 'home-countdown' },
+      { id: 'reader-continue' }, { id: 'review-flash' },
+    ],
+  },
+  {
+    id: 'ledger',
+    name: '读写与账',
+    desc: '阅读、记账、日记同屏，一天的花销和想法都在这儿',
+    items: [
+      { id: 'reader-continue' }, { id: 'bill-trend' },
+      { id: 'bill-month' }, { id: 'home-overview' },
+      { id: 'bill-quick-add' }, { id: 'bz-diary' }, { id: 'home-note' },
+      { id: 'home-clock' }, { id: 'bill-budget' }, { id: 'home-countdown' }, { id: 'home-launch' },
+    ],
+  },
+  {
+    id: 'bz-tools',
+    name: 'BZ 工具台',
+    desc: '备忘录、日记、影院、收藏、剪藏、归物与知识盒一屏收齐',
+    items: [
+      { id: 'bz-memo' }, { id: 'bz-diary' }, { id: 'bz-cinema' },
+      { id: 'bz-favorites' }, { id: 'bz-clipbook' }, { id: 'bz-belongings' },
+      { id: 'bz-knowledge' }, { id: 'home-clock' },
+    ],
+  },
+];
+
+export function layoutPreset(id: string): LayoutPreset | undefined {
+  return LAYOUT_PRESETS.find((p) => p.id === id);
+}
+
+/** 预设展开成组件清单（iid 从 w1 起；未知 / 查不到尺寸的跳过） */
+export function presetItems(preset: LayoutPreset): WorkbenchItem[] {
+  const out: WorkbenchItem[] = [];
+  for (const it of preset.items) {
+    const size = WIDGET_SIZES[it.id];
+    if (!size || !WIDGET_IDS.includes(it.id)) continue;
+    if (out.length >= MAX_ITEMS) break;
+    out.push({
+      iid: 'w' + (out.length + 1),
+      id: it.id,
+      w: clamp(it.w ?? size.w, 1, MAX_W),
+      h: clamp(it.h ?? size.h, 1, MAX_H),
+    });
+  }
+  return out;
+}
+
+/** 套用一套默认布局：只换组件清单（id / 尺寸 / 顺序），页面编排、入口行为与组件设置不动 */
+export function applyPreset(cfg: WorkbenchConfig, presetId: string): WorkbenchConfig {
+  const preset = layoutPreset(presetId);
+  if (!preset) return cfg;
+  const items = presetItems(preset);
+  if (!items.length) return cfg;
+  const next = cloneWorkbench(cfg);
+  next.items = items;
+  return next;
 }
 
 export { DEFAULT_SINGLE, DEFAULT_TRIGGERS, DEFAULT_ITEMS };

@@ -1238,11 +1238,14 @@ export default class BzHomePlugin extends Plugin {
       toast: (msg) => new Notice(msg),
       log: (domain, text) => this.workbenchLog(copy.id, domain, text),
       openUrl: (url) => { void this.openExternal(url); },
+      // 赞助人码跨插件通用：bz home 自身是赞助人激活时，三域付费组件一律解锁
+      patron: () => this.activationInfo()?.kind === 'patron',
     });
     const wbBridge: WorkbenchBridge = {
       config: () => this.workbenchConfig(copy.id),
       service: wbService,
       onChange: (next) => this.applyWorkbench(copy.id, next),
+      entitlement: () => wbService.entitlement(),
       openSettings: () => paper.openSettings('workbench'),
       openPicker: () => this.copies.get(copy.id)?.panel.openWorkbenchPicker(),
       onEditChange: (on) => this.copies.get(copy.id)?.panel.syncWorkbenchEditing(on),

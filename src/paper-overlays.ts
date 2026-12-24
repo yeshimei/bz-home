@@ -38,12 +38,14 @@ import {
   TRIGGER_KEYS,
   TRIGGER_NAME,
   MAX_ITEMS,
+  applyPreset,
   removeItem,
   resetItems,
   setPageOrder,
   setSingle,
   setTrigger,
   togglePage,
+  LAYOUT_PRESETS,
 } from './workbench/model';
 import type {
   PageId,
@@ -1530,7 +1532,18 @@ export class PaperOverlay {
         <button type="button" data-wb-chip-remove="${it.iid}" aria-label="${t('移除')}">×</button></span>`;
     }).join('');
 
+    // 默认布局：不再分免费 / 赞助人，谁都能一键套用（付费组件由组件自己显示带锁提示）
+    const presetSig = cfg.items.map((it) => it.id).join(',');
+    const presetRows = LAYOUT_PRESETS.map((p) => {
+      const active = p.items.map((x) => x.id).join(',') === presetSig;
+      return `<div class="bzhm-wb-set-preset${active ? ' is-on' : ''}">
+        <div class="bzhm-wb-set-preset-l"><b>${escapeHtml(p.name)}</b>${active ? `<em>${escapeHtml(t('当前'))}</em>` : ''}<span>${escapeHtml(p.desc)}</span></div>
+        <button type="button" class="bzhm-mdl-btn" data-wb-preset="${escapeHtml(p.id)}">${t('应用')}</button>
+      </div>`;
+    }).join('');
+
     return `<div class="bzhm-wb-set">
+      <div class="bzhm-set-group"><h5>${t('默认布局')}</h5><div class="bzhm-wb-set-presets">${presetRows}</div></div>
       <div class="bzhm-set-group"><h5>${t('页面编排')}</h5>${orderGroups}</div>
       <div class="bzhm-set-group"><h5>${t('单页')}</h5>${singleRows}</div>
       <div class="bzhm-set-group"><h5>${t('入口行为')}</h5>${triggerRows}</div>
@@ -1946,6 +1959,12 @@ export class PaperOverlay {
     if (target.closest('[data-wb-reset]')) {
       const bridge = this.wbBridge();
       if (bridge) this.wbCommit(resetItems(bridge.config()));
+      return;
+    }
+    const presetBtn = target.closest<HTMLElement>('[data-wb-preset]');
+    if (presetBtn) {
+      const bridge = this.wbBridge();
+      if (bridge) this.wbCommit(applyPreset(bridge.config(), presetBtn.dataset.wbPreset || ''));
       return;
     }
     const tab = target.closest<HTMLElement>('[data-set-tab]');

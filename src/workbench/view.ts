@@ -7,9 +7,13 @@
  * 类名一律 bzhm- 前缀；弹层 z-index 高于面板与宿主。
  * ============================================================ */
 import type {
+  PaidDomain,
   WidgetContext,
+  WidgetSettingDef,
+  WidgetSettingValue,
   WorkbenchConfig,
   WorkbenchData,
+  WorkbenchEntitlement,
   WorkbenchItem,
   WorkbenchWidgetDef,
 } from './types';
@@ -23,9 +27,13 @@ import {
   MAX_W,
   moveItem,
   removeItem,
+  resetWidgetSettings,
   resizeItem,
+  setWidgetSetting,
+  widgetSettingsOf,
 } from './model';
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS, galleryWidgets, widgetDef } from './registry';
+import { LOCK_PLUGIN_NAME, isWidgetLocked } from './entitlement';
 import type { WorkbenchService } from './service';
 import { setHtml } from '../ui/dom';
 
@@ -34,6 +42,8 @@ export interface WorkbenchBridge {
   config(): WorkbenchConfig;
   service: WorkbenchService;
   onChange(next: WorkbenchConfig): void;
+  /** 当前授权态（组件解锁用）；缺省回落到 service.entitlement() */
+  entitlement?(): WorkbenchEntitlement;
   /** 打开本副本的工作台设置页（可选） */
   openSettings?(): void;
   /** 打开组件库画廊（可选） */
@@ -56,10 +66,11 @@ interface MountedWidget {
 export const ROW_H = 58;
 export const GAP = 12;
 
-type MenuAct = 'expand' | 'grow' | 'shrink' | 'duplicate' | 'remove';
+type MenuAct = 'expand' | 'settings' | 'grow' | 'shrink' | 'duplicate' | 'remove';
 
 const MENU_ITEMS: Array<{ act: MenuAct; label: string; danger?: boolean; sep?: boolean }> = [
   { act: 'expand', label: '放大查看' },
+  { act: 'settings', label: '设置', sep: true },
   { act: 'grow', label: '放大', sep: true },
   { act: 'shrink', label: '缩小' },
   { act: 'duplicate', label: '复制', sep: true },
@@ -79,6 +90,24 @@ const HANDLE_SVG = '<svg width="12" height="12" viewBox="0 0 12 12" fill="curren
   + '<circle cx="3.5" cy="3" r="1"/><circle cx="8.5" cy="3" r="1"/>'
   + '<circle cx="3.5" cy="6" r="1"/><circle cx="8.5" cy="6" r="1"/>'
   + '<circle cx="3.5" cy="9" r="1"/><circle cx="8.5" cy="9" r="1"/></svg>';
+
+const LOCK_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+const GEAR_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.22.62.81 1.03 1.47 1.03H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.41-1.51.97z"/></svg>';
+
+/** 带锁提示：免费用户（没检测到高级版 / 赞助人码）看到的就是这一块 */
+function lockHtml(def: WorkbenchWidgetDef): string {
+  const req = def.requires;
+  if (!req) return '';
+  const plugin = LOCK_PLUGIN_NAME[req];
+  return `<div class="bzhm-wb-lock" data-wb-lock="${escapeHtml(req)}" role="note" aria-label="${escapeHtml(`${plugin} 高级版或成为赞助人解锁`)}">
+      <span class="bzhm-wb-lock-ic" aria-hidden="true">${LOCK_SVG}</span>
+      <div class="bzhm-wb-lock-t">${escapeHtml(plugin)} 高级版</div>
+      <div class="bzhm-wb-lock-s">或成为赞助人解锁</div>
+    </div>`;
+}
 
 export class WorkbenchView {
   private host: HTMLElement;
@@ -110,6 +139,10 @@ export class WorkbenchView {
   /* 放大查看 */
   private expandLayer: HTMLElement | null = null;
   private expandMounted: MountedWidget | null = null;
+
+  /* 组件设置弹层 */
+  private settingsLayer: HTMLElement | null = null;
+  private settingsWidgetId = '';
 
   private onDocKeyBound = (e: KeyboardEvent): void => this.onDocKey(e);
 
@@ -143,6 +176,7 @@ export class WorkbenchView {
     root.addEventListener('drop', (e) => this.onDrop(e));
     root.addEventListener('dragend', (e) => this.onDragEnd(e));
     root.addEventListener('pointerdown', (e) => this.onResizeStart(e));
+    document.addEventListener('keydown', this.onDocKeyBound, true);
 
     this.unsub = this.bridge.service.subscribe((data) => {
       this.data = data;
@@ -187,12 +221,14 @@ export class WorkbenchView {
     if (this.disposed) return;
     this.disposed = true;
     this.closeCardMenu();
+    this.closeWidgetSettings();
     this.closePicker();
     this.closeExpand();
     this.ro?.disconnect();
     this.ro = null;
     this.unsub?.();
     this.unsub = null;
+    document.removeEventListener('keydown', this.onDocKeyBound, true);
     this.cleanupMounted();
     this.host.replaceChildren();
     this.root = null;
@@ -305,10 +341,30 @@ export class WorkbenchView {
       },
       onCleanup: (fn) => mounted.cleanups.push(fn),
       rerender: opts.rerender,
+      settings: widgetSettingsOf(this.cfg, mounted.def),
     };
   }
 
+  /** 当前授权态：优先 bridge 注入，其次 service 自己读到的 */
+  private entitlement(): WorkbenchEntitlement {
+    if (this.bridge.entitlement) return this.bridge.entitlement();
+    return this.bridge.service.entitlement();
+  }
+
+  private lockedFor(def: WorkbenchWidgetDef): boolean {
+    return isWidgetLocked(def, this.entitlement());
+  }
+
   private mountInto(mounted: MountedWidget, opts: { rerender: () => void }): void {
+    // 免费用户 + 没检测到对应插件的高级版 / 赞助人码 → 只显示带锁提示，不挂载组件
+    if (this.lockedFor(mounted.def)) {
+      mounted.card.classList.add('is-locked');
+      if (mounted.def.requires) mounted.card.dataset.locked = mounted.def.requires;
+      setHtml(mounted.bd, lockHtml(mounted.def));
+      return;
+    }
+    mounted.card.classList.remove('is-locked');
+    delete mounted.card.dataset.locked;
     mounted.ctx = this.makeCtx(mounted, opts);
     try {
       mounted.def.mount(mounted.ctx);
@@ -425,6 +481,9 @@ export class WorkbenchView {
       case 'expand':
         this.openExpand(card, item, def);
         break;
+      case 'settings':
+        if (def?.settings?.length) this.openWidgetSettings(item.id);
+        break;
       default:
         break;
     }
@@ -434,6 +493,13 @@ export class WorkbenchView {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as HTMLElement;
+    const lock = target.closest<HTMLElement>('[data-wb-lock]');
+    if (lock) {
+      const req = lock.dataset.wbLock as PaidDomain | undefined;
+      const name = req ? LOCK_PLUGIN_NAME[req] : '';
+      if (name) this.bridge.service.toast?.(`${name} 高级版或赞助人码可解锁`);
+      return;
+    }
     if (target.closest('[data-pick-open]')) {
       this.openPicker();
       return;
@@ -502,7 +568,9 @@ export class WorkbenchView {
     const menu = createDiv({ cls: 'bzhm-wb-menu' });
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', `${def?.name ?? item.id} 操作`);
-    setHtml(menu, MENU_ITEMS.map((m) => {
+    // 「设置」只在组件声明了设置项时出现：不是所有组件都需要
+    const menuItems = MENU_ITEMS.filter((m) => m.act !== 'settings' || (def?.settings?.length ?? 0) > 0);
+    setHtml(menu, menuItems.map((m) => {
       const disabled = (m.act === 'grow' && !canGrow) || (m.act === 'shrink' && !canShrink) || (m.act === 'duplicate' && !canDup);
       return `${m.sep ? '<div class="bzhm-wb-menu-sep" role="separator"></div>' : ''}`
         + `<button type="button" class="bzhm-wb-menu-item${m.danger ? ' is-danger' : ''}" role="menuitem" data-wb-menu-act="${m.act}"${disabled ? ' disabled aria-disabled="true"' : ''}>${escapeHtml(m.label)}</button>`;
@@ -775,7 +843,6 @@ export class WorkbenchView {
     layer.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('[data-expand-close]')) this.closeExpand();
     });
-    document.addEventListener('keydown', this.onDocKeyBound);
   }
 
   private expandItem: WorkbenchItem | null = null;
@@ -797,7 +864,6 @@ export class WorkbenchView {
     this.expandDef = null;
     this.expandLayer?.remove();
     this.expandLayer = null;
-    document.removeEventListener('keydown', this.onDocKeyBound);
   }
 
   /* ---------------- 组件库（真实 widget 预览） ---------------- */
@@ -837,6 +903,8 @@ export class WorkbenchView {
         }
         return;
       }
+      const set = target.closest<HTMLButtonElement>('[data-pick-set]');
+      if (set) { this.openWidgetSettings(set.dataset.pickSet || ''); return; }
       const add = target.closest<HTMLButtonElement>('[data-pick-add]');
       if (add && !add.disabled) this.addWidget(add.dataset.pickAdd || '');
     });
@@ -857,7 +925,6 @@ export class WorkbenchView {
     this.cleanupPreviews();
     this.pickerLayer?.remove();
     this.pickerLayer = null;
-    document.removeEventListener('keydown', this.onDocKeyBound, true);
   }
 
   private addWidget(id: string): void {
@@ -960,6 +1027,7 @@ export class WorkbenchView {
         <span class="bzhm-wb-dot"></span>
         <span class="bzhm-wb-pick-name">${escapeHtml(def.name)}</span>
         <span class="bzhm-wb-pick-size">${def.w}×${def.h}</span>
+        ${def.settings?.length ? `<button type="button" class="bzhm-wb-pick-set" data-pick-set="${escapeHtml(def.id)}" aria-label="${escapeHtml(`${def.name} 设置`)}" title="${escapeHtml('设置')}">${GEAR_SVG}</button>` : ''}
         ${badge}`);
       tile.appendChild(foot);
       frag.appendChild(tile);
@@ -983,9 +1051,143 @@ export class WorkbenchView {
     }
   }
 
+  /* ---------------- 组件设置弹层 ---------------- */
+
+  /** 打开某个组件的设置弹层（组件库齿轮 / 卡片菜单「设置」） */
+  openWidgetSettings(widgetId: string): void {
+    const def = widgetDef(widgetId);
+    if (!def?.settings?.length) return;
+    this.closeCardMenu(false);
+    this.closeWidgetSettings();
+    const layer = createDiv({ cls: 'bzhm-wb-wset-layer' });
+    setHtml(layer, `
+      <div class="bzhm-wb-wset-scrim" data-wset-close></div>
+      <div class="bzhm-wb-wset" role="dialog" aria-modal="true" aria-label="${escapeHtml(`${def.name} 设置`)}" data-domain="${escapeHtml(def.domain)}" data-id="${escapeHtml(def.id)}">
+        <header class="bzhm-wb-wset-hd">
+          <span class="bzhm-wb-dot"></span>
+          <span class="bzhm-wb-wset-name">${escapeHtml(def.name)}</span>
+          <button type="button" class="bzhm-wb-x" data-wset-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
+        </header>
+        <div class="bzhm-wb-wset-bd" data-wset-body></div>
+        <footer class="bzhm-wb-wset-ft">
+          <button type="button" class="bzhm-wb-btn" data-wset-reset>${escapeHtml('恢复默认')}</button>
+          <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wset-close>${escapeHtml('完成')}</button>
+        </footer>
+      </div>`);
+    document.body.appendChild(layer);
+    this.settingsLayer = layer;
+    this.settingsWidgetId = def.id;
+    layer.addEventListener('click', (e) => this.onSettingsClick(e));
+    layer.addEventListener('change', (e) => this.onSettingsChange(e));
+    this.renderSettingsForm();
+    layer.querySelector<HTMLElement>('.bzhm-wb-x')?.focus({ preventScroll: true });
+  }
+
+  closeWidgetSettings(): void {
+    if (!this.settingsLayer) return;
+    this.settingsLayer.remove();
+    this.settingsLayer = null;
+    this.settingsWidgetId = '';
+  }
+
+  private renderSettingsForm(): void {
+    const layer = this.settingsLayer;
+    const def = widgetDef(this.settingsWidgetId);
+    const body = layer?.querySelector<HTMLElement>('[data-wset-body]');
+    if (!layer || !def || !body) return;
+    const vals = widgetSettingsOf(this.cfg, def);
+    setHtml(body, (def.settings ?? []).map((f) => this.settingRowHtml(f, vals[f.key])).join(''));
+  }
+
+  private settingRowHtml(f: WidgetSettingDef, v: WidgetSettingValue): string {
+    const label = `<span class="bzhm-wb-wset-lab">${escapeHtml(f.label)}</span>`;
+    if (f.type === 'toggle') {
+      const on = v === true;
+      return `<div class="bzhm-wb-wset-row">${label}<button type="button" class="bzhm-wb-sw${on ? ' is-on' : ''}" role="switch" aria-checked="${on}" aria-label="${escapeHtml(f.label)}" data-wset-tog="${escapeHtml(f.key)}"><i></i></button></div>`;
+    }
+    if (f.type === 'select') {
+      const cur = String(v);
+      const segs = (f.options ?? []).map((o) => `<button type="button" class="bzhm-wb-wset-seg${o.value === cur ? ' is-on' : ''}" data-wset-seg="${escapeHtml(f.key)}" data-val="${escapeHtml(o.value)}" aria-pressed="${o.value === cur}">${escapeHtml(o.label)}</button>`).join('');
+      return `<div class="bzhm-wb-wset-row bzhm-wb-wset-row--col">${label}<div class="bzhm-wb-wset-segs" role="group" aria-label="${escapeHtml(f.label)}">${segs}</div></div>`;
+    }
+    if (f.type === 'number') {
+      const attrs = [
+        typeof f.min === 'number' ? ` min="${f.min}"` : '',
+        typeof f.max === 'number' ? ` max="${f.max}"` : '',
+        ` step="${typeof f.step === 'number' ? f.step : 1}"`,
+      ].join('');
+      return `<div class="bzhm-wb-wset-row">${label}<input type="number" class="bzhm-wb-inp bzhm-wb-inp--num" data-wset-num="${escapeHtml(f.key)}" value="${escapeHtml(String(v))}"${attrs} aria-label="${escapeHtml(f.label)}"></div>`;
+    }
+    const type = f.type === 'date' ? 'date' : 'text';
+    const maxlen = f.type === 'text' && typeof f.maxLength === 'number' ? ` maxlength="${f.maxLength}"` : '';
+    const ph = f.placeholder ? ` placeholder="${escapeHtml(f.placeholder)}"` : '';
+    return `<div class="bzhm-wb-wset-row">${label}<input type="${type}" class="bzhm-wb-inp" data-wset-text="${escapeHtml(f.key)}" value="${escapeHtml(String(v))}"${maxlen}${ph} aria-label="${escapeHtml(f.label)}" autocomplete="off" spellcheck="false"></div>`;
+  }
+
+  private onSettingsClick(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-wset-close]')) {
+      this.closeWidgetSettings();
+      return;
+    }
+    if (target.closest('[data-wset-reset]')) {
+      const def = widgetDef(this.settingsWidgetId);
+      if (!def) return;
+      this.applyWidgetSettings(resetWidgetSettings(this.cfg, def.id));
+      this.renderSettingsForm();
+      return;
+    }
+    const tog = target.closest<HTMLElement>('[data-wset-tog]');
+    if (tog) {
+      const def = widgetDef(this.settingsWidgetId);
+      if (!def) return;
+      const key = tog.dataset.wsetTog || '';
+      const cur = widgetSettingsOf(this.cfg, def)[key];
+      this.applySetting(key, cur !== true);
+      this.renderSettingsForm();
+      return;
+    }
+    const seg = target.closest<HTMLElement>('[data-wset-seg]');
+    if (seg) {
+      this.applySetting(seg.dataset.wsetSeg || '', seg.dataset.val || '');
+      this.renderSettingsForm();
+    }
+  }
+
+  private onSettingsChange(e: Event): void {
+    const target = e.target as HTMLElement;
+    const num = target.closest<HTMLInputElement>('[data-wset-num]');
+    if (num) {
+      const v = Number(num.value);
+      this.applySetting(num.dataset.wsetNum || '', Number.isFinite(v) ? v : 0);
+      this.renderSettingsForm();
+      return;
+    }
+    const txt = target.closest<HTMLInputElement>('[data-wset-text]');
+    if (txt) {
+      this.applySetting(txt.dataset.wsetText || '', txt.value);
+      this.renderSettingsForm();
+    }
+  }
+
+  private applySetting(key: string, value: WidgetSettingValue): void {
+    const def = widgetDef(this.settingsWidgetId);
+    if (!def || !key) return;
+    this.applyWidgetSettings(setWidgetSetting(this.cfg, def.id, key, value));
+  }
+
+  private applyWidgetSettings(next: WorkbenchConfig): void {
+    this.cfg = next;
+    this.bridge.onChange(next);
+    // 宿主回写后通常 setConfig 重画；测试桩未必回调，所以这里补一次重挂
+    this.remountAll();
+    if (this.pickerLayer) this.renderPicker();
+  }
+
   private onDocKey(e: KeyboardEvent): void {
     if (e.key !== 'Escape') return;
     if (this.menuEl) { e.preventDefault(); this.closeCardMenu(); return; }
+    if (this.settingsLayer) { e.preventDefault(); e.stopPropagation(); this.closeWidgetSettings(); return; }
     if (this.pickerLayer) { e.preventDefault(); e.stopPropagation(); this.closePicker(); return; }
     if (this.expandLayer) { e.preventDefault(); this.closeExpand(); }
   }

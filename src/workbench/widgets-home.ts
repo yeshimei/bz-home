@@ -17,6 +17,7 @@ const DOMAIN_VAR: Record<Domain, string> = {
   review: 'var(--wb-c-review)',
   bill: 'var(--wb-c-bill)',
   home: 'var(--wb-c-home)',
+  bz: 'var(--wb-c-bz)',
 };
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];

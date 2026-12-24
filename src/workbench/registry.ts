@@ -1,20 +1,22 @@
 /* ============================================================
  * bz home · 工作台 · 组件注册表
- * 四个域的组件定义汇总到一处；未知 id 永不注册。
+ * 五个域的组件定义汇总到一处；未知 id 永不注册。
  * ============================================================ */
 import type { Domain, WorkbenchWidgetDef } from './types';
 import { READER_WIDGETS } from './widgets-reader';
 import { REVIEW_WIDGETS } from './widgets-review';
 import { BILL_WIDGETS } from './widgets-bill';
 import { HOME_WIDGETS } from './widgets-home';
+import { BZ_WIDGETS } from './widgets-bz';
 
-const DOMAIN_ORDER: Domain[] = ['reader', 'review', 'bill', 'home'];
+const DOMAIN_ORDER: Domain[] = ['reader', 'review', 'bill', 'home', 'bz'];
 
 export const ALL_WIDGETS: WorkbenchWidgetDef[] = [
   ...READER_WIDGETS,
   ...REVIEW_WIDGETS,
   ...BILL_WIDGETS,
   ...HOME_WIDGETS,
+  ...BZ_WIDGETS,
 ];
 
 const BY_ID = new Map<string, WorkbenchWidgetDef>();
@@ -40,4 +42,5 @@ export const DOMAIN_LABEL: Record<Domain, string> = {
   review: '复习',
   bill: '记账',
   home: '首页',
+  bz: 'BZ 工具',
 };

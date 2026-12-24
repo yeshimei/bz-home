@@ -1,16 +1,24 @@
 /* ============================================================
- * bz home · 工作台 · 数据服务（四域 provider 的聚合与动作总线）
+ * bz home · 工作台 · 数据服务（五域 provider 的聚合与动作总线）
  *
- * - load()：并发读读书 / 复习 / 记账，再带着它们算首页概览
+ * - load()：并发读读书 / 复习 / 记账 / BZ 工具 + 授权态，再带着它们算首页概览
  * - act()：把组件动作转给对应域 provider，成功后写时间线并刷新
  * - 任何域读取抛错只影响该域（status:error），不拖垮其它域
  * ============================================================ */
 import type { App } from 'obsidian';
-import type { ActionResult, Domain, WorkbenchData, WorkbenchServices } from './types';
+import type {
+  ActionResult,
+  Domain,
+  WorkbenchData,
+  WorkbenchEntitlement,
+  WorkbenchServices,
+} from './types';
 import { emptyReaderSnap, loadReader, actReader } from './provider-reader';
 import { emptyReviewSnap, loadReview, actReview } from './provider-review';
 import { emptyBillSnap, loadBill, actBill } from './provider-bill';
 import { emptyHomeSnap, loadHome, actHome, snapshotHomeMem } from './provider-home';
+import { emptyBzSnap, loadBz, actBz } from './provider-bz';
+import { emptyEntitlement, loadEntitlement } from './entitlement';
 import type { HomePersist } from './provider-home';
 
 export interface ServiceOptions {
@@ -24,6 +32,10 @@ export interface ServiceOptions {
   openUrl?: (url: string) => void;
   /** 首页待办 / 速记 / 倒计时 / 番茄钟的落盘回调（宿主写入副本 data.home 并保存） */
   homeState?: { save?: (state: HomePersist) => void };
+  /** bz home 自身是不是赞助人激活（宿主从 activationInfo 传；缺省按否） */
+  patron?: () => boolean;
+  /** 外部注入的固定授权态（测试用；提供后不再读各插件 data.json） */
+  entitlement?: WorkbenchEntitlement;
 }
 
 function emptyData(at = 0): WorkbenchData {
@@ -32,6 +44,7 @@ function emptyData(at = 0): WorkbenchData {
     review: emptyReviewSnap('empty'),
     bill: emptyBillSnap('empty'),
     home: emptyHomeSnap('empty'),
+    bz: emptyBzSnap('empty'),
     loadedAt: at,
   };
 }
@@ -39,6 +52,7 @@ function emptyData(at = 0): WorkbenchData {
 export class WorkbenchService implements WorkbenchServices {
   private opts: ServiceOptions;
   private data: WorkbenchData;
+  private ent: WorkbenchEntitlement;
   private inflight: Promise<WorkbenchData> | null = null;
   private listeners = new Set<(d: WorkbenchData) => void>();
   private now: () => number;
@@ -46,12 +60,18 @@ export class WorkbenchService implements WorkbenchServices {
   constructor(opts: ServiceOptions) {
     this.opts = opts;
     this.now = opts.now || (() => Date.now());
+    this.ent = opts.entitlement ?? emptyEntitlement();
     this.data = emptyData(this.now());
   }
 
-  /** 最近一次读到的快照（未加载前是四域空快照） */
+  /** 最近一次读到的快照（未加载前是五域空快照） */
   snapshot(): WorkbenchData {
     return this.data;
+  }
+
+  /** 最近一次读到的授权态（组件解锁用） */
+  entitlement(): WorkbenchEntitlement {
+    return this.ent;
   }
 
   subscribe(fn: (d: WorkbenchData) => void): () => void {
@@ -69,18 +89,27 @@ export class WorkbenchService implements WorkbenchServices {
     };
   }
 
-  /** 读取四域；并发调用复用同一次读取 */
+  /** 读取五域 + 授权态；并发调用复用同一次读取 */
   load(): Promise<WorkbenchData> {
     if (this.inflight) return this.inflight;
     const deps = this.deps();
     const p = (async () => {
-      const [reader, review, bill] = await Promise.all([
+      const entP: Promise<WorkbenchEntitlement> = this.opts.entitlement
+        ? Promise.resolve(this.opts.entitlement)
+        : loadEntitlement(this.opts.app, {
+          patron: this.opts.patron ? this.opts.patron() === true : false,
+          now: this.now(),
+        }).catch(() => emptyEntitlement());
+      const [reader, review, bill, bz, ent] = await Promise.all([
         loadReader(deps).catch((e: unknown) => emptyReaderSnap('error', msgOf(e))),
         loadReview(deps).catch((e: unknown) => emptyReviewSnap('error', msgOf(e))),
         loadBill(deps).catch((e: unknown) => emptyBillSnap('error', msgOf(e))),
+        loadBz(deps).catch((e: unknown) => emptyBzSnap('error', msgOf(e))),
+        entP,
       ]);
       const home = await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)));
-      this.data = { reader, review, bill, home, loadedAt: this.now() };
+      this.ent = ent;
+      this.data = { reader, review, bill, home, bz, loadedAt: this.now() };
       for (const fn of this.listeners) {
         try { fn(this.data); } catch { /* 单个订阅者出错不影响其它 */ }
       }
@@ -102,6 +131,7 @@ export class WorkbenchService implements WorkbenchServices {
       if (domain === 'reader') res = await actReader(deps, action, payload);
       else if (domain === 'review') res = await actReview(deps, action, payload);
       else if (domain === 'bill') res = await actBill(deps, action, payload);
+      else if (domain === 'bz') res = await actBz(deps, action, payload);
       else {
         res = await actHome(deps, action, payload, this.data);
         if (res.ok && action !== 'launch') {
