@@ -9,6 +9,7 @@ import type {
   ProviderDeps,
   ReaderSnap,
   WidgetContext,
+  WidgetSettings,
   WorkbenchData,
   WorkbenchWidgetDef,
   WorkbenchServices,
@@ -178,6 +179,25 @@ describe('loadReader 状态分支', () => {
     });
     expect(snap.bookmarks).toHaveLength(1);
     expect(snap.bookmarks[0]).toMatchObject({ chapter: '第 3 页', note: '存一下', pct: 60 });
+  });
+
+  it('读完本数与累计时长按真实会话统计', async () => {
+    const done = sampleBook({
+      id: 'done',
+      meta: { title: '已读完的书', author: '某人', wordCount: 8000 },
+      reading: {
+        position: { percent: 1 },
+        stats: { completedTime: NOW - 1000, lastReadTime: NOW - 2000 },
+        sessions: [{ start: NOW - 2 * 3600_000, durationSeconds: 600, percent: 1 }],
+      },
+    });
+    const reading = sampleBook({ id: 'reading' });
+    const app = makeApp({ 'bz-reader/storage/bz-reader.json': readerJson([done, reading]) }, true);
+    const snap = await loadReader(makeDeps(app));
+    expect(snap.status).toBe('ok');
+    expect(snap.finishedBooks).toBe(1);
+    // 600 + 57 秒 ≈ 11 分钟
+    expect(snap.totalMinutes).toBe(11);
   });
 
   it('data.json 的 dataDir 优先作为数据目录', async () => {
@@ -358,6 +378,8 @@ function okSnap(): ReaderSnap {
       lastReadAt: 1797185695890,
     }],
     totalBooks: 1,
+    finishedBooks: 1,
+    totalMinutes: 96,
     minutesToday: 19,
     goalMin: 18,
     streak: 2,
@@ -377,7 +399,7 @@ interface CtxHarness {
   cleanups: Array<() => void>;
 }
 
-function makeCtx(snap: ReaderSnap): CtxHarness {
+function makeCtx(snap: ReaderSnap, settings: WidgetSettings = {}): CtxHarness {
   const el = document.createElement('div');
   const card = document.createElement('div');
   const act = vi.fn().mockResolvedValue({ ok: true });
@@ -403,14 +425,15 @@ function makeCtx(snap: ReaderSnap): CtxHarness {
     interval: () => undefined,
     onCleanup: (fn) => cleanups.push(fn),
     rerender: () => undefined,
+    settings,
   };
   return { ctx, svc, el, cleanups };
 }
 
-function mount(id: string, snap: ReaderSnap): CtxHarness {
+function mount(id: string, snap: ReaderSnap, settings?: WidgetSettings): CtxHarness {
   const def = READER_WIDGETS.find((d) => d.id === id);
   if (!def) throw new Error(`未找到组件 ${id}`);
-  const harness = makeCtx(snap);
+  const harness = makeCtx(snap, settings);
   def.mount(harness.ctx);
   return harness;
 }
@@ -420,7 +443,7 @@ function click(el: HTMLElement, selector: string): void {
 }
 
 describe('组件注册', () => {
-  it('10 个组件 id / 尺寸与契约一致', () => {
+  it('12 个组件 id / 尺寸与契约一致', () => {
     const expectSizes: Record<string, [number, number, number, number]> = {
       'reader-continue': [6, 3, 4, 3],
       'reader-goal': [4, 3, 3, 3],
@@ -432,13 +455,38 @@ describe('组件注册', () => {
       'reader-search': [4, 3, 3, 2],
       'reader-bookmarks': [4, 3, 3, 2],
       'reader-ai': [4, 3, 3, 2],
+      'reader-progress': [6, 3, 4, 2],
+      'reader-milestone': [4, 2, 3, 2],
     };
-    expect(READER_WIDGETS).toHaveLength(10);
+    expect(READER_WIDGETS).toHaveLength(12);
     for (const def of READER_WIDGETS) {
       expect(def.domain).toBe('reader');
       const [w, h, minW, minH] = expectSizes[def.id];
       expect([def.w, def.h, def.minW, def.minH]).toEqual([w, h, minW, minH]);
     }
+  });
+
+  it('设置项声明：key / type / default / options 齐全', () => {
+    const byId = new Map(READER_WIDGETS.map((d) => [d.id, d]));
+    const shelf = byId.get('reader-shelf')!.settings!;
+    expect(shelf).toHaveLength(1);
+    expect(shelf[0]).toMatchObject({ key: 'sort', type: 'select', default: 'recent' });
+    expect(shelf[0].options?.map((o) => o.value)).toEqual(['recent', 'progress', 'name']);
+
+    const highlight = byId.get('reader-highlight')!.settings!;
+    expect(highlight[0]).toMatchObject({ key: 'range', type: 'select', default: 'all' });
+    expect(highlight[0].options?.map((o) => o.value)).toEqual(['all', 'current']);
+
+    const heat = byId.get('reader-heat')!.settings!;
+    expect(heat[0]).toMatchObject({ key: 'days', type: 'select', default: '28' });
+    expect(heat[0].options?.map((o) => o.value)).toEqual(['28', '14']);
+
+    const progress = byId.get('reader-progress')!.settings!;
+    expect(progress[0]).toMatchObject({ key: 'sort', type: 'select', default: 'recent' });
+    const count = progress[1];
+    expect(count).toMatchObject({ key: 'count', type: 'number', default: 5, min: 2, max: 10, step: 1 });
+
+    expect(byId.get('reader-milestone')!.settings).toBeUndefined();
   });
 
   it('缺 / 错 / 空状态：10 张卡都渲染诚实空态', () => {
@@ -617,6 +665,145 @@ describe('reader-bookmarks', () => {
     snap.bookmarks = [];
     const { el } = mount('reader-bookmarks', snap);
     expect(el.textContent).toContain('还没有书签');
+  });
+});
+
+function multiSnap(): ReaderSnap {
+  const snap = okSnap();
+  snap.shelf = [
+    { id: 'a', title: '长安的荔枝', short: '长安…', author: '马伯庸', progress: 30, lastReadAt: 3 },
+    { id: 'b', title: '月亮与六便士', short: '月亮…', author: '毛姆', progress: 80, lastReadAt: 2 },
+    { id: 'c', title: '意象思维与中国古代科学', short: '意象…', author: '杨振宁', progress: 67, lastReadAt: 1 },
+  ];
+  snap.book = snap.shelf[0];
+  snap.finishedBooks = 1;
+  snap.totalBooks = 3;
+  snap.totalMinutes = 128;
+  return snap;
+}
+
+describe('reader-progress', () => {
+  it('默认按最近在读渲染清单，点击条目打开对应书', async () => {
+    const { el, svc } = mount('reader-progress', multiSnap());
+    const rows = el.querySelectorAll('.bzhm-wb-reader-prog');
+    expect(rows).toHaveLength(3);
+    expect(el.textContent).toContain('长安的荔枝');
+    expect(el.textContent).toContain('30%');
+    click(el, '.bzhm-wb-reader-prog');
+    expect(svc.act).toHaveBeenCalledWith('reader', 'open-book', { id: 'a' });
+    await flush();
+    expect(svc.openEntry).toHaveBeenCalledWith('reader');
+  });
+
+  it('按进度从高到低排序', () => {
+    const { el } = mount('reader-progress', multiSnap(), { sort: 'progress' });
+    const titles = Array.from(el.querySelectorAll('.bzhm-wb-reader-prog-title')).map((n) => n.textContent);
+    expect(titles).toEqual(['月亮与六便士', '意象思维与中国古代科学', '长安的荔枝']);
+  });
+
+  it('按书名排序', () => {
+    const { el } = mount('reader-progress', multiSnap(), { sort: 'name' });
+    const ids = Array.from(el.querySelectorAll('.bzhm-wb-reader-prog')).map((n) => n.dataset.id);
+    expect(ids).toHaveLength(3);
+  });
+
+  it('显示本数设置截断清单', () => {
+    const { el } = mount('reader-progress', multiSnap(), { count: 2 });
+    expect(el.querySelectorAll('.bzhm-wb-reader-prog')).toHaveLength(2);
+  });
+
+  it('书架为空 → 空态', () => {
+    const snap = multiSnap();
+    snap.shelf = [];
+    const { el } = mount('reader-progress', snap);
+    expect(el.textContent).toContain('书架是空的');
+  });
+});
+
+describe('reader-milestone', () => {
+  it('渲染读完 / 在读 / 连续 / 累计时长', () => {
+    const { el } = mount('reader-milestone', multiSnap());
+    const cells = el.querySelectorAll('.bzhm-wb-reader-ms-cell');
+    expect(cells).toHaveLength(4);
+    expect(el.textContent).toContain('已读完');
+    expect(el.textContent).toContain('1');
+    expect(el.textContent).toContain('在读');
+    expect(el.textContent).toContain('3');
+    expect(el.textContent).toContain('连续');
+    expect(el.textContent).toContain('2');
+    expect(el.textContent).toContain('累计阅读');
+    expect(el.textContent).toContain('2h8m');
+  });
+
+  it('不足 1 小时的累计时长显示分钟', () => {
+    const snap = multiSnap();
+    snap.totalMinutes = 45;
+    const { el } = mount('reader-milestone', snap);
+    expect(el.textContent).toContain('45');
+    expect(el.textContent).toContain('分');
+  });
+
+  it('空书架 → 空态', () => {
+    const snap = multiSnap();
+    snap.shelf = [];
+    const { el } = mount('reader-milestone', snap);
+    expect(el.textContent).toContain('书架是空的');
+  });
+});
+
+describe('reader-highlight 范围设置', () => {
+  it('仅当前书籍：只显示同名书的摘录', () => {
+    const snap = okSnap();
+    snap.book = { ...snap.book!, title: '意象思维与中国古代科学' };
+    snap.highlights = [
+      { text: '甲金句', book: '意象思维与中国古代科学', chapter: '第一章', pct: 0, at: 1 },
+      { text: '乙金句', book: '另一本书', chapter: '第二章', pct: 0, at: 2 },
+    ];
+    const { el } = mount('reader-highlight', snap, { range: 'current' });
+    expect(el.textContent).toContain('甲金句');
+    expect(el.textContent).not.toContain('乙金句');
+  });
+
+  it('全部书籍（默认）：不过滤，轮播两条', () => {
+    const snap = okSnap();
+    snap.highlights = [
+      { text: '甲金句', book: '书 A', chapter: '第一章', pct: 0, at: 1 },
+      { text: '乙金句', book: '书 B', chapter: '第二章', pct: 0, at: 2 },
+    ];
+    const { el } = mount('reader-highlight', snap, { range: 'all' });
+    expect(el.querySelectorAll('.bzhm-wb-reader-dots i')).toHaveLength(2);
+    expect(el.textContent).toContain('甲金句');
+    click(el, '[data-action="next"]');
+    expect(el.textContent).toContain('乙金句');
+  });
+
+  it('仅当前书籍且没有匹配摘录 → 空态', () => {
+    const snap = okSnap();
+    snap.book = { ...snap.book!, title: '当前这本书' };
+    const { el } = mount('reader-highlight', snap, { range: 'current' });
+    expect(el.textContent).toContain('还没有划线摘录');
+  });
+});
+
+describe('reader-heat 天数设置', () => {
+  it('默认近 28 天', () => {
+    const { el } = mount('reader-heat', okSnap());
+    expect(el.querySelectorAll('.bzhm-wb-reader-cell')).toHaveLength(28);
+  });
+
+  it('近 14 天只渲染 14 格', () => {
+    const { el } = mount('reader-heat', okSnap(), { days: '14' });
+    const cells = el.querySelectorAll('.bzhm-wb-reader-cell');
+    expect(cells).toHaveLength(14);
+    expect(el.querySelector('.bzhm-wb-reader-heat')?.classList.contains('days14')).toBe(true);
+  });
+});
+
+describe('reader-shelf 排序设置', () => {
+  it('按进度从高到低重排封面', () => {
+    const { el } = mount('reader-shelf', multiSnap(), { sort: 'progress' });
+    const ids = Array.from(el.querySelectorAll('.bzhm-wb-reader-shelf-item')).map((n) => n.dataset.id);
+    expect(ids).toEqual(['b', 'c', 'a']);
   });
 });
 

@@ -152,6 +152,10 @@ export interface ReaderSnap {
   book: ReaderBook | null;
   shelf: ReaderBook[];
   totalBooks: number;
+  /** 已读完的本数（盖完成时间或进度到 99%） */
+  finishedBooks: number;
+  /** 累计阅读时长（分钟，全部会话有效时长） */
+  totalMinutes: number;
   minutesToday: number;
   goalMin: number;
   streak: number;
