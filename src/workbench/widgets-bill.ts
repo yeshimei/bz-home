@@ -1,11 +1,16 @@
 /* ============================================================
  * bz home · 工作台 · bz Bill（记账本）域小组件
- * 10 张卡：本月支出 / 记一笔 / 分类占比 / 近 6 月 / 预算 / 待审核 /
- * 最近流水 / 今日花费 / 花给谁 / 账单信箱
+ * 12 张卡：本月支出 / 记一笔 / 分类占比 / 近 6 月 / 预算 / 待审核 /
+ * 最近流水 / 今日花费 / 花给谁 / 账单信箱 / 收支结余 / 消费节奏
  * 交互一律走 ctx.svc.act('bill', action, payload)，不直接写快照。
  * ============================================================
  */
-import type { BillSnap, WidgetContext, WorkbenchWidgetDef } from './types';
+import type {
+  BillSnap,
+  WidgetContext,
+  WidgetSettingDef,
+  WorkbenchWidgetDef,
+} from './types';
 import { setHtml } from '../ui/dom';
 
 /* ---------------- 小工具 ---------------- */
@@ -22,6 +27,13 @@ function moneyInt(n: number): string {
   const v = Math.round(Number(n) || 0);
   const neg = v < 0;
   return (neg ? '-' : '') + '¥' + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** 读数字设置项：脏值回落 default，夹到 [min, max] */
+function settingNum(ctx: WidgetContext, key: string, fallback: number, min: number, max: number): number {
+  const v = Number(ctx.settings?.[key]);
+  const n = Number.isFinite(v) ? v : fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
 }
 
 function mountState(ctx: WidgetContext, snap: BillSnap): void {
@@ -82,6 +94,39 @@ function mountMonth(ctx: WidgetContext): void {
         <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">收入</span><span class="bzhm-wb-bill-stat-v">${money(income)}</span></div>
         <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">结余</span><span class="bzhm-wb-bill-stat-v">${money(net)}</span></div>
         <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">日均</span><span class="bzhm-wb-bill-stat-v">${money(daily)}</span></div>
+      </div>
+    </div>`);
+}
+
+/* ---------------- 1b. 收支结余 ---------------- */
+
+function mountCashflow(ctx: WidgetContext): void {
+  const b = ctx.data.bill;
+  const income = b.monthIncome;
+  const expense = b.monthExpense;
+  const net = income - expense;
+  const pos = net >= 0;
+  const max = Math.max(income, expense, 1);
+  const incW = (income / max) * 100;
+  const expW = (expense / max) * 100;
+
+  setHtml(ctx.el, `
+    <div class="bzhm-wb-bill-root bzhm-wb-bill-cf">
+      <div class="bzhm-wb-bill-cf-main">
+        <div class="bzhm-wb-bill-big ${pos ? 'bzhm-wb-bill-is-in' : 'bzhm-wb-bill-is-out'}">${money(net)}</div>
+        <span class="bzhm-wb-bill-label">本月结余</span>
+      </div>
+      <div class="bzhm-wb-bill-cf-bars">
+        <div class="bzhm-wb-bill-cf-row">
+          <span class="bzhm-wb-bill-cf-k">收入</span>
+          <div class="bzhm-wb-bill-cf-track"><div class="bzhm-wb-bill-cf-fill is-in" style="width:${incW}%"></div></div>
+          <span class="bzhm-wb-bill-cf-v">${money(income)}</span>
+        </div>
+        <div class="bzhm-wb-bill-cf-row">
+          <span class="bzhm-wb-bill-cf-k">支出</span>
+          <div class="bzhm-wb-bill-cf-track"><div class="bzhm-wb-bill-cf-fill" style="width:${expW}%"></div></div>
+          <span class="bzhm-wb-bill-cf-v">${money(expense)}</span>
+        </div>
       </div>
     </div>`);
 }
@@ -154,13 +199,19 @@ function mountQuickAdd(ctx: WidgetContext): void {
 
 function mountDonut(ctx: WidgetContext): void {
   const b = ctx.data.bill;
+  const topN = settingNum(ctx, 'topN', 6, 2, 8);
+  const top = b.categories.slice(0, topN);
+  const restValue = b.categories.slice(topN).reduce((s, c) => s + Math.max(c.value, 0), 0);
+  const cats = restValue > 0
+    ? [...top, { name: '其他', value: restValue, color: 'var(--wb-dim)' }]
+    : [...top];
   const R = 50;
   const C = 2 * Math.PI * R;
-  const total = b.categories.reduce((s, c) => s + Math.max(c.value, 0), 0);
+  const total = cats.reduce((s, c) => s + Math.max(c.value, 0), 0);
 
   const render = (active: number): void => {
     let acc = 0;
-    const segs = b.categories.map((c) => {
+    const segs = cats.map((c) => {
       const v = Math.max(c.value, 0);
       const frac = total > 0 ? v / total : 0;
       const len = Math.max(frac * C - 3, 0);
@@ -220,7 +271,8 @@ function mountDonut(ctx: WidgetContext): void {
 
 function mountTrend(ctx: WidgetContext): void {
   const b = ctx.data.bill;
-  const data = b.trend;
+  const months = settingNum(ctx, 'months', 6, 3, 12);
+  const data = b.trend.slice(-months);
   const n = data.length;
   const maxV = Math.max(0, ...data.map((t) => t.v));
   const W = 340;
@@ -299,6 +351,43 @@ function mountBudget(ctx: WidgetContext): void {
     </div>`);
 }
 
+/* ---------------- 5b. 消费节奏 ---------------- */
+
+function mountPace(ctx: WidgetContext): void {
+  const b = ctx.data.bill;
+  const elapsed = b.elapsedDays > 0 ? b.elapsedDays : 1;
+  const total = b.totalDays > 0 ? b.totalDays : elapsed;
+  const spent = b.monthExpense;
+  const daily = spent / elapsed;
+  const projected = daily * total;
+  const hasBudget = b.budget > 0;
+  const pct = hasBudget ? (spent / b.budget) * 100 : 0;
+  const left = b.budget - spent;
+  const cls = !hasBudget ? '' : pct > 100 ? 'is-over' : pct > 90 ? 'is-warn' : '';
+  const forecast = projected - b.budget;
+  const forecastText = !hasBudget ? '' : forecast <= 0
+    ? `预计结余 ${money(-forecast)}`
+    : `预计超支 ${money(forecast)}`;
+  const lastText = b.lastMonthExpense > 0 ? `上月全月 ${money(b.lastMonthExpense)}` : '';
+  const foot = [forecastText, lastText].filter(Boolean).join(' · ') || '未设预算';
+
+  setHtml(ctx.el, `
+    <div class="bzhm-wb-bill-root bzhm-wb-bill-pace">
+      <div class="bzhm-wb-bill-pace-head">
+        <span class="bzhm-wb-bill-label">${hasBudget ? '预算进度' : '支出节奏'}</span>
+        <span class="bzhm-wb-bill-pace-pct ${cls}">${hasBudget ? `${Math.round(pct)}%` : `${elapsed}/${total} 天`}</span>
+      </div>
+      ${hasBudget ? `<div class="bzhm-wb-bill-budget-bar"><div class="bzhm-wb-bill-budget-fill ${cls}" style="width:${Math.min(pct, 100)}%"></div></div>` : ''}
+      <div class="bzhm-wb-bill-pace-stats">
+        <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">已花</span><span class="bzhm-wb-bill-stat-v">${money(spent)}</span></div>
+        <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">日均</span><span class="bzhm-wb-bill-stat-v">${money(daily)}</span></div>
+        <div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">预计月底</span><span class="bzhm-wb-bill-stat-v">${money(projected)}</span></div>
+        ${hasBudget ? `<div class="bzhm-wb-bill-stat"><span class="bzhm-wb-bill-stat-k">${left >= 0 ? '剩余' : '超支'}</span><span class="bzhm-wb-bill-stat-v ${cls}">${money(Math.abs(left))}</span></div>` : ''}
+      </div>
+      <div class="bzhm-wb-bill-pace-foot">${ctx.esc(foot)}</div>
+    </div>`);
+}
+
 /* ---------------- 6. 待审核 ---------------- */
 
 function mountPending(ctx: WidgetContext): void {
@@ -344,11 +433,12 @@ function mountRecent(ctx: WidgetContext): void {
   let filter = 'all';
 
   const render = (): void => {
+    const count = settingNum(ctx, 'count', 5, 3, 8);
     const rows = b.recent.filter((r) => {
       if (filter === 'income') return r.amount > 0;
       if (filter === 'expense') return r.amount < 0;
       return true;
-    }).slice(0, 5);
+    }).slice(0, count);
 
     setHtml(ctx.el, `
       <div class="bzhm-wb-bill-root">
@@ -473,6 +563,7 @@ function def(
   minW: number,
   minH: number,
   inner: (ctx: WidgetContext) => void,
+  settings?: WidgetSettingDef[],
 ): WorkbenchWidgetDef {
   return {
     id,
@@ -483,6 +574,7 @@ function def(
     h,
     minW,
     minH,
+    settings,
     mount: (ctx: WidgetContext) => {
       if (ctx.data.bill.status !== 'ok') {
         mountState(ctx, ctx.data.bill);
@@ -496,12 +588,27 @@ function def(
 export const BILL_WIDGETS: WorkbenchWidgetDef[] = [
   def('bill-month', '本月支出', '支出、收入、结余与日均一览', 6, 2, 4, 2, mountMonth),
   def('bill-quick-add', '记一笔', '快速录入一笔支出', 4, 3, 4, 3, mountQuickAdd),
-  def('bill-donut', '分类占比', '环形图看各类支出结构', 4, 3, 4, 3, mountDonut),
-  def('bill-trend', '近 6 月', '近半年支出柱状走势', 6, 3, 4, 3, mountTrend),
+  def('bill-donut', '分类占比', '环形图看各类支出结构', 4, 3, 4, 3, mountDonut, [
+    { key: 'topN', label: '前 N 类', type: 'number', default: 6, min: 2, max: 8, step: 1 },
+  ]),
+  def('bill-trend', '支出走势', '支出柱状走势', 6, 3, 4, 3, mountTrend, [
+    {
+      key: 'months', label: '显示月数', type: 'select', default: '6',
+      options: [
+        { label: '3 个月', value: '3' },
+        { label: '6 个月', value: '6' },
+        { label: '12 个月', value: '12' },
+      ],
+    },
+  ]),
   def('bill-budget', '预算', '本月预算执行进度', 3, 2, 3, 2, mountBudget),
   def('bill-pending', '待审核', '确认待审核流水', 4, 3, 4, 3, mountPending),
-  def('bill-recent', '最近流水', '最新收支记录', 4, 3, 4, 3, mountRecent),
+  def('bill-recent', '最近流水', '最新收支记录', 4, 3, 4, 3, mountRecent, [
+    { key: 'count', label: '显示条数', type: 'number', default: 5, min: 3, max: 8, step: 1 },
+  ]),
   def('bill-today', '今日花费', '今日支出与日均对比', 3, 2, 3, 2, mountToday),
   def('bill-top', '花给谁', '商户消费排行 Top 3', 3, 3, 3, 3, mountTop),
   def('bill-import', '账单信箱', '导入账单文件并自动归类', 4, 3, 4, 3, mountImport),
+  def('bill-cashflow', '收支结余', '本月收入、支出与结余一览', 4, 2, 3, 2, mountCashflow),
+  def('bill-pace', '消费节奏', '预算进度与月底落点推算', 4, 3, 3, 2, mountPace),
 ];

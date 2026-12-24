@@ -269,6 +269,10 @@ export interface BillSnap {
   lastMonthExpense: number;
   budget: number;
   todaySpent: number;
+  /** 当月已过天数（含今天）；推算日均 / 月底落点用 */
+  elapsedDays: number;
+  /** 当月总天数 */
+  totalDays: number;
   pendingReview: number;
   needJudge: number;
   inboxCount: number;

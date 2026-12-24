@@ -9,6 +9,7 @@ import type {
   BillSnap,
   ProviderDeps,
   WidgetContext,
+  WidgetSettings,
   WorkbenchData,
   WorkbenchServices,
   WorkbenchWidgetDef,
@@ -152,9 +153,11 @@ describe('loadBill 状态分支', () => {
     expect(snap.inboxCount).toBe(1);
     expect(snap.pending[0]).toMatchObject({ merchant: '饿了么', guess: '外卖', amount: 12.8 });
 
-    expect(snap.trend).toHaveLength(6);
-    expect(snap.trend[5].v).toBe(250);
-    expect(snap.trend[4].v).toBe(400);
+    expect(snap.trend).toHaveLength(12);
+    expect(snap.trend[11].v).toBe(250);
+    expect(snap.trend[10].v).toBe(400);
+    expect(snap.elapsedDays).toBe(18);
+    expect(snap.totalDays).toBe(31);
   });
 
   it('回落扫描 pending/*.jsonl 补待审核，自定义分类落名', async () => {
@@ -328,6 +331,8 @@ function okSnap(): BillSnap {
     lastMonthExpense: 400,
     budget: 1000,
     todaySpent: 35,
+    elapsedDays: 18,
+    totalDays: 31,
     pendingReview: 1,
     needJudge: 1,
     inboxCount: 1,
@@ -357,7 +362,14 @@ interface CtxHarness {
   cleanups: Array<() => void>;
 }
 
-function makeCtx(snap: BillSnap): CtxHarness {
+function defDefaults(id: string): WidgetSettings {
+  const def = BILL_WIDGETS.find((d) => d.id === id);
+  const out: WidgetSettings = {};
+  for (const f of def?.settings ?? []) out[f.key] = f.default;
+  return out;
+}
+
+function makeCtx(snap: BillSnap, settings?: WidgetSettings): CtxHarness {
   const el = document.createElement('div');
   const card = document.createElement('div');
   const act = vi.fn().mockResolvedValue({ ok: true, message: 'ok' });
@@ -383,14 +395,15 @@ function makeCtx(snap: BillSnap): CtxHarness {
     interval: () => undefined,
     onCleanup: (fn) => cleanups.push(fn),
     rerender: () => undefined,
+    settings: settings ?? {},
   };
   return { ctx, svc, el, cleanups };
 }
 
-function mount(id: string, snap: BillSnap): CtxHarness {
+function mount(id: string, snap: BillSnap, settings?: WidgetSettings): CtxHarness {
   const def = BILL_WIDGETS.find((d) => d.id === id);
   if (!def) throw new Error(`未找到组件 ${id}`);
-  const harness = makeCtx(snap);
+  const harness = makeCtx(snap, { ...defDefaults(id), ...(settings ?? {}) });
   def.mount(harness.ctx);
   return harness;
 }
@@ -400,7 +413,7 @@ function click(el: HTMLElement, selector: string): void {
 }
 
 describe('组件注册', () => {
-  it('10 个组件 id / 尺寸与契约一致', () => {
+  it('12 个组件 id / 尺寸与契约一致', () => {
     const expectSizes: Record<string, [number, number, number, number]> = {
       'bill-month': [6, 2, 4, 2],
       'bill-quick-add': [4, 3, 4, 3],
@@ -412,8 +425,10 @@ describe('组件注册', () => {
       'bill-today': [3, 2, 3, 2],
       'bill-top': [3, 3, 3, 3],
       'bill-import': [4, 3, 4, 3],
+      'bill-cashflow': [4, 2, 3, 2],
+      'bill-pace': [4, 3, 3, 2],
     };
-    expect(BILL_WIDGETS).toHaveLength(10);
+    expect(BILL_WIDGETS).toHaveLength(12);
     for (const def of BILL_WIDGETS) {
       expect(def.domain).toBe('bill');
       const [w, h, minW, minH] = expectSizes[def.id];
@@ -421,7 +436,20 @@ describe('组件注册', () => {
     }
   });
 
-  it('缺 / 错 / 空状态：10 张卡都渲染诚实空态', () => {
+  it('设置项声明：key / type / default 与现状一致', () => {
+    const byId = Object.fromEntries(BILL_WIDGETS.map((d) => [d.id, d]));
+    const trend = byId['bill-trend'].settings ?? [];
+    expect(trend).toEqual([
+      { key: 'months', label: '显示月数', type: 'select', default: '6',
+        options: [{ label: '3 个月', value: '3' }, { label: '6 个月', value: '6' }, { label: '12 个月', value: '12' }] },
+    ]);
+    const donut = byId['bill-donut'].settings ?? [];
+    expect(donut).toEqual([{ key: 'topN', label: '前 N 类', type: 'number', default: 6, min: 2, max: 8, step: 1 }]);
+    const recent = byId['bill-recent'].settings ?? [];
+    expect(recent).toEqual([{ key: 'count', label: '显示条数', type: 'number', default: 5, min: 3, max: 8, step: 1 }]);
+  });
+
+  it('缺 / 错 / 空状态：12 张卡都渲染诚实空态', () => {
     const states: Array<['missing' | 'error' | 'empty', string]> = [
       ['missing', 'bz Bill 未启用'],
       ['error', '读取失败'],
@@ -590,5 +618,89 @@ describe('bill-import', () => {
     expect(svc.act).toHaveBeenCalledWith('bill', 'import');
     expect(cleanups.length).toBeGreaterThan(0);
     cleanups.forEach((fn) => fn());
+  });
+});
+
+describe('bill-cashflow', () => {
+  it('渲染收入 / 支出 / 结余', () => {
+    const { el } = mount('bill-cashflow', okSnap());
+    expect(el.textContent).toContain('¥800.00');
+    expect(el.textContent).toContain('¥250.00');
+    expect(el.textContent).toContain('¥550.00');
+  });
+
+  it('结余为负时标红', () => {
+    const snap = okSnap();
+    snap.monthIncome = 100;
+    snap.monthExpense = 250;
+    const { el } = mount('bill-cashflow', snap);
+    expect(el.textContent).toContain('-¥150.00');
+    expect(el.querySelector('.bzhm-wb-bill-is-out')).toBeTruthy();
+  });
+});
+
+describe('bill-pace', () => {
+  it('有预算：进度 / 日均 / 预计月底 / 剩余', () => {
+    const { el } = mount('bill-pace', okSnap());
+    expect(el.textContent).toContain('25%');
+    expect(el.textContent).toContain('剩余');
+    expect(el.textContent).toContain('¥750.00');
+    expect(el.textContent).toContain('¥13.89');
+    expect(el.textContent).toContain('¥430.56');
+    expect(el.textContent).toContain('预计结余');
+  });
+
+  it('无预算：显示天数节奏，不出现预算进度条', () => {
+    const snap = okSnap();
+    snap.budget = 0;
+    const { el } = mount('bill-pace', snap);
+    expect(el.textContent).toContain('18/31 天');
+    expect(el.textContent).not.toContain('预算进度');
+    expect(el.querySelector('.bzhm-wb-bill-budget-bar')).toBeFalsy();
+  });
+
+  it('超支态', () => {
+    const snap = okSnap();
+    snap.budget = 200;
+    const { el } = mount('bill-pace', snap);
+    expect(el.textContent).toContain('超支');
+    expect(el.textContent).toContain('¥50.00');
+    expect(el.querySelector('.is-over')).toBeTruthy();
+  });
+});
+
+describe('bill-trend 设置', () => {
+  it('months=3 画 3 根，months=12 画 12 根', () => {
+    const snap = okSnap();
+    snap.trend = Array.from({ length: 12 }, (_, i) => ({ m: `${i + 1}月`, v: i * 10 }));
+    const few = mount('bill-trend', snap, { months: '3' });
+    expect(few.el.querySelectorAll('rect[data-i]')).toHaveLength(3);
+    const all = mount('bill-trend', snap, { months: '12' });
+    expect(all.el.querySelectorAll('rect[data-i]')).toHaveLength(12);
+  });
+});
+
+describe('bill-donut 设置', () => {
+  it('topN=2 合并其余为其他', () => {
+    const snap = okSnap();
+    snap.categories = [
+      { name: '购物', value: 220, color: 'var(--wb-c-bill)' },
+      { name: '交通', value: 100, color: 'var(--wb-accent)' },
+      { name: '咖啡', value: 35, color: 'var(--wb-c-reader)' },
+    ];
+    const { el } = mount('bill-donut', snap, { topN: 2 });
+    expect(el.querySelectorAll('.bzhm-wb-bill-lg-row')).toHaveLength(3);
+    expect(el.textContent).toContain('其他');
+  });
+});
+
+describe('bill-recent 设置', () => {
+  it('count=3 截断到 3 条', () => {
+    const snap = okSnap();
+    snap.recent = [1, 2, 3, 4, 5].map((i) => ({
+      id: `r${i}`, merchant: `商户${i}`, cat: '购物', amount: -10, time: '10:00', at: i,
+    }));
+    const { el } = mount('bill-recent', snap, { count: 3 });
+    expect(el.querySelectorAll('.bzhm-wb-bill-row')).toHaveLength(3);
   });
 });

@@ -284,6 +284,8 @@ export function emptyBillSnap(status: SourceStatus = 'empty', message?: string):
     lastMonthExpense: 0,
     budget: 0,
     todaySpent: 0,
+    elapsedDays: 0,
+    totalDays: 0,
     pendingReview: 0,
     needJudge: 0,
     inboxCount: 0,
@@ -422,6 +424,8 @@ async function buildSnap(adapter: BillAdapter, root: string, now: number): Promi
 
   const curB = byMonth.get(curKey) ?? { expense: 0, income: 0, refund: 0 };
   const prevB = byMonth.get(prevKey) ?? { expense: 0, income: 0, refund: 0 };
+  const totalDays = new Date(cur.getFullYear(), cur.getMonth() + 1, 0).getDate();
+  const elapsedDays = cur.getDate();
 
   const monthExpense = r2(Math.max(0, curB.expense - curB.refund));
   const monthIncome = r2(curB.income);
@@ -437,11 +441,11 @@ async function buildSnap(adapter: BillAdapter, root: string, now: number): Promi
   const budgetSource = curBudget ?? genericBudget;
   if (budgetSource) budget = r2(num(budgetSource.limitCents) / 100);
 
-  /* 分类占比：净额 > 0，按金额降序，最多 6 项 */
+  /* 分类占比：净额 > 0，按金额降序，最多 8 项 */
   const categories: BillCategory[] = [...catMap.entries()]
     .filter(([, c]) => c.value > 0)
     .sort((a, b) => b[1].value - a[1].value)
-    .slice(0, 6)
+    .slice(0, 8)
     .map(([catKey, c], i) => ({
       name: c.name,
       value: r2(c.value),
@@ -455,9 +459,9 @@ async function buildSnap(adapter: BillAdapter, root: string, now: number): Promi
     .slice(0, 5)
     .map(([name, v]) => ({ name, v: r2(v) }));
 
-  /* 近 6 月趋势：净支出 */
+  /* 近 12 月趋势：净支出（组件按设置截取 3 / 6 / 12） */
   const trend: BillTrendPoint[] = [];
-  for (let i = 5; i >= 0; i -= 1) {
+  for (let i = 11; i >= 0; i -= 1) {
     const d = new Date(cur.getFullYear(), cur.getMonth() - i, 1);
     const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
     const b = byMonth.get(key) ?? { expense: 0, income: 0, refund: 0 };
@@ -498,6 +502,8 @@ async function buildSnap(adapter: BillAdapter, root: string, now: number): Promi
     lastMonthExpense,
     budget,
     todaySpent,
+    elapsedDays,
+    totalDays,
     pendingReview: pending.length,
     needJudge,
     inboxCount: inboxFiles.length,
