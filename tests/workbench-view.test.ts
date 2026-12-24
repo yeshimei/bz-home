@@ -3,10 +3,12 @@ import { ROW_H, GAP, WorkbenchView, type WorkbenchBridge } from '../src/workbenc
 import { WorkbenchService } from '../src/workbench/service';
 import { defaultWorkbench } from '../src/workbench/model';
 import { widgetDef, KNOWN_WIDGET_IDS, ALL_WIDGETS } from '../src/workbench/registry';
-import type { WorkbenchConfig } from '../src/workbench/types';
+import { emptyEntitlement, unlockedEntitlement } from '../src/workbench/entitlement';
+import type { WorkbenchConfig, WorkbenchEntitlement } from '../src/workbench/types';
 
-function makeBridge(initial: WorkbenchConfig) {
-  const service = new WorkbenchService({ app: null });
+function makeBridge(initial: WorkbenchConfig, entitlement: WorkbenchEntitlement = unlockedEntitlement()) {
+  const toast = vi.fn();
+  const service = new WorkbenchService({ app: null, entitlement, toast });
   const onChange = vi.fn((next: WorkbenchConfig) => { cfg = next; });
   let cfg = initial;
   const onEditChange = vi.fn();
@@ -16,7 +18,7 @@ function makeBridge(initial: WorkbenchConfig) {
     onChange,
     onEditChange,
   };
-  return { bridge, onChange, service, onEditChange };
+  return { bridge, onChange, service, onEditChange, toast };
 }
 
 function dragEvent(type: string, dt: { getData: () => string }) {
@@ -301,13 +303,13 @@ describe('WorkbenchView 组件库（真实预览）', () => {
 
   const layer = () => document.querySelector<HTMLElement>('.bzhm-wb-pick-layer')!;
 
-  it('筛选页签：全部 / 读书 / 复习 / 记账 / 首页 + 搜索框', () => {
+  it('筛选页签：全部 / 读书 / 复习 / 记账 / 首页 / BZ 工具 + 搜索框', () => {
     expect(Array.from(layer().querySelectorAll<HTMLElement>('[data-pick-filter]')).map((b) => b.dataset.pickFilter))
-      .toEqual(['all', 'reader', 'review', 'bill', 'home']);
+      .toEqual(['all', 'reader', 'review', 'bill', 'home', 'bz']);
     expect(layer().querySelector('[data-pick-search]')).toBeTruthy();
   });
 
-  it('全部 38 个磁贴内直接挂真实 widget（不是 glyph 占位），footer 带域点 / 名称 / 尺寸 / 添加', () => {
+  it('全部 52 个磁贴内直接挂真实 widget（不是 glyph 占位），footer 带域点 / 名称 / 尺寸 / 添加', () => {
     const tiles = Array.from(layer().querySelectorAll<HTMLElement>('.bzhm-wb-pick-card'));
     expect(tiles.length).toBe(ALL_WIDGETS.length);
     for (const tile of tiles) {
@@ -328,8 +330,9 @@ describe('WorkbenchView 组件库（真实预览）', () => {
     expect(tile.querySelector('[data-pick-add]')).toBeNull();
   });
 
-  it('按域筛选：读书 / 复习 / 记账各 10 个，首页 8 个', () => {
-    const expectN: Record<string, number> = { reader: 10, review: 10, bill: 10, home: 8 };
+  it('按域筛选：读书 12 / 复习 13 / 记账 12 / 首页 8 / BZ 工具 7', () => {
+    const expectN: Record<string, number> = { reader: 12, review: 13, bill: 12, home: 8, bz: 7 };
+    expect(Object.values(expectN).reduce((a, b) => a + b, 0)).toBe(ALL_WIDGETS.length);
     for (const [domain, n] of Object.entries(expectN)) {
       click(layer().querySelector(`[data-pick-filter="${domain}"]`)!);
       const tiles = Array.from(layer().querySelectorAll<HTMLElement>('.bzhm-wb-pick-card'));
@@ -451,5 +454,262 @@ describe('WorkbenchView 订阅与销毁', () => {
     expect(document.querySelector('.bzhm-wb-pick-layer')).toBeNull();
     expect(document.querySelector('.bzhm-wb-expand-layer')).toBeNull();
     expect(document.querySelector('.bzhm-wb-menu')).toBeNull();
+  });
+});
+
+describe('WorkbenchView 免费用户锁态', () => {
+  let host: HTMLElement;
+  let view: WorkbenchView | null = null;
+
+  const mount = (cfg: WorkbenchConfig, ent: WorkbenchEntitlement) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    const made = makeBridge(cfg, ent);
+    view = new WorkbenchView(host, made.bridge);
+    return made;
+  };
+
+  afterEach(() => {
+    view?.destroy();
+    view?.closePicker();
+    view = null;
+    document.querySelectorAll('.bzhm-wb-menu, .bzhm-wb-expand-layer, .bzhm-wb-pick-layer, .bzhm-wb-wset-layer').forEach((n) => n.remove());
+  });
+
+  it('免费用户：读书 / 复习 / 记账域组件只显示带锁提示，不挂载组件；首页组件照常渲染', () => {
+    const cfg = defaultWorkbench();
+    mount(cfg, emptyEntitlement());
+    const cards = Array.from(host.querySelectorAll<HTMLElement>('.bzhm-wb-card'));
+    const byId = (id: string) => cards.find((c) => c.dataset.id === id)!;
+
+    for (const [id, req, name] of [
+      ['reader-continue', 'reader', 'bz reader'],
+      ['review-flash', 'review', 'bz review'],
+      ['bill-month', 'bill', 'bz bill'],
+    ] as const) {
+      const card = byId(id);
+      expect(card.classList.contains('is-locked'), id).toBe(true);
+      expect(card.dataset.locked).toBe(req);
+      const lock = card.querySelector<HTMLElement>('.bzhm-wb-lock')!;
+      expect(lock.dataset.wbLock).toBe(req);
+      expect(lock.querySelector('.bzhm-wb-lock-ic svg')).toBeTruthy();
+      expect(lock.querySelector('.bzhm-wb-lock-t')?.textContent).toBe(`${name} 高级版`);
+      expect(lock.querySelector('.bzhm-wb-lock-s')?.textContent).toBe('或成为赞助人解锁');
+      // 只有锁提示，没有组件正文内容
+      expect(card.querySelector('.bzhm-wb-bd')?.children.length).toBe(1);
+    }
+
+    const clock = byId('home-clock');
+    expect(clock.classList.contains('is-locked')).toBe(false);
+    expect(clock.querySelector('.bzhm-wb-lock')).toBeNull();
+    expect(clock.querySelector('.bzhm-wb-bd')?.textContent).toMatch(/\d{2}:\d{2}/);
+  });
+
+  it('点击锁提示弹 toast 告知解锁方式；不触发其它动作', () => {
+    const made = mount(defaultWorkbench(), emptyEntitlement());
+    const lock = host.querySelector<HTMLElement>('[data-wb-lock="reader"]')!;
+    lock.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(made.toast).toHaveBeenCalledWith('bz reader 高级版或赞助人码可解锁');
+    const billLock = host.querySelector<HTMLElement>('[data-wb-lock="bill"]')!;
+    billLock.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(made.toast).toHaveBeenCalledWith('bz bill 高级版或赞助人码可解锁');
+  });
+
+  it('自有高级版：只解锁对应域，其它付费域仍带锁', () => {
+    mount(defaultWorkbench(), { patron: false, reader: 'pro', review: 'free', bill: 'free' });
+    const byId = (id: string) => host.querySelector<HTMLElement>(`.bzhm-wb-card[data-id="${id}"]`)!;
+    expect(byId('reader-continue').classList.contains('is-locked')).toBe(false);
+    expect(byId('reader-continue').querySelector('.bzhm-wb-lock')).toBeNull();
+    expect(byId('review-flash').classList.contains('is-locked')).toBe(true);
+    expect(byId('bill-month').classList.contains('is-locked')).toBe(true);
+  });
+
+  it('赞助人：全部付费域组件解锁', () => {
+    const ent: WorkbenchEntitlement = { patron: true, reader: 'patron', review: 'patron', bill: 'patron' };
+    mount(defaultWorkbench(), ent);
+    expect(host.querySelectorAll('.bzhm-wb-card.is-locked').length).toBe(0);
+    expect(host.querySelector('.bzhm-wb-lock')).toBeNull();
+  });
+
+  it('组件库：免费用户看到的锁态预览仍是锁提示，且仍可添加', () => {
+    const cfg = defaultWorkbench();
+    cfg.items = [];
+    const made = mount(cfg, emptyEntitlement());
+    view!.openPicker();
+    const layer = document.querySelector<HTMLElement>('.bzhm-wb-pick-layer')!;
+    const lockedTile = layer.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="reader-progress"]')!;
+    expect(lockedTile.querySelector('.bzhm-wb-pick-mini')?.classList.contains('is-locked')).toBe(true);
+    expect(lockedTile.querySelector('.bzhm-wb-lock')?.textContent).toContain('bz reader 高级版');
+    const freeTile = layer.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="bz-memo"]')!;
+    expect(freeTile.querySelector('.bzhm-wb-pick-mini')?.classList.contains('is-locked')).toBe(false);
+    const addBtn = lockedTile.querySelector<HTMLButtonElement>('[data-pick-add="reader-progress"]')!;
+    expect(addBtn.disabled).toBe(false);
+    click(addBtn);
+    expect(made.onChange).toHaveBeenCalled();
+    expect((made.onChange.mock.calls[0][0] as WorkbenchConfig).items.some((x) => x.id === 'reader-progress')).toBe(true);
+  });
+});
+
+describe('WorkbenchView 组件设置入口与弹层', () => {
+  let host: HTMLElement;
+  let view: WorkbenchView;
+  let onChange: ReturnType<typeof vi.fn>;
+
+  const target = () => ALL_WIDGETS.find((d) => (d.settings?.length ?? 0) > 0)!;
+  const noSet = () => ALL_WIDGETS.find((d) => !(d.settings?.length ?? 0))!;
+
+  const setup = (cfg: WorkbenchConfig) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    const made = makeBridge(cfg);
+    onChange = made.onChange;
+    view = new WorkbenchView(host, made.bridge);
+  };
+
+  beforeEach(() => {
+    const def = target();
+    const cfg = defaultWorkbench();
+    cfg.items = [
+      { iid: 'w1', id: def.id, w: Math.max(def.w, def.minW), h: Math.max(def.h, def.minH) },
+      { iid: 'w2', id: noSet().id, w: 4, h: 3 },
+    ];
+    setup(cfg);
+  });
+
+  afterEach(() => {
+    view.destroy();
+    view.closePicker();
+    view.closeWidgetSettings();
+    document.querySelectorAll('.bzhm-wb-menu, .bzhm-wb-expand-layer, .bzhm-wb-pick-layer, .bzhm-wb-wset-layer').forEach((n) => n.remove());
+  });
+
+  it('卡片 ⋯ 菜单：有设置项的组件多一项「设置」，没有的不出现', () => {
+    const cards = Array.from(host.querySelectorAll<HTMLElement>('.bzhm-wb-card'));
+    click(cards[0].querySelector('[data-wb-more]')!);
+    const acts = Array.from(document.querySelectorAll<HTMLElement>('.bzhm-wb-menu [data-wb-menu-act]')).map((b) => b.dataset.wbMenuAct);
+    expect(acts).toContain('settings');
+    document.body.dispatchEvent(pointerEvent('pointerdown'));
+
+    click(cards[1].querySelector('[data-wb-more]')!);
+    const acts2 = Array.from(document.querySelectorAll<HTMLElement>('.bzhm-wb-menu [data-wb-menu-act]')).map((b) => b.dataset.wbMenuAct);
+    expect(acts2).not.toContain('settings');
+  });
+
+  it('菜单「设置」打开设置弹层；Esc / 关闭按钮能关掉', () => {
+    const card = host.querySelector<HTMLElement>('.bzhm-wb-card')!;
+    click(card.querySelector('[data-wb-more]')!);
+    click(document.querySelector('.bzhm-wb-menu [data-wb-menu-act="settings"]')!);
+    const layer = document.querySelector<HTMLElement>('.bzhm-wb-wset-layer')!;
+    expect(layer).toBeTruthy();
+    expect(layer.parentElement).toBe(document.body);
+    expect(layer.querySelector<HTMLElement>('.bzhm-wb-wset')?.dataset.id).toBe(target().id);
+    expect(layer.querySelector('.bzhm-wb-wset-name')?.textContent).toBe(target().name);
+    expect(layer.querySelectorAll('.bzhm-wb-wset-row').length).toBe(target().settings!.length);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.bzhm-wb-wset-layer')).toBeNull();
+
+    view.openWidgetSettings(target().id);
+    click(document.querySelector('.bzhm-wb-wset [data-wset-close]')!);
+    expect(document.querySelector('.bzhm-wb-wset-layer')).toBeNull();
+  });
+
+  it('组件库磁贴：只有带设置项的组件才出现齿轮，点击直接打开该组件的设置弹层', () => {
+    view.openPicker();
+    const layer = document.querySelector<HTMLElement>('.bzhm-wb-pick-layer')!;
+    const withSet = layer.querySelector(`.bzhm-wb-pick-card[data-id="${target().id}"]`)!;
+    const without = layer.querySelector(`.bzhm-wb-pick-card[data-id="${noSet().id}"]`)!;
+    expect(withSet.querySelector('[data-pick-set]')).toBeTruthy();
+    expect(without.querySelector('[data-pick-set]')).toBeNull();
+
+    // 每个有 settings 的组件磁贴都有齿轮
+    for (const def of ALL_WIDGETS) {
+      const tile = layer.querySelector(`.bzhm-wb-pick-card[data-id="${def.id}"]`);
+      if (!tile) continue;
+      expect(!!tile.querySelector('[data-pick-set]'), def.id).toBe((def.settings?.length ?? 0) > 0);
+    }
+
+    click(withSet.querySelector('[data-pick-set]')!);
+    expect(document.querySelector<HTMLElement>('.bzhm-wb-wset-layer .bzhm-wb-wset')?.dataset.id).toBe(target().id);
+    // 设置层打开时组件库仍在下面，关设置后回到组件库
+    view.closeWidgetSettings();
+    expect(document.querySelector('.bzhm-wb-pick-layer')).toBeTruthy();
+  });
+
+  it('控件渲染：toggle → 开关、select → 分段钮、number → 数字框、text/date → 输入框', () => {
+    // 找一个声明了尽量多类型设置项的组件来验表单控件
+    const rich = ALL_WIDGETS
+      .map((d) => ({ d, types: new Set((d.settings ?? []).map((f) => f.type)) }))
+      .sort((a, b) => b.types.size - a.types.size)[0].d;
+    view.openWidgetSettings(rich.id);
+    const body = document.querySelector<HTMLElement>('.bzhm-wb-wset [data-wset-body]')!;
+    for (const f of rich.settings ?? []) {
+      if (f.type === 'toggle') expect(body.querySelector(`[data-wset-tog="${f.key}"]`), f.key).toBeTruthy();
+      if (f.type === 'select') expect(body.querySelectorAll(`[data-wset-seg="${f.key}"]`).length, f.key).toBe(f.options!.length);
+      if (f.type === 'number') expect(body.querySelector(`[data-wset-num="${f.key}"]`), f.key).toBeTruthy();
+      if (f.type === 'text' || f.type === 'date') expect(body.querySelector(`[data-wset-text="${f.key}"]`), f.key).toBeTruthy();
+    }
+  });
+
+  it('改设置：回写 widgetSettings、同组件所有实例一起重挂、弹层值与按钮状态同步', () => {
+    const def = target();
+    const cfg = defaultWorkbench();
+    const first = def.settings![0];
+    cfg.items = [
+      { iid: 'w1', id: def.id, w: def.w, h: def.h },
+      { iid: 'w2', id: def.id, w: def.w, h: def.h },
+    ];
+    view.destroy();
+    view.closePicker();
+    setup(cfg);
+
+    view.openWidgetSettings(def.id);
+    const layer = document.querySelector<HTMLElement>('.bzhm-wb-wset-layer')!;
+
+    if (first.type === 'toggle') {
+      const btn = layer.querySelector<HTMLElement>(`[data-wset-tog="${first.key}"]`)!;
+      const before = btn.getAttribute('aria-checked');
+      click(btn);
+      expect(before === 'true' ? 'false' : 'true').toBe(layer.querySelector(`[data-wset-tog="${first.key}"]`)?.getAttribute('aria-checked'));
+    } else if (first.type === 'select') {
+      const other = first.options!.find((o) => o.value !== String(first.default)) ?? first.options![0];
+      click(layer.querySelector(`[data-wset-seg="${first.key}"][data-val="${other.value}"]`)!);
+      expect(layer.querySelector(`[data-wset-seg="${first.key}"][data-val="${other.value}"]`)?.classList.contains('is-on')).toBe(true);
+    } else if (first.type === 'number') {
+      const inp = layer.querySelector<HTMLInputElement>(`[data-wset-num="${first.key}"]`)!;
+      inp.value = String(first.max ?? Number(first.default) + 1);
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(layer.querySelector<HTMLInputElement>(`[data-wset-num="${first.key}"]`)?.value).toBe(String(first.max ?? Number(first.default) + 1));
+    } else {
+      const inp = layer.querySelector<HTMLInputElement>(`[data-wset-text="${first.key}"]`)!;
+      inp.value = first.type === 'date' ? '2027-01-02' : '自定义';
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    expect(onChange).toHaveBeenCalled();
+    const last: WorkbenchConfig = onChange.mock.calls.at(-1)![0];
+    expect(last.widgetSettings?.[def.id]).toBeTruthy();
+    expect(last.widgetSettings![def.id][first.key]).not.toEqual(first.default);
+    // 两个实例都重挂（重新挂载后卡片仍在，数量不变）
+    expect(host.querySelectorAll(`.bzhm-wb-card[data-id="${def.id}"]`).length).toBe(2);
+  });
+
+  it('恢复默认：清掉该组件全部设置并回到 default', () => {
+    const def = target();
+    const first = def.settings![0];
+    view.openWidgetSettings(def.id);
+    const layer = document.querySelector<HTMLElement>('.bzhm-wb-wset-layer')!;
+    if (first.type === 'toggle') click(layer.querySelector(`[data-wset-tog="${first.key}"]`)!);
+    else if (first.type === 'select') click(layer.querySelector(`[data-wset-seg="${first.key}"]`)!);
+    else {
+      const inp = layer.querySelector<HTMLInputElement>(`[data-wset-num="${first.key}"], [data-wset-text="${first.key}"]`)!;
+      inp.value = first.type === 'number' ? String(first.max ?? 7) : first.type === 'date' ? '2027-02-03' : '测';
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    expect((onChange.mock.calls.at(-1)![0] as WorkbenchConfig).widgetSettings?.[def.id]).toBeTruthy();
+
+    click(layer.querySelector('[data-wset-reset]')!);
+    const last: WorkbenchConfig = onChange.mock.calls.at(-1)![0];
+    expect(last.widgetSettings?.[def.id]).toBeUndefined();
   });
 });

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __setIconIds, __notices } from 'obsidian';
 import { PaperOverlay } from '../src/paper-overlays';
 import { t } from '../src/i18n';
+import { LAYOUT_PRESETS, defaultWorkbench } from '../src/workbench/model';
+import type { WorkbenchConfig } from '../src/workbench/types';
 
 __setIconIds(['lucide-box', 'lucide-star', 'lucide-layout', 'lucide-pen']);
 
@@ -683,6 +685,64 @@ describe('设置 · 灵动岛', () => {
     (document.querySelector('[data-island-app="foo"]') as HTMLElement).click();
     (document.querySelector('[data-island-rehandshake]') as HTMLElement).click();
     expect(plugin.surface.reannounce).toHaveBeenCalled();
+    overlay.close();
+  });
+});
+
+describe('设置 · 工作台 · 默认布局', () => {
+  function mountWorkbench(cfg = defaultWorkbench()) {
+    const base = env();
+    let cur = cfg;
+    const onChange = vi.fn((next: WorkbenchConfig) => { cur = next; });
+    (base.copies.get('main') as unknown as Record<string, unknown>).wbBridge = {
+      config: () => cur,
+      onChange,
+    };
+    const overlay = new PaperOverlay(base.app as never, base.plugin as never, 'main');
+    overlay.openSettings('workbench');
+    return { overlay, onChange, getCfg: () => cur, ...base };
+  }
+
+  it('8 套默认布局全部列出，当前匹配的那套标「当前」', () => {
+    const { overlay } = mountWorkbench();
+    const rows = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-set-preset'));
+    expect(rows.length).toBe(LAYOUT_PRESETS.length);
+    expect(rows.map((r) => r.querySelector('b')?.textContent)).toEqual(LAYOUT_PRESETS.map((p) => p.name));
+    expect(rows.map((r) => r.querySelector('[data-wb-preset]')?.getAttribute('data-wb-preset'))).toEqual(LAYOUT_PRESETS.map((p) => p.id));
+    const active = rows.filter((r) => r.classList.contains('is-on'));
+    expect(active.length).toBe(1);
+    expect(active[0].querySelector('[data-wb-preset]')?.getAttribute('data-wb-preset')).toBe('classic');
+    expect(active[0].querySelector('em')?.textContent).toBe('当前');
+    overlay.close();
+  });
+
+  it('点「应用」只换组件清单，页面编排 / 入口行为 / 组件设置不动，重画后「当前」跟到新布局', () => {
+    const cfg = defaultWorkbench();
+    cfg.widgetSettings = { 'home-clock': { seconds: false } };
+    const { overlay, onChange, getCfg } = mountWorkbench(cfg);
+    const btn = layer()!.querySelector<HTMLButtonElement>('[data-wb-preset="bz-tools"]')!;
+    btn.click();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const next: WorkbenchConfig = onChange.mock.calls[0][0];
+    expect(next.items.map((x) => x.id)).toEqual(LAYOUT_PRESETS.find((p) => p.id === 'bz-tools')!.items.map((x) => x.id));
+    expect(next.pages).toEqual(cfg.pages);
+    expect(next.single).toEqual(cfg.single);
+    expect(next.triggers).toEqual(cfg.triggers);
+    expect(next.widgetSettings).toEqual({ 'home-clock': { seconds: false } });
+    expect(getCfg().items.map((x) => x.id)).toEqual(next.items.map((x) => x.id));
+
+    const rows = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-set-preset'));
+    const active = rows.filter((r) => r.classList.contains('is-on'));
+    expect(active.length).toBe(1);
+    expect(active[0].querySelector('[data-wb-preset]')?.getAttribute('data-wb-preset')).toBe('bz-tools');
+    // 组件 chips 跟着换成新布局里的组件
+    expect(layer()!.querySelectorAll('.bzhm-wb-set-chip').length).toBe(next.items.length);
+    overlay.close();
+  });
+
+  it('没有 wbBridge 时不渲染工作台面板，也不报错', () => {
+    const { overlay } = mountSettings('workbench');
+    expect(layer()!.querySelector('.bzhm-wb-set')).toBeNull();
     overlay.close();
   });
 });

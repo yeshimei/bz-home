@@ -30,9 +30,17 @@ import {
   visiblePages,
   DEFAULT_SINGLE,
   DEFAULT_TRIGGERS,
+  LAYOUT_PRESETS,
+  layoutPreset,
+  presetItems,
+  applyPreset,
+  widgetSettingsOf,
+  setWidgetSetting,
+  resetWidgetSettings,
+  normalizeWidgetSettings,
 } from '../src/workbench/model';
-import { ALL_WIDGETS } from '../src/workbench/registry';
-import type { PageId, WorkbenchConfig } from '../src/workbench/types';
+import { ALL_WIDGETS, widgetDef } from '../src/workbench/registry';
+import type { PageId, WidgetSettingDef, WorkbenchConfig } from '../src/workbench/types';
 
 /** 缺省 11 张卡（与 model.ts 内 DEFAULT_ITEMS 同序；四带拼满 12 列） */
 const EXPECTED_DEFAULT = [
@@ -61,7 +69,7 @@ describe('常量与字典', () => {
     expect(PAGE_IDS).toEqual(DEFAULT_ORDER);
     expect(SINGLE_FORMS).toEqual(['left', 'right', 'edge-left', 'edge-right']);
     expect(TRIGGER_KEYS).toEqual(['ribbon', 'statusbar', 'header', 'island', 'bottom', 'edge-left', 'edge-right']);
-    expect(WIDGET_IDS).toHaveLength(38);
+    expect(WIDGET_IDS).toHaveLength(52);
     expect(MAX_ITEMS).toBe(40);
     expect(MAX_W).toBe(12);
     expect(MAX_H).toBe(8);
@@ -70,9 +78,10 @@ describe('常量与字典', () => {
     expect(DEFAULT_TRIGGERS.ribbon).toEqual({ mode: 'float', page: 'entries' });
   });
 
-  it('WIDGET_SIZES 覆盖全部 38 个组件，且与组件定义表逐个同值', () => {
+  it('WIDGET_SIZES 覆盖全部 52 个组件，且与组件定义表逐个同值', () => {
     expect(Object.keys(WIDGET_SIZES).sort()).toEqual([...WIDGET_IDS].sort());
-    expect(ALL_WIDGETS).toHaveLength(38);
+    expect(ALL_WIDGETS).toHaveLength(52);
+    expect(ALL_WIDGETS.map((d) => d.id).sort()).toEqual([...WIDGET_IDS].sort());
     for (const def of ALL_WIDGETS) {
       const s = WIDGET_SIZES[def.id];
       expect(s, def.id).toBeTruthy();
@@ -727,5 +736,184 @@ describe('triggerOpens', () => {
     expect(triggerOpens('right', cfg)).toEqual([cfg.single.right]);
     expect(triggerOpens('edge-left', cfg)).toEqual([cfg.single['edge-left']]);
     expect(triggerOpens('edge-right', cfg)).toEqual([cfg.single['edge-right']]);
+  });
+});
+
+describe('组件设置（widgetSettings）', () => {
+  const DEF: WidgetSettingDef[] = [
+    { key: 'h24', label: '24 小时制', type: 'toggle', default: true },
+    { key: 'span', label: '天数', type: 'select', default: '14', options: [{ label: '7 天', value: '7' }, { label: '14 天', value: '14' }] },
+    { key: 'count', label: '条数', type: 'number', default: 5, min: 3, max: 12, step: 1 },
+    { key: 'label', label: '名称', type: 'text', default: '考研', maxLength: 8 },
+    { key: 'day', label: '日期', type: 'date', default: '2026-12-31' },
+  ];
+  const target = { id: 'demo-widget', settings: DEF };
+
+  it('未声明设置 → 空对象；未保存 → 全取 default', () => {
+    const cfg = defaultWorkbench();
+    expect(widgetSettingsOf(cfg, { id: 'home-clock' })).toEqual({});
+    expect(widgetSettingsOf(cfg, target)).toEqual({ h24: true, span: '14', count: 5, label: '考研', day: '2026-12-31' });
+  });
+
+  it('保存值覆盖 default；越界 / 非法 / 类型错回落或夹紧', () => {
+    let cfg = defaultWorkbench();
+    cfg = setWidgetSetting(cfg, 'demo-widget', 'h24', false);
+    cfg = setWidgetSetting(cfg, 'demo-widget', 'span', '7');
+    cfg = setWidgetSetting(cfg, 'demo-widget', 'count', 99);
+    cfg = setWidgetSetting(cfg, 'demo-widget', 'label', '  二战的 日子  ');
+    cfg = setWidgetSetting(cfg, 'demo-widget', 'day', '2027-01-15');
+    expect(widgetSettingsOf(cfg, target)).toEqual({ h24: false, span: '7', count: 12, label: '二战的 日子', day: '2027-01-15' });
+
+    const dirty: WorkbenchConfig = {
+      ...cfg,
+      widgetSettings: {
+        'demo-widget': { h24: 'yes', span: '999', count: 'abc', label: 5, day: '2026/12/31' },
+      },
+    };
+    expect(widgetSettingsOf(dirty, target)).toEqual({ h24: true, span: '14', count: 5, label: '考研', day: '2026-12-31' });
+
+    const zeros: WorkbenchConfig = { ...cfg, widgetSettings: { 'demo-widget': { count: 0, day: '' } } };
+    expect(widgetSettingsOf(zeros, target)).toMatchObject({ count: 3, day: '' });
+  });
+
+  it('setWidgetSetting 不原地改原配置；resetWidgetSettings 清掉该组件全部设置', () => {
+    const base = defaultWorkbench();
+    const next = setWidgetSetting(base, 'demo-widget', 'count', 8);
+    expect(next).not.toBe(base);
+    expect(base.widgetSettings).toEqual({});
+    expect(next.widgetSettings).toEqual({ 'demo-widget': { count: 8 } });
+    expect(widgetSettingsOf(next, target).count).toBe(8);
+
+    const reset = resetWidgetSettings(next, 'demo-widget');
+    expect(reset.widgetSettings).toEqual({});
+    expect(widgetSettingsOf(reset, target).count).toBe(5);
+    expect(resetWidgetSettings(base, 'demo-widget')).toBe(base);
+    expect(resetWidgetSettings(next, 'other')).toBe(next);
+  });
+
+  it('非法入参原样返回', () => {
+    const cfg = defaultWorkbench();
+    expect(setWidgetSetting(cfg, '', 'k', 1)).toBe(cfg);
+    expect(setWidgetSetting(cfg, 'x', '', 1)).toBe(cfg);
+  });
+
+  it('cloneWorkbench 深拷贝 widgetSettings；normalizeWorkbench 保留合法设置并丢弃脏值', () => {
+    const cfg = setWidgetSetting(defaultWorkbench(), 'demo-widget', 'count', 8);
+    const copy = cloneWorkbench(cfg);
+    copy.widgetSettings!['demo-widget'].count = 3;
+    expect(cfg.widgetSettings!['demo-widget'].count).toBe(8);
+
+    const raw = {
+      schema: WB_SCHEMA,
+      items: [{ id: 'home-clock' }],
+      widgetSettings: {
+        'demo-widget': { count: 6, label: '考研', h24: true, bad: { x: 1 } },
+        '': { count: 1 },
+        bogus: 'not-object',
+        'x'.repeat(60): { count: 1 },
+      },
+    };
+    const n = normalizeWorkbench(raw);
+    expect(n.widgetSettings).toEqual({ 'demo-widget': { count: 6, label: '考研', h24: true } });
+    expect(normalizeWidgetSettings(null)).toEqual({});
+    expect(normalizeWidgetSettings([1, 2])).toEqual({});
+    expect(normalizeWidgetSettings({ a: { b: Number.NaN, c: Number.POSITIVE_INFINITY } })).toEqual({});
+  });
+
+  it('normalizeWorkbench 幂等保留 widgetSettings', () => {
+    const cfg = setWidgetSetting(defaultWorkbench(), 'home-clock', 'seconds', false);
+    const n = normalizeWorkbench(cfg);
+    expect(n.widgetSettings).toEqual({ 'home-clock': { seconds: false } });
+    expect(normalizeWorkbench(n)).toEqual(n);
+  });
+});
+
+describe('默认布局预设（LAYOUT_PRESETS）', () => {
+  it('8 套预设：id 唯一、名称/说明齐全、每条组件都在 WIDGET_IDS 里且不重复', () => {
+    expect(LAYOUT_PRESETS).toHaveLength(8);
+    expect(new Set(LAYOUT_PRESETS.map((p) => p.id)).size).toBe(8);
+    expect(LAYOUT_PRESETS.map((p) => p.id)).toEqual(['classic', 'light', 'record', 'focus', 'allday', 'exam', 'ledger', 'bz-tools']);
+    for (const p of LAYOUT_PRESETS) {
+      expect(p.name, p.id).toBeTruthy();
+      expect(p.desc, p.id).toBeTruthy();
+      expect(p.items.length, p.id).toBeGreaterThan(0);
+      expect(p.items.length, p.id).toBeLessThanOrEqual(MAX_ITEMS);
+      const ids = p.items.map((x) => x.id);
+      expect(new Set(ids).size, `${p.id} 不重复`).toBe(ids.length);
+      for (const id of ids) expect(WIDGET_IDS, `${p.id}:${id}`).toContain(id);
+    }
+    expect(layoutPreset('classic')?.name).toBe('经典');
+    expect(layoutPreset('nope')).toBeUndefined();
+  });
+
+  it('classic 预设与缺省工作台的组件清单一致', () => {
+    const items = presetItems(layoutPreset('classic')!);
+    expect(items.map((x) => ({ id: x.id, w: x.w, h: x.h }))).toEqual(EXPECTED_DEFAULT);
+  });
+
+  it('presetItems：缺省尺寸取 WIDGET_SIZES，自定义尺寸受上下限钳制，iid 从 w1 顺排', () => {
+    const preset = { id: 't', name: 't', desc: 't', items: [{ id: 'home-clock' }, { id: 'reader-continue', w: 99, h: 0 }] };
+    const items = presetItems(preset);
+    expect(items[0]).toEqual({ iid: 'w1', id: 'home-clock', w: 3, h: 2 });
+    expect(items[1]).toEqual({ iid: 'w2', id: 'reader-continue', w: 12, h: 1 });
+
+    const bad = { id: 'b', name: 'b', desc: 'b', items: [{ id: 'nope' }, { id: 'home-clock' }] };
+    expect(presetItems(bad).map((x) => x.id)).toEqual(['home-clock']);
+  });
+
+  it('applyPreset：只换 items，页面编排 / 单页宿主 / 入口行为 / 组件设置不动', () => {
+    let cfg = defaultWorkbench();
+    cfg = togglePage(cfg, 'float', 'timeline', false);
+    cfg = setSingle(cfg, 'left', 'timeline');
+    cfg = setTrigger(cfg, 'ribbon', { mode: 'page' });
+    cfg = setWidgetSetting(cfg, 'home-clock', 'seconds', false);
+    const next = applyPreset(cfg, 'bz-tools');
+    expect(next).not.toBe(cfg);
+    expect(next.items.map((x) => x.id)).toEqual(layoutPreset('bz-tools')!.items.map((x) => x.id));
+    expect(next.items.map((x) => x.iid)).toEqual(next.items.map((_, i) => 'w' + (i + 1)));
+    expect(next.pages).toEqual(cfg.pages);
+    expect(next.single).toEqual(cfg.single);
+    expect(next.triggers).toEqual(cfg.triggers);
+    expect(next.widgetSettings).toEqual({ 'home-clock': { seconds: false } });
+    // 原配置不被改
+    expect(cfg.items).toHaveLength(11);
+    // 未知预设原样返回
+    expect(applyPreset(cfg, 'nope')).toBe(cfg);
+  });
+
+  it('每套预设的组件至少覆盖一个新组件或 bz 组件（不是空壳换皮）', () => {
+    const fresh = new Set([
+      'reader-progress', 'reader-milestone', 'review-forecast', 'review-today', 'review-ratings',
+      'bill-cashflow', 'bill-pace', 'bz-memo', 'bz-diary', 'bz-favorites', 'bz-clipbook',
+      'bz-belongings', 'bz-cinema', 'bz-knowledge',
+    ]);
+    for (const p of LAYOUT_PRESETS) {
+      if (p.id === 'classic') continue;
+      expect(p.items.some((x) => fresh.has(x.id)), p.id).toBe(true);
+    }
+  });
+
+  it('预设里的组件定义都带合法 settings 声明（有 settings 时 key 唯一且 default 类型匹配）', () => {
+    for (const def of ALL_WIDGETS) {
+      const fields = def.settings ?? [];
+      if (!fields.length) continue;
+      expect(def.settings, def.id).toBeTruthy();
+      expect(new Set(fields.map((f) => f.key)).size, `${def.id} key 唯一`).toBe(fields.length);
+      for (const f of fields) {
+        expect(f.label, `${def.id}.${f.key}`).toBeTruthy();
+        if (f.type === 'select') {
+          expect(f.options?.length, `${def.id}.${f.key} options`).toBeGreaterThan(0);
+          expect(f.options!.some((o) => o.value === String(f.default)), `${def.id}.${f.key} default 在 options 内`).toBe(true);
+        }
+        if (f.type === 'number') {
+          expect(typeof f.default).toBe('number');
+          if (typeof f.min === 'number') expect(f.default as number).toBeGreaterThanOrEqual(f.min);
+          if (typeof f.max === 'number') expect(f.default as number).toBeLessThanOrEqual(f.max);
+        }
+        if (f.type === 'toggle') expect(typeof f.default).toBe('boolean');
+      }
+      // 设置声明所在组件本身在注册表里
+      expect(widgetDef(def.id)).toBeTruthy();
+    }
   });
 });
