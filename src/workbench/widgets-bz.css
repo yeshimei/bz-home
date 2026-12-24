@@ -1,1 +1,290 @@
-/* bz 域组件样式（由 bz 域小组件实现补齐） */
+/* ============================================================
+ * bz home · 工作台 · 「BZ 工具」域组件样式
+ * 纸感编辑语言：只复用 --wb-* 令牌与 color-mix 派生，不写死颜色。
+ * 前缀 bzhm-wb-bz-，与宿主卡片基础样式（workbench.css）配套。
+ * ============================================================ */
+
+.bzhm-wb-bz-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ---------------- 统计条 ---------------- */
+
+.bzhm-wb-bz-stats {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bzhm-wb-bz-stat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+}
+
+.bzhm-wb-bz-stat + .bzhm-wb-bz-stat {
+  border-left: 1px solid var(--wb-line2);
+  padding-left: 8px;
+}
+
+.bzhm-wb-bz-num {
+  font-family: var(--wb-serif);
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--wb-ink);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bzhm-wb-bz-lab {
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------- 条目列表 ---------------- */
+
+.bzhm-wb-bz-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.bzhm-wb-bz-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px;
+  border-radius: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.bzhm-wb-bz-item:hover {
+  background: var(--wb-line2);
+}
+
+.bzhm-wb-bz-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wb-c-bz);
+}
+
+.bzhm-wb-bz-dot.is-warn {
+  background: var(--wb-red);
+}
+
+.bzhm-wb-bz-ic {
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-bz-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bzhm-wb-bz-title {
+  font-family: var(--wb-sans);
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--wb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.bzhm-wb-bz-sub {
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--wb-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.bzhm-wb-bz-meta {
+  flex: none;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+  white-space: nowrap;
+}
+
+.bzhm-wb-bz-meta.is-warn {
+  color: var(--wb-red);
+}
+
+/* ---------------- 日记本 ---------------- */
+
+.bzhm-wb-bz-diary-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bzhm-wb-bz-diary-num {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bzhm-wb-bz-diary-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.bzhm-wb-bz-chip {
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  color: var(--wb-dim);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wb-line2);
+  white-space: nowrap;
+}
+
+.bzhm-wb-bz-chip.is-on {
+  color: var(--wb-green);
+  background: color-mix(in srgb, var(--wb-green) 12%, transparent);
+}
+
+.bzhm-wb-bz-days {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.bzhm-wb-bz-day {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.bzhm-wb-bz-bar {
+  width: 58%;
+  max-width: 14px;
+  border-radius: 3px;
+  background: var(--wb-c-bz);
+  min-height: 4px;
+}
+
+.bzhm-wb-bz-day-lab {
+  font-family: var(--wb-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+}
+
+/* ---------------- 归物本分类 ---------------- */
+
+.bzhm-wb-bz-cats {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bzhm-wb-bz-cat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bzhm-wb-bz-cat-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  color: var(--wb-ink2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bzhm-wb-bz-cat-meta {
+  flex: none;
+  font-family: var(--wb-mono);
+  font-size: 10px;
+  color: var(--wb-dim);
+  white-space: nowrap;
+}
+
+/* ---------------- 窄卡自适应 ---------------- */
+
+@container (max-width: 250px) {
+  .bzhm-wb-bz-root {
+    gap: 6px;
+  }
+
+  .bzhm-wb-bz-num {
+    font-size: 15px;
+    letter-spacing: -0.02em;
+  }
+
+  .bzhm-wb-bz-stat {
+    gap: 3px;
+  }
+
+  .bzhm-wb-bz-sub {
+    display: none;
+  }
+
+  .bzhm-wb-bz-meta {
+    font-size: 9px;
+  }
+
+  .bzhm-wb-bz-cat-meta {
+    display: none;
+  }
+}
