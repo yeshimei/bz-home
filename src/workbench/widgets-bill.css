@@ -769,3 +769,189 @@
 .bzhm-wb-bill-import-file {
   display: none;
 }
+
+/* ---------------- 收支结余 ---------------- */
+
+.bzhm-wb-bill-cf {
+  gap: 8px;
+  justify-content: center;
+}
+
+.bzhm-wb-bill-cf-main {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bzhm-wb-bill-cf-main .bzhm-wb-bill-big {
+  font-size: clamp(24px, 5vw, 28px);
+}
+
+.bzhm-wb-bill-is-in {
+  color: var(--wb-green);
+}
+
+.bzhm-wb-bill-is-out {
+  color: var(--wb-red);
+}
+
+.bzhm-wb-bill-cf-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bzhm-wb-bill-cf-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bzhm-wb-bill-cf-k {
+  width: 28px;
+  flex: none;
+  font-family: var(--wb-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-bill-cf-track {
+  flex: 1;
+  min-width: 0;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--wb-line2);
+  overflow: hidden;
+}
+
+.bzhm-wb-bill-cf-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--wb-c-bill);
+}
+
+.bzhm-wb-bill-cf-fill.is-in {
+  background: var(--wb-green);
+}
+
+.bzhm-wb-bill-cf-v {
+  flex: none;
+  font-family: var(--wb-mono);
+  font-size: 11.5px;
+  color: var(--wb-ink2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- 消费节奏 ---------------- */
+
+.bzhm-wb-bill-pace {
+  gap: 10px;
+}
+
+.bzhm-wb-bill-pace-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  flex: none;
+}
+
+.bzhm-wb-bill-pace-pct {
+  font-family: var(--wb-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--wb-ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bzhm-wb-bill-pace-pct.is-warn {
+  color: var(--wb-amber);
+}
+
+.bzhm-wb-bill-pace-pct.is-over {
+  color: var(--wb-red);
+}
+
+.bzhm-wb-bill-pace-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  min-width: 0;
+  flex: none;
+}
+
+.bzhm-wb-bill-pace-stats .bzhm-wb-bill-stat-k {
+  line-height: 1.2;
+}
+
+.bzhm-wb-bill-pace-stats .bzhm-wb-bill-stat-v {
+  line-height: 1.25;
+}
+
+.bzhm-wb-bill-pace .bzhm-wb-bill-budget-bar {
+  flex: none;
+}
+
+.bzhm-wb-bill-pace-stats .bzhm-wb-bill-stat-v.is-warn {
+  color: var(--wb-amber);
+}
+
+.bzhm-wb-bill-pace-stats .bzhm-wb-bill-stat-v.is-over {
+  color: var(--wb-red);
+}
+
+.bzhm-wb-bill-pace-foot {
+  font-family: var(--wb-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--wb-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 矮卡（h=2）：收紧行距、藏起底部补充行，保证四个关键数字不被裁 */
+.bzhm-wb-card[data-h="2"] .bzhm-wb-bill-pace {
+  gap: 6px;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-bill-pace-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-bill-pace-stats .bzhm-wb-bill-stat-k {
+  font-size: 9px;
+  line-height: 1.15;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-bill-pace-stats .bzhm-wb-bill-stat-v {
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-bill-pace .bzhm-wb-bill-budget-bar,
+.bzhm-wb-card[data-h="2"] .bzhm-wb-bill-pace-foot {
+  display: none;
+}
+
+@container (max-width: 170px) {
+  .bzhm-wb-bill-cf-main .bzhm-wb-bill-big {
+    font-size: 23px;
+  }
+
+  .bzhm-wb-bill-cf-v {
+    font-size: 10.5px;
+  }
+
+  .bzhm-wb-bill-pace-stats {
+    gap: 6px 10px;
+  }
+}
