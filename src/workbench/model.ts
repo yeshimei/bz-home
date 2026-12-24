@@ -683,7 +683,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     items: [
       { id: 'bz-memo' }, { id: 'bz-diary' }, { id: 'bz-cinema' },
       { id: 'bz-favorites' }, { id: 'bz-belongings' }, { id: 'home-todo' },
-      { id: 'bz-clipbook' }, { id: 'bz-knowledge' }, { id: 'home-clock' },
+      { id: 'bz-clipbook' }, { id: 'bz-knowledge' }, { id: 'home-clock', w: 4 },
     ],
   },
 ];

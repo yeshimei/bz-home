@@ -470,9 +470,12 @@ async function readDiary(app: AppLike, cfgObj: Record<string, unknown>, now: num
 
     let text = '';
     try {
-      text = typeof vault?.cachedRead === 'function'
-        ? await vault.cachedRead(file)
-        : String(await vault?.adapter?.read?.(file.path) ?? '');
+      if (typeof vault?.cachedRead === 'function') {
+        text = await vault.cachedRead(file);
+      } else if (typeof vault?.adapter?.read === 'function') {
+        const raw = await vault.adapter.read(file.path);
+        text = typeof raw === 'string' ? raw : '';
+      }
     } catch {
       text = '';
     }

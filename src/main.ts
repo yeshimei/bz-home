@@ -80,7 +80,7 @@ import {
 import { currentPatrons, onPatronsChange, refreshPatrons } from './data/patrons';
 import { probeSources } from './data/remote-source';
 import { HomeSettingsTab } from './settings-tab';
-import { COMPANION_ORDER, KNOWN_ENTRIES, knownOf, type KnownEntry } from './known';
+import { COMPANION_ORDER, KNOWN_ENTRIES, knownOf } from './known';
 import {
   TARGET_COLOR,
   TARGET_ICON,
@@ -1936,7 +1936,7 @@ export default class BzHomePlugin extends Plugin {
 
   /** BZ 本体 16 个内容首页入口：不看装没装，固定占位；没装时行尾标「未安装」 */
   private registerBzDomains(): void {
-    (Object.entries(KNOWN_ENTRIES) as Array<[string, KnownEntry]>).forEach(([id, known]) => {
+    Object.entries(KNOWN_ENTRIES).forEach(([id, known]) => {
       this.registry.register({
         id,
         name: t(known.name),
