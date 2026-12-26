@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'obsidian';
-import { Panel, type PanelApi } from '../src/panel';
+import { Panel, readPanelTab, writePanelTab, type PanelApi } from '../src/panel';
 import { t } from '../src/i18n';
 
 function entry(id: string, name: string, over: Record<string, unknown> = {}) {
@@ -357,6 +357,20 @@ describe('两栏比例', () => {
     expect(new Panel(api()).getSplit()).toBeCloseTo(0.65, 5);
     localStorage.setItem('bzhm-host-panel-split', '0.9');
     expect(new Panel(api()).getSplit()).toBeCloseTo(0.46, 5);
+  });
+});
+
+describe('工作台页签记忆', () => {
+  it('默认工作台，读回上次切到的时间线；非法值回落工作台', () => {
+    localStorage.removeItem('bzhm-host-panel-tab');
+    expect(readPanelTab()).toBe('workspace');
+    writePanelTab('timeline');
+    expect(localStorage.getItem('bzhm-host-panel-tab')).toBe('timeline');
+    expect(readPanelTab()).toBe('timeline');
+    localStorage.setItem('bzhm-host-panel-tab', 'bad-page');
+    expect(readPanelTab()).toBe('workspace');
+    writePanelTab('entries');
+    expect(readPanelTab()).toBe('entries');
   });
 });
 

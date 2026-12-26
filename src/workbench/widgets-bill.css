@@ -142,7 +142,9 @@
   min-width: 0;
 }
 
-.bzhm-wb-bill-input {
+input.bzhm-wb-bill-input {
+  appearance: none;
+  box-shadow: none;
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -175,7 +177,7 @@
   padding-bottom: 1px;
 }
 
-.bzhm-wb-bill-chip {
+button.bzhm-wb-bill-chip {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -222,7 +224,7 @@
   min-width: 0;
 }
 
-.bzhm-wb-bill-btn {
+button.bzhm-wb-bill-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -247,7 +249,7 @@
   transform: translateY(1px);
 }
 
-.bzhm-wb-bill-mini-btn {
+button.bzhm-wb-bill-mini-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -296,7 +298,7 @@
   }
 
   .bzhm-wb-bill-donut-cval {
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   .bzhm-wb-bill-donut-legend .bzhm-wb-bill-lg-row {
@@ -347,13 +349,16 @@
 }
 
 .bzhm-wb-bill-donut-cval {
+  max-width: 100%;
   font-family: var(--wb-serif);
   font-weight: 600;
-  font-size: 16px;
+  font-size: 12.5px;
   letter-spacing: -0.02em;
   color: var(--wb-ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bzhm-wb-bill-donut-legend {
@@ -466,16 +471,20 @@
   background: var(--wb-red);
 }
 
+.bzhm-wb-bill-budget {
+  justify-content: center;
+}
+
 .bzhm-wb-bill-pend-stats {
   display: flex;
-  gap: 22px;
+  gap: 18px;
   min-width: 0;
 }
 
 .bzhm-wb-bill-pend-num {
   font-family: var(--wb-serif);
   font-weight: 600;
-  font-size: 22px;
+  font-size: 20px;
   letter-spacing: -0.02em;
   color: var(--wb-ink);
   font-variant-numeric: tabular-nums;
@@ -501,6 +510,10 @@
   }
 }
 
+.bzhm-wb-bill-pend-rows .bzhm-wb-bill-row {
+  padding: 5px 4px;
+}
+
 .bzhm-wb-bill-row {
   display: flex;
   align-items: center;
@@ -508,7 +521,10 @@
   min-width: 0;
   padding: 7px 4px;
   border-top: 1px solid var(--wb-line2);
-  border-radius: 8px;
+}
+
+.bzhm-wb-bill-row:first-child {
+  border-top: 0;
 }
 
 .bzhm-wb-bill-row:hover {
@@ -563,10 +579,12 @@
   border-bottom: 1px solid var(--wb-line2);
 }
 
-.bzhm-wb-bill-tab {
+button.bzhm-wb-bill-tab {
   height: 26px;
   padding: 0 10px;
   border: none;
+  border-radius: 0;
+  box-shadow: none;
   background: transparent;
   color: var(--wb-dim);
   font-family: var(--wb-sans);

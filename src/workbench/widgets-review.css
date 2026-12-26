@@ -284,6 +284,8 @@
 
 .bzhm-wb-review-flash-empty,
 .bzhm-wb-review-empty {
+  height: 100%;
+  display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--wb-sans);
@@ -403,6 +405,9 @@
   border-bottom: 1px solid var(--wb-line-strong);
   background: transparent;
   padding: 0 2px;
+  appearance: none;
+  border-radius: 0;
+  box-shadow: none;
   font-family: var(--wb-sans);
   font-size: 13px;
   line-height: 1;
@@ -477,7 +482,7 @@
   overflow-y: auto;
 }
 
-.bzhm-wb-review-opt {
+button.bzhm-wb-review-opt {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -671,7 +676,7 @@
   min-width: 0;
 }
 
-.bzhm-wb-review-newcard .bzhm-wb-btn {
+.bzhm-wb-review-newcard .bzhm-wb-review-btn {
   margin-top: auto;
   align-self: flex-start;
 }
@@ -694,6 +699,9 @@
   border: 0;
   border-bottom: 1px solid var(--wb-line-strong);
   background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  appearance: none;
   padding: 0 2px;
   font-family: var(--wb-sans);
   font-size: 13px;
@@ -719,7 +727,7 @@
 .bzhm-wb-review-ret-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   flex: 1;
   overflow: auto;
   min-width: 0;
@@ -728,7 +736,7 @@
 .bzhm-wb-review-ret-row {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   cursor: pointer;
 }
@@ -778,7 +786,7 @@
   font-size: 12px;
   color: var(--wb-ink2);
   border-top: 1px solid var(--wb-line);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 /* ---------------- 到期预测 ---------------- */
@@ -1026,7 +1034,7 @@
 
 /* ---------------- 按钮 / 内联提示 ---------------- */
 
-.bzhm-wb-review-btn {
+button.bzhm-wb-review-btn {
   height: 28px;
   padding: 0 12px;
   border: 1px solid var(--wb-line-strong);
@@ -1040,7 +1048,7 @@
   min-width: 0;
 }
 
-.bzhm-wb-review-btn--primary {
+button.bzhm-wb-review-btn--primary {
   background: var(--wb-ink);
   border-color: var(--wb-ink);
   color: var(--wb-paper);

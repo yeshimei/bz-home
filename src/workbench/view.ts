@@ -943,6 +943,7 @@ export class WorkbenchView {
       iid: `pick:${def.id}`, card: mini, bd, def, timers: [], cleanups: [],
     };
     this.mountInto(mounted, { rerender: () => undefined });
+    this.wireScrollFade(bd, mounted);
     this.previewMounted.push(mounted);
   }
 

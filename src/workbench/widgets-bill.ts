@@ -233,7 +233,7 @@ function mountDonut(ctx: WidgetContext): void {
           <svg class="bzhm-wb-bill-donut-svg" viewBox="0 0 120 120">
             ${segs.map((s, i) => `
               <circle data-i="${i}" cx="60" cy="60" r="${R}" fill="none" stroke="${s.color}"
-                stroke-width="${active === i ? 18 : 13}" stroke-dasharray="${s.dash}"
+                stroke-width="${active === i ? 14 : 10}" stroke-dasharray="${s.dash}"
                 stroke-dashoffset="${s.offset}" transform="rotate(-90 60 60)"
                 style="opacity:${active === -1 || active === i ? 1 : 0.3}"></circle>`).join('')}
           </svg>
@@ -340,7 +340,7 @@ function mountBudget(ctx: WidgetContext): void {
   const cls = pct > 100 ? 'is-over' : pct > 90 ? 'is-warn' : '';
 
   setHtml(ctx.el, `
-    <div class="bzhm-wb-bill-root">
+    <div class="bzhm-wb-bill-root bzhm-wb-bill-budget">
       <div class="bzhm-wb-bill-budget-row">
         <span class="bzhm-wb-bill-budget-left ${cls}">${left >= 0 ? `剩余 ${money(left)}` : `超支 ${money(-left)}`}</span>
         <span class="bzhm-wb-bill-budget-pct">${Math.round(pct)}%</span>

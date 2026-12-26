@@ -281,7 +281,7 @@ body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
   text-overflow: ellipsis;
 }
 
-.bzhm-wb-more {
+button.bzhm-wb-more {
   flex: none;
   display: grid;
   place-items: center;
@@ -333,6 +333,16 @@ body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
   width: 0;
   height: 0;
   display: none;
+}
+
+/* 组件库 / 放大层 / 设置弹层 / 菜单挂在 body 下，不在 .bzhm-panel 里：
+   自己清掉 Obsidian 原生 button 的投影高光，各按钮再按纸面样式画 */
+.bzhm-wb-pick-layer button,
+.bzhm-wb-expand-layer button,
+.bzhm-wb-wset-layer button,
+.bzhm-wb-menu button {
+  box-shadow: none;
+  background-image: none;
 }
 
 .bzhm-wb-rs {
@@ -390,11 +400,12 @@ body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   gap: 6px;
   min-height: 0;
   min-width: 0;
+  text-align: center;
 }
 
 .bzhm-wb-state-t {
@@ -431,7 +442,7 @@ body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
   color: var(--wb-ink);
 }
 
-.bzhm-wb-btn {
+button.bzhm-wb-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -454,7 +465,7 @@ body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
   background: var(--wb-bg2);
 }
 
-.bzhm-wb-btn--primary {
+button.bzhm-wb-btn--primary {
   border-color: var(--wb-ink);
   background: var(--wb-ink);
   color: var(--wb-paper);
@@ -505,7 +516,7 @@ body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
 }
 
 /* 工作台头部轻量按钮：编辑 / ＋ 组件 */
-.bzhm-wb-hbtn {
+button.bzhm-wb-hbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -948,7 +959,7 @@ input.bzhm-wb-pick-search:focus-visible {
 
 .bzhm-wb-pick-search::placeholder { color: var(--wb-dim); }
 
-.bzhm-wb-pick-x {
+button.bzhm-wb-pick-x {
   flex: none;
   display: grid;
   place-items: center;
@@ -980,7 +991,7 @@ input.bzhm-wb-pick-search:focus-visible {
 
 .bzhm-wb-pick-filters::-webkit-scrollbar { display: none; }
 
-.bzhm-wb-pick-tab {
+button.bzhm-wb-pick-tab {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -1102,7 +1113,7 @@ input.bzhm-wb-pick-search:focus-visible {
   color: var(--wb-dim);
 }
 
-.bzhm-wb-pick-add {
+button.bzhm-wb-pick-add {
   flex: none;
   height: 24px;
   padding: 0 10px;
@@ -1181,7 +1192,7 @@ input.bzhm-wb-pick-search:focus-visible {
   color: var(--wb-ink);
 }
 
-.bzhm-wb-x {
+button.bzhm-wb-x {
   flex: none;
   display: grid;
   place-items: center;
@@ -1629,7 +1640,7 @@ input.bzhm-wb-pick-search:focus-visible {
   color: var(--wb-dim);
 }
 
-.bzhm-wb-pick-set {
+button.bzhm-wb-pick-set {
   flex: none;
   display: grid;
   place-items: center;
@@ -1802,7 +1813,7 @@ body[data-bzhm-motion="off"] .bzhm-wb-wset { animation: none; }
   gap: 6px;
 }
 
-.bzhm-wb-wset-seg {
+button.bzhm-wb-wset-seg {
   height: 28px;
   padding: 0 11px;
   border: 1px solid var(--wb-line-strong);
@@ -1826,7 +1837,7 @@ body[data-bzhm-motion="off"] .bzhm-wb-wset { animation: none; }
   font-weight: 500;
 }
 
-.bzhm-wb-sw {
+button.bzhm-wb-sw {
   flex: none;
   position: relative;
   width: 36px;
@@ -1862,7 +1873,8 @@ body[data-bzhm-motion="off"] .bzhm-wb-wset { animation: none; }
   background: var(--wb-card);
 }
 
-.bzhm-wb-inp {
+input.bzhm-wb-inp {
+  box-shadow: none;
   flex: 1 1 auto;
   min-width: 0;
   max-width: 220px;

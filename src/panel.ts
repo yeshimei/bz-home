@@ -204,6 +204,7 @@ function weekdayAria(index: number): string {
 
 
 const SPLIT_KEY = 'bzhm-host-panel-split';
+const TAB_KEY = 'bzhm-host-panel-tab';
 const DEFAULT_SPLIT = 0.46;
 /** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
 const NARROW_WIDTH = 760;
@@ -223,6 +224,26 @@ function initialSplit(): number {
 function normalizeSplit(value: number | undefined): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return initialSplit();
   return Math.min(0.8, Math.max(0.2, value));
+}
+
+/** 窄宽三页切换条上次停留在哪一页（默认工作台）；localStorage 不可用时回落默认 */
+export function readPanelTab(): PageId {
+  try {
+    const raw = window.localStorage.getItem(TAB_KEY);
+    if (raw === 'entries' || raw === 'timeline' || raw === 'workspace') return raw;
+  } catch {
+    /* 隐私模式 / 沙箱里 localStorage 不可用就用默认值 */
+  }
+  return 'workspace';
+}
+
+/** 记住用户切到的那一页，下次打开首页直接回到这一页 */
+export function writePanelTab(page: PageId): void {
+  try {
+    window.localStorage.setItem(TAB_KEY, page);
+  } catch {
+    /* 写不进去就只在本会话生效 */
+  }
 }
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
@@ -291,8 +312,8 @@ export class Panel {
   private dirty = false;
   /** 当前形态下可见的页（入口 / 时间线 / 工作台） */
   private pages: PageId[] = ['entries', 'timeline'];
-  /** 浮窗窄宽三页切换条当前显示的那一页（默认工作台） */
-  private activeTab: PageId | null = null;
+  /** 浮窗窄宽三页切换条当前显示的那一页：读上次记住的页，默认工作台 */
+  private activeTab: PageId = readPanelTab();
   private wbView: WorkbenchView | null = null;
   /** 窄宽监听：面板内宽不足时切三页切换条 / 两栏堆叠 */
   private bodyRO: ResizeObserver | null = null;
@@ -353,12 +374,11 @@ export class Panel {
     body.classList.toggle('bzhm-p-body--tabs', tabsMode);
     body.classList.toggle('bzhm-p-body--narrow', !three && w > 0 && w < NARROW_WIDTH);
     if (tabsMode) {
-      if (!this.activeTab || !pages.includes(this.activeTab)) {
+      if (!pages.includes(this.activeTab)) {
         this.activeTab = pages.includes('workspace') ? 'workspace' : pages[0];
       }
       body.dataset.active = this.activeTab;
     } else {
-      this.activeTab = null;
       delete body.dataset.active;
     }
     this.renderTabsBar();
@@ -389,10 +409,11 @@ export class Panel {
     }).join(''));
   }
 
-  /** 窄宽切换条：切页不重建 DOM，只切 data-active */
+  /** 窄宽切换条：切页不重建 DOM，只切 data-active，并记住这一页 */
   private setActiveTab(page: PageId): void {
     if (!this.pages.includes(page)) return;
     this.activeTab = page;
+    writePanelTab(page);
     const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
     if (!body) return;
     body.dataset.active = page;
@@ -468,7 +489,6 @@ export class Panel {
       this.endSplitDrag();
       this.wbView?.destroy();
       this.wbView = null;
-      this.activeTab = null;
       setHtml(root, this.frameHtml());
       this.bind(root);
       this.observeBody();
