@@ -14771,6 +14771,15 @@ button.bzhm-wb-home-note-save:disabled {
   }
 }
 
+/* 空态卡片可点击直达 bz 对应面板 */
+.bzhm-wb-state.is-action {
+  cursor: pointer;
+}
+
+.bzhm-wb-state.is-action:hover {
+  background: color-mix(in srgb, var(--wb-accent-soft) 70%, transparent);
+}
+
 /* ---------- src/noscroll.css ---------- */
 /* ============================================================================
    全插件统一隐藏滚动条（聚合顺序最后一位，压过各形态与组件库的局部规则）
