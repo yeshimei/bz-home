@@ -5,6 +5,7 @@
  * 不碰 DOM、不碰 Obsidian，全部可在 vitest 里单测。
  * ============================================================ */
 import type {
+  MultiFormKey,
   PageId,
   PageOrder,
   SingleFormKey,
@@ -24,6 +25,20 @@ export const WB_SCHEMA = 2;
 
 export const PAGE_IDS: readonly PageId[] = ['entries', 'timeline', 'workspace'];
 export const PAGE_NAME: Record<PageId, string> = { entries: '入口', timeline: '时间线', workspace: '工作台' };
+
+export const MULTI_FORMS: readonly MultiFormKey[] = ['float', 'bottom', 'island'];
+export const MULTI_FORM_NAME: Record<MultiFormKey, string> = { float: '浮窗', bottom: '底栏', island: '灵动岛' };
+/** 各多栏形态可放的页：底栏 / 灵动岛弹层只有 入口 + 时间线 */
+export const MULTI_PAGES: Record<MultiFormKey, readonly PageId[]> = {
+  float: PAGE_IDS,
+  bottom: ['entries', 'timeline'],
+  island: ['entries', 'timeline'],
+};
+export const MULTI_PAGE_DEFAULT: Record<MultiFormKey, PageOrder> = {
+  float: { order: ['entries', 'timeline', 'workspace'], hidden: [] },
+  bottom: { order: ['entries', 'timeline'], hidden: [] },
+  island: { order: ['entries', 'timeline'], hidden: [] },
+};
 
 export const SINGLE_FORMS: readonly SingleFormKey[] = ['left', 'right', 'edge-left', 'edge-right'];
 export const SINGLE_FORM_NAME: Record<SingleFormKey, string> = {
@@ -192,7 +207,12 @@ export function cloneWorkbench(cfg: WorkbenchConfig): WorkbenchConfig {
   return {
     schema: cfg.schema,
     items: cfg.items.map((x) => ({ iid: x.iid, id: x.id, w: x.w, h: x.h })),
-    pages: { float: copyOrder(cfg.pages.float), tab: copyOrder(cfg.pages.tab) },
+    pages: {
+      float: copyOrder(cfg.pages.float),
+      bottom: copyOrder(cfg.pages.bottom),
+      island: copyOrder(cfg.pages.island),
+      tab: copyOrder(cfg.pages.tab),
+    },
     single: { ...cfg.single },
     triggers,
     widgetSettings: copySettingsMap(cfg.widgetSettings),
@@ -208,29 +228,31 @@ export function defaultWorkbench(): WorkbenchConfig {
       return { iid: 'w' + (i + 1), id, w: s.w, h: s.h };
     }),
     pages: {
-      float: { order: ['entries', 'timeline', 'workspace'], hidden: [] },
+      float: copyOrder(MULTI_PAGE_DEFAULT.float),
+      bottom: copyOrder(MULTI_PAGE_DEFAULT.bottom),
+      island: copyOrder(MULTI_PAGE_DEFAULT.island),
       tab: copyOrder(TAB_PAGES),
     },
     single: { ...DEFAULT_SINGLE },
-    triggers: cloneWorkbench({
-      schema: WB_SCHEMA,
-      items: [],
-      pages: { float: { order: [...PAGE_IDS], hidden: [] }, tab: copyOrder(TAB_PAGES) },
-      single: { ...DEFAULT_SINGLE },
-      triggers: DEFAULT_TRIGGERS,
-    }).triggers,
+    triggers: Object.fromEntries(
+      TRIGGER_KEYS.map((k) => [k, { mode: DEFAULT_TRIGGERS[k].mode, page: DEFAULT_TRIGGERS[k].page }]),
+    ) as Record<TriggerKey, TriggerConfig>,
     widgetSettings: {},
   };
 }
 
-function normOrder(raw: unknown, fallback: PageOrder): PageOrder {
+function normOrder(raw: unknown, fallback: PageOrder, allowed: readonly PageId[] = PAGE_IDS): PageOrder {
   if (!raw || typeof raw !== 'object') return copyOrder(fallback);
   const src = raw as { order?: unknown; hidden?: unknown };
   const order: PageId[] = [];
   if (Array.isArray(src.order)) {
-    for (const v of src.order) if (isPage(v) && !order.includes(v)) order.push(v);
+    for (const v of src.order) if (isPage(v) && allowed.includes(v) && !order.includes(v)) order.push(v);
   }
   if (!order.length) return copyOrder(fallback);
+  // 子集容器（底栏 / 灵动岛）缺的页补在末尾，保证两栏都在 order 里
+  if (allowed.length < PAGE_IDS.length) {
+    for (const p of allowed) if (!order.includes(p)) order.push(p);
+  }
   const hidden: PageId[] = [];
   if (Array.isArray(src.hidden)) {
     // hidden 是 order 的子集（隐藏页仍留在 order 里记住顺序）
@@ -282,7 +304,12 @@ export function normalizeWorkbench(raw: unknown, knownIds: ReadonlySet<string> =
 
   if (src.pages && typeof src.pages === 'object') {
     const p = src.pages as Record<string, unknown>;
-    out.pages = { float: normOrder(p.float, base.pages.float), tab: copyOrder(TAB_PAGES) };
+    out.pages = {
+      float: normOrder(p.float, base.pages.float),
+      bottom: normOrder(p.bottom, base.pages.bottom, MULTI_PAGES.bottom),
+      island: normOrder(p.island, base.pages.island, MULTI_PAGES.island),
+      tab: copyOrder(TAB_PAGES),
+    };
   }
 
   if (src.single && typeof src.single === 'object') {
@@ -407,32 +434,34 @@ export function effSpan(w: number, cols: number): number {
 
 /* ---------------- 页面编排 ---------------- */
 
-/** 浮窗并排时可见的页（按配置顺序）；标签页固定只有工作台 */
-export function visiblePages(cfg: WorkbenchConfig, form: 'float' | 'tab'): PageId[] {
+/** 多栏宿主的可见页（按配置顺序）；底栏 / 灵动岛只认入口与时间线；标签页固定只有工作台 */
+export function visiblePages(cfg: WorkbenchConfig, form: MultiFormKey | 'tab'): PageId[] {
   if (form === 'tab') return ['workspace'];
-  const o = cfg.pages.float;
-  const order = o.order.filter((p) => !o.hidden.includes(p));
-  return order.length ? order : ['entries', 'timeline', 'workspace'];
+  const o = cfg.pages[form];
+  const allowed = MULTI_PAGES[form];
+  const order = o.order.filter((p) => allowed.includes(p) && !o.hidden.includes(p));
+  return order.length ? order : [...allowed];
 }
 
-/** 拖拽排序：newOrder 必须覆盖原有 order 的所有页；hidden 不变。标签页固定，不改 */
-export function setPageOrder(cfg: WorkbenchConfig, form: 'float' | 'tab', newOrder: readonly PageId[]): WorkbenchConfig {
+/** 拖拽排序：只收该形态允许的页；hidden 不变；缺页按原序补齐。标签页固定，不改 */
+export function setPageOrder(cfg: WorkbenchConfig, form: MultiFormKey | 'tab', newOrder: readonly PageId[]): WorkbenchConfig {
   if (form === 'tab') return cfg;
-  const cur = cfg.pages.float;
+  const cur = cfg.pages[form];
+  const allowed = MULTI_PAGES[form];
   const order: PageId[] = [];
-  for (const p of newOrder) if (isPage(p) && cur.order.includes(p) && !order.includes(p)) order.push(p);
+  for (const p of newOrder) if (isPage(p) && allowed.includes(p) && cur.order.includes(p) && !order.includes(p)) order.push(p);
   for (const p of cur.order) if (!order.includes(p)) order.push(p);
   if (order.length !== cur.order.length) return cfg;
   const next = cloneWorkbench(cfg);
-  next.pages.float = { order, hidden: [...cur.hidden] };
+  next.pages[form] = { order, hidden: [...cur.hidden] };
   return next;
 }
 
 /** 显隐：至少保留一页可见；试图藏掉最后一页时原样返回。标签页固定，不改 */
-export function togglePage(cfg: WorkbenchConfig, form: 'float' | 'tab', page: PageId, visible: boolean): WorkbenchConfig {
+export function togglePage(cfg: WorkbenchConfig, form: MultiFormKey | 'tab', page: PageId, visible: boolean): WorkbenchConfig {
   if (form === 'tab') return cfg;
-  const cur = cfg.pages.float;
-  if (!cur.order.includes(page)) return cfg;
+  const cur = cfg.pages[form];
+  if (!MULTI_PAGES[form].includes(page) || !cur.order.includes(page)) return cfg;
   const isVisible = !cur.hidden.includes(page);
   if (isVisible === visible) return cfg;
   if (!visible && cur.order.filter((p) => !cur.hidden.includes(p)).length <= 1) return cfg;
@@ -440,8 +469,27 @@ export function togglePage(cfg: WorkbenchConfig, form: 'float' | 'tab', page: Pa
   const hidden = new Set(cur.hidden);
   if (visible) hidden.delete(page);
   else hidden.add(page);
-  next.pages.float = { order: [...cur.order], hidden: cur.order.filter((p) => hidden.has(p)) };
+  next.pages[form] = { order: [...cur.order], hidden: cur.order.filter((p) => hidden.has(p)) };
   return next;
+}
+
+/** 恢复某个多栏形态的缺省编排；已是缺省时原样返回 */
+export function resetPageOrder(cfg: WorkbenchConfig, form: MultiFormKey | 'tab'): WorkbenchConfig {
+  if (form === 'tab') return cfg;
+  const cur = cfg.pages[form];
+  const def = MULTI_PAGE_DEFAULT[form];
+  const same = cur.hidden.length === 0 && cur.order.length === def.order.length
+    && cur.order.every((p, i) => p === def.order[i]);
+  if (same) return cfg;
+  const next = cloneWorkbench(cfg);
+  next.pages[form] = copyOrder(def);
+  return next;
+}
+
+/** 组件清单是否完全一致（顺序 + id + 尺寸；不看 iid） */
+export function itemsEqual(a: readonly WorkbenchItem[], b: readonly WorkbenchItem[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((x, i) => x.id === b[i].id && x.w === b[i].w && x.h === b[i].h);
 }
 
 /** 左栏页 / 右栏页 / 贴边：单页选择 */

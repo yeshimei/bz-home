@@ -703,25 +703,43 @@ describe('设置 · 工作台 · 默认布局', () => {
     return { overlay, onChange, getCfg: () => cur, ...base };
   }
 
-  it('8 套默认布局全部列出，当前匹配的那套标「当前」', () => {
+  function confirmCard(): HTMLElement | null {
+    const layers = document.querySelectorAll<HTMLElement>('.bzhm-mdl-layer');
+    return layers.length > 1 ? layers[layers.length - 1].querySelector<HTMLElement>('.bzhm-host-confirm-modal') : null;
+  }
+
+  it('8 套默认布局以胶囊列出，当前匹配的那套高亮', () => {
     const { overlay } = mountWorkbench();
-    const rows = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-set-preset'));
-    expect(rows.length).toBe(LAYOUT_PRESETS.length);
-    expect(rows.map((r) => r.querySelector('b')?.textContent)).toEqual(LAYOUT_PRESETS.map((p) => p.name));
-    expect(rows.map((r) => r.querySelector('[data-wb-preset]')?.getAttribute('data-wb-preset'))).toEqual(LAYOUT_PRESETS.map((p) => p.id));
-    const active = rows.filter((r) => r.classList.contains('is-on'));
+    const pills = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-preset'));
+    expect(pills.length).toBe(LAYOUT_PRESETS.length);
+    expect(pills.map((r) => r.textContent)).toEqual(LAYOUT_PRESETS.map((p) => p.name));
+    expect(pills.map((r) => r.getAttribute('data-wb-preset'))).toEqual(LAYOUT_PRESETS.map((p) => p.id));
+    const active = pills.filter((r) => r.classList.contains('is-on'));
     expect(active.length).toBe(1);
-    expect(active[0].querySelector('[data-wb-preset]')?.getAttribute('data-wb-preset')).toBe('classic');
-    expect(active[0].querySelector('em')?.textContent).toBe('当前');
+    expect(active[0].getAttribute('data-wb-preset')).toBe('classic');
     overlay.close();
   });
 
-  it('点「应用」只换组件清单，页面编排 / 入口行为 / 组件设置不动，重画后「当前」跟到新布局', () => {
+  it('点其它默认布局先弹二次确认；取消不改，确认后才替换组件且不动页面编排 / 组件设置', () => {
     const cfg = defaultWorkbench();
     cfg.widgetSettings = { 'home-clock': { seconds: false } };
     const { overlay, onChange, getCfg } = mountWorkbench(cfg);
     const btn = layer()!.querySelector<HTMLButtonElement>('[data-wb-preset="bz-tools"]')!;
     btn.click();
+    expect(onChange).not.toHaveBeenCalled();
+    const card = confirmCard();
+    expect(card).toBeTruthy();
+    // 取消：原配置不动、确认层关闭
+    card!.querySelectorAll<HTMLButtonElement>('.bzhm-ee-confirm-actions button')[0]!.click();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(confirmCard()).toBeNull();
+
+    // 再点并确认
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-preset="bz-tools"]')!.click();
+    const card2 = confirmCard();
+    expect(card2).toBeTruthy();
+    const buttons = card2!.querySelectorAll<HTMLButtonElement>('.bzhm-ee-confirm-actions button');
+    buttons[buttons.length - 1]!.click();
     expect(onChange).toHaveBeenCalledTimes(1);
     const next: WorkbenchConfig = onChange.mock.calls[0][0];
     expect(next.items.map((x) => x.id)).toEqual(LAYOUT_PRESETS.find((p) => p.id === 'bz-tools')!.items.map((x) => x.id));
@@ -731,12 +749,32 @@ describe('设置 · 工作台 · 默认布局', () => {
     expect(next.widgetSettings).toEqual({ 'home-clock': { seconds: false } });
     expect(getCfg().items.map((x) => x.id)).toEqual(next.items.map((x) => x.id));
 
-    const rows = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-set-preset'));
-    const active = rows.filter((r) => r.classList.contains('is-on'));
-    expect(active.length).toBe(1);
-    expect(active[0].querySelector('[data-wb-preset]')?.getAttribute('data-wb-preset')).toBe('bz-tools');
-    // 组件 chips 跟着换成新布局里的组件
+    const active = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-preset.is-on'));
+    expect(active.map((r) => r.getAttribute('data-wb-preset'))).toEqual(['bz-tools']);
     expect(layer()!.querySelectorAll('.bzhm-wb-set-chip').length).toBe(next.items.length);
+    overlay.close();
+  });
+
+  it('点当前已匹配的默认布局不弹窗也不提交', () => {
+    const { overlay, onChange } = mountWorkbench();
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-preset="classic"]')!.click();
+    expect(confirmCard()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    overlay.close();
+  });
+
+  it('恢复默认组件先确认：取消不动，确认后回到缺省 11 组件', () => {
+    const cfg = defaultWorkbench();
+    cfg.items = cfg.items.slice(0, 2);
+    const { overlay, onChange } = mountWorkbench(cfg);
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-reset]')!.click();
+    expect(onChange).not.toHaveBeenCalled();
+    const card = confirmCard();
+    expect(card).toBeTruthy();
+    const buttons = card!.querySelectorAll<HTMLButtonElement>('.bzhm-ee-confirm-actions button');
+    buttons[buttons.length - 1]!.click();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect((onChange.mock.calls[0][0] as WorkbenchConfig).items.length).toBe(defaultWorkbench().items.length);
     overlay.close();
   });
 
@@ -747,3 +785,109 @@ describe('设置 · 工作台 · 默认布局', () => {
   });
 });
 
+describe('设置 · 工作台 · 页面编排可视化', () => {
+  function mountWorkbench(cfg = defaultWorkbench()) {
+    const base = env();
+    let cur = cfg;
+    const onChange = vi.fn((next: WorkbenchConfig) => { cur = next; });
+    (base.copies.get('main') as unknown as Record<string, unknown>).wbBridge = {
+      config: () => cur,
+      onChange,
+    };
+    const overlay = new PaperOverlay(base.app as never, base.plugin as never, 'main');
+    overlay.openSettings('workbench');
+    return { overlay, onChange, getCfg: () => cur };
+  }
+
+  function blockPages(form: string): Array<string | undefined> {
+    return Array.from(layer()!.querySelectorAll<HTMLElement>(`[data-wb-pv-body="${form}"] .bzhm-wb-pv-blk`))
+      .map((el) => el.dataset.page);
+  }
+
+  it('浮窗 / 底栏 / 灵动岛三个预览，默认顺序与可见页正确', () => {
+    const { overlay } = mountWorkbench();
+    expect(blockPages('float')).toEqual(['entries', 'timeline', 'workspace']);
+    expect(blockPages('bottom')).toEqual(['entries', 'timeline']);
+    expect(blockPages('island')).toEqual(['entries', 'timeline']);
+    // 三栏里每个块的微缩内容 / 眼睛都在
+    expect(layer()!.querySelectorAll('[data-wb-pv-body="float"] .bzhm-wb-pv-eye').length).toBe(3);
+    expect(layer()!.querySelectorAll('[data-wb-pv-body="bottom"] .bzhm-wb-pv-blk').length).toBe(2);
+    overlay.close();
+  });
+
+  it('浮窗点眼睛隐藏一栏：预览少一块、托盘出现恢复胶囊；最后一栏时眼睛禁用', () => {
+    const { overlay, onChange } = mountWorkbench();
+    const eyeTimeline = layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="float"] [data-page="timeline"] [data-wb-pv-eye]')!;
+    eyeTimeline.click();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(blockPages('float')).toEqual(['entries', 'workspace']);
+    const chip = layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-restore="float"][data-page="timeline"]')!;
+    expect(chip).toBeTruthy();
+    // 再把入口藏掉 → 只剩工作台，眼睛禁用
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="float"] [data-page="entries"] [data-wb-pv-eye]')!.click();
+    expect(blockPages('float')).toEqual(['workspace']);
+    expect(layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="float"] .bzhm-wb-pv-eye')!.disabled).toBe(true);
+    // 点托盘胶囊恢复时间线：按原配置顺序回到入口之后
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-restore="float"][data-page="timeline"]')!.click();
+    expect(blockPages('float')).toEqual(['timeline', 'workspace']);
+    overlay.close();
+  });
+
+  it('底栏隐藏 / 恢复与「恢复默认」只影响自身，不动浮窗', () => {
+    const { overlay } = mountWorkbench();
+    // 先动浮窗
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="float"] [data-page="timeline"] [data-wb-pv-eye]')!.click();
+    // 隐藏底栏入口
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="bottom"] [data-page="entries"] [data-wb-pv-eye]')!.click();
+    expect(blockPages('bottom')).toEqual(['timeline']);
+    expect(blockPages('float')).toEqual(['entries', 'workspace']);
+    // 恢复底栏默认 → 浮窗的隐藏保留
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-reset="bottom"]')!.click();
+    expect(blockPages('bottom')).toEqual(['entries', 'timeline']);
+    expect(blockPages('float')).toEqual(['entries', 'workspace']);
+    overlay.close();
+  });
+
+  it('单页形态点选：左栏页换成时间线，预览槽同步；标签页锁定只读', () => {
+    const { overlay, onChange } = mountWorkbench();
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-single-pick="left"][data-value="timeline"]')!.click();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect((onChange.mock.calls[0][0] as WorkbenchConfig).single.left).toBe('timeline');
+    const card = layer()!.querySelector<HTMLElement>('[data-wb-single-card="left"]')!;
+    expect(card.querySelector('.bzhm-wb-one-slot')?.getAttribute('data-page')).toBe('timeline');
+    expect(card.querySelector('[data-wb-single-pick="left"][data-value="timeline"]')?.classList.contains('is-on')).toBe(true);
+    // 标签页锁定卡存在且没有可点控件
+    const lock = layer()!.querySelector<HTMLElement>('[data-wb-tab-lock]')!;
+    expect(lock.textContent).toContain('标签页');
+    expect(lock.querySelectorAll('button').length).toBe(0);
+    overlay.close();
+  });
+
+  it('拖拽预览色块：按横向中点插入，松手才回写顺序并保留隐藏页槽位', () => {
+    const { overlay, onChange } = mountWorkbench();
+    const body = layer()!.querySelector<HTMLElement>('[data-wb-pv-body=\"float\"]')!;
+    const blocks = Array.from(body.querySelectorAll<HTMLElement>('.bzhm-wb-pv-blk'));
+    const target = blocks[2];
+    target.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 40, width: 100, height: 40, x: 0, y: 0, toJSON() {} });
+    const grip = blocks[0].querySelector<HTMLElement>('[data-wb-pv-grip]')!;
+    grip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 0, clientY: 0 }));
+    document.elementFromPoint = vi.fn(() => target);
+    document.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 80, clientY: 10 }));
+    document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect((onChange.mock.calls[0][0] as WorkbenchConfig).pages.float.order).toEqual(['timeline', 'workspace', 'entries']);
+    expect(blockPages('float')).toEqual(['timeline', 'workspace', 'entries']);
+    overlay.close();
+  });
+
+  it('触发形态四选一：点页面切到 page，点「面板」回 float 且保留原 page', () => {
+    const { overlay, onChange, getCfg } = mountWorkbench();
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-trig-target="ribbon"][data-value="timeline"]')!.click();
+    expect(getCfg().triggers.ribbon).toEqual({ mode: 'page', page: 'timeline' });
+    expect(layer()!.querySelector('[data-wb-trig-target="ribbon"][data-value="timeline"]')?.classList.contains('is-on')).toBe(true);
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-trig-target="ribbon"][data-value="float"]')!.click();
+    expect(getCfg().triggers.ribbon).toEqual({ mode: 'float', page: 'timeline' });
+    expect(onChange).toHaveBeenCalledTimes(2);
+    overlay.close();
+  });
+});

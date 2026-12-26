@@ -177,6 +177,9 @@ const ICONS: Record<string, string> = {
   terminal: '<rect x="3.2" y="4.5" width="13.6" height="11" rx="2"/><path d="M3.2 7.8h13.6"/><path d="M6.3 10.4l1.9 1.7-1.9 1.7M10.3 13.8h3"/>',
   trash: '<path d="M4.5 6h11M8 6V4.5h4V6M6 6l.7 9.4a1.5 1.5 0 0 0 1.5 1.4h3.6a1.5 1.5 0 0 0 1.5-1.4L14 6"/><path d="M8.5 9v5M11.5 9v5"/>',
   download: '<path d="M10 4v8M6.5 9.5L10 13l3.5-3.5"/><path d="M4.5 15.5h11"/>',
+  eye: '<path d="M2.4 10s3-5.2 7.6-5.2S17.6 10 17.6 10s-3 5.2-7.6 5.2S2.4 10 2.4 10Z"/><circle cx="10" cy="10" r="2.2"/>',
+  eyeOff: '<path d="M3.4 3.8l13.2 12.4"/><path d="M8.2 5.1A8 8 0 0 1 10 4.8c4.6 0 7.6 5.2 7.6 5.2a13.4 13.4 0 0 1-2.6 3.2M12.4 14.8A8.6 8.6 0 0 1 10 15.2C5.4 15.2 2.4 10 2.4 10a13.7 13.7 0 0 1 3-3.6"/><path d="M8.3 8.4a2.3 2.3 0 0 0 3.2 3.2"/>',
+  lock: '<rect x="4.6" y="9" width="10.8" height="7.6" rx="1.8"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/>',
 };
 
 /** 内置 / 已知域在原型里的图标口吻（其余入口仍尊重插件给的 Lucide 图标） */
@@ -560,6 +563,7 @@ export class Panel {
     if (kind === 'float') return visiblePages(cfg, 'float');
     // 标签页 / 笔记固定且只显示工作台
     if (kind === 'tab') return ['workspace'];
+    if (kind === 'bottom' || kind === 'island') return visiblePages(cfg, kind);
     if (kind === 'left' || kind === 'right' || kind === 'edge-left' || kind === 'edge-right') {
       return [singlePageFor(cfg, kind)];
     }

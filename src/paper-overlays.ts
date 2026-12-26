@@ -31,23 +31,27 @@ import type { SurfaceEntry } from './surface/registry';
 import { setHtml } from './ui/dom';
 import { kindLabel } from './host/host';
 import {
+  LAYOUT_PRESETS,
+  MULTI_FORM_NAME,
   PAGE_IDS,
   PAGE_NAME,
   SINGLE_FORM_NAME,
   SINGLE_FORMS,
-  TRIGGER_KEYS,
   TRIGGER_NAME,
   MAX_ITEMS,
   applyPreset,
+  itemsEqual,
   removeItem,
   resetItems,
+  resetPageOrder,
   setPageOrder,
   setSingle,
   setTrigger,
+  singlePageFor,
   togglePage,
-  LAYOUT_PRESETS,
 } from './workbench/model';
 import type {
+  MultiFormKey,
   PageId,
   SingleFormKey,
   TriggerKey,
@@ -191,10 +195,10 @@ export class PaperOverlay {
   private suppressClickUntil = 0;
   private dragEntry: HTMLElement | null = null;
   private dragList: HTMLElement | null = null;
-  /** 工作台设置页：页面编排行拖拽排序 */
+  /** 工作台设置页：页面编排预览块拖拽排序 */
   private wbDragRow: HTMLElement | null = null;
   private wbDragList: HTMLElement | null = null;
-  private wbDragForm: 'float' | 'tab' | null = null;
+  private wbDragForm: MultiFormKey | null = null;
   private lastAdded: string | null = null;
   /** 打开弹层前的触发元素：关闭后把焦点还回面板，不让焦点落在背景 Obsidian */
   private triggerEl: HTMLElement | null = null;
@@ -575,21 +579,22 @@ export class PaperOverlay {
     this.dragList = null;
   }
 
-  /* 工作台页面编排：拖拽重排 */
+  /* 工作台页面编排：预览色块横向拖拽重排 */
 
   private startWbDrag(e: PointerEvent): void {
     if (e.button !== 0) return;
-    const grip = (e.target as Element).closest('[data-wb-grip]');
+    const grip = (e.target as Element).closest('[data-wb-pv-grip]');
     if (!grip) return;
-    const row = grip.closest<HTMLElement>('[data-wb-page-row]');
-    const list = row?.parentElement;
-    if (!row || !list) return;
+    const blk = grip.closest<HTMLElement>('.bzhm-wb-pv-blk');
+    const list = blk?.parentElement;
+    const form = list?.dataset.wbPvBody as MultiFormKey | undefined;
+    if (!blk || !list || !form || !list.classList.contains('bzhm-wb-pv-body')) return;
     e.preventDefault();
     this.cancelWbDrag();
-    this.wbDragRow = row;
+    this.wbDragRow = blk;
     this.wbDragList = list;
-    this.wbDragForm = 'float';
-    row.classList.add('bzhm-wb-set-row--drag');
+    this.wbDragForm = form;
+    blk.classList.add('bzhm-wb-pv-blk--drag');
     document.addEventListener('pointermove', this.onWbDragMove);
     document.addEventListener('pointerup', this.onWbDragUp);
     document.addEventListener('pointercancel', this.onWbDragUp);
@@ -600,26 +605,37 @@ export class PaperOverlay {
     const list = this.wbDragList;
     if (!row || !list) return;
     const hit = document.elementFromPoint(e.clientX, e.clientY);
-    const over = hit?.closest<HTMLElement>('[data-wb-page-row]') ?? null;
+    const over = hit?.closest<HTMLElement>('.bzhm-wb-pv-blk') ?? null;
     if (over && over !== row && over.parentElement === list) {
       const rect = over.getBoundingClientRect();
-      list.insertBefore(row, e.clientY < rect.top + rect.height / 2 ? over : over.nextSibling);
+      list.insertBefore(row, e.clientX < rect.left + rect.width / 2 ? over : over.nextSibling);
     }
-    const box = list.getBoundingClientRect();
-    if (e.clientY < box.top + 28) list.scrollTop -= 12;
-    else if (e.clientY > box.bottom - 28) list.scrollTop += 12;
+    const pane = list.closest<HTMLElement>('.bzhm-set-pane');
+    if (pane) {
+      const box = pane.getBoundingClientRect();
+      if (e.clientY < box.top + 36) pane.scrollTop -= 12;
+      else if (e.clientY > box.bottom - 36) pane.scrollTop += 12;
+    }
   };
 
   private onWbDragUp = (): void => {
     const row = this.wbDragRow;
     const list = this.wbDragList;
     const form = this.wbDragForm;
-    if (row && list && form) {
-      const order = Array.from(list.querySelectorAll<HTMLElement>('[data-wb-page-row]'))
-        .map((el) => el.dataset.page || '')
+    const bridge = this.wbBridge();
+    if (row && list && form && bridge) {
+      const vis = Array.from(list.children)
+        .filter((el): el is HTMLElement => el.classList.contains('bzhm-wb-pv-blk'))
+        .map((el) => el.dataset.page)
         .filter(Boolean) as PageId[];
-      const bridge = this.wbBridge();
-      if (bridge) this.wbCommit(setPageOrder(bridge.config(), form, order));
+      const cfg = bridge.config();
+      const cur = cfg.pages[form];
+      let k = 0;
+      const full = cur.order.map((p) => (cur.hidden.includes(p) ? p : (vis[k++] ?? p)));
+      const next = setPageOrder(cfg, form, full);
+      this.cancelWbDrag();
+      if (next !== cfg) this.wbCommit(next);
+      return;
     }
     this.cancelWbDrag();
   };
@@ -628,7 +644,7 @@ export class PaperOverlay {
     document.removeEventListener('pointermove', this.onWbDragMove);
     document.removeEventListener('pointerup', this.onWbDragUp);
     document.removeEventListener('pointercancel', this.onWbDragUp);
-    this.wbDragRow?.classList.remove('bzhm-wb-set-row--drag');
+    this.wbDragRow?.classList.remove('bzhm-wb-pv-blk--drag');
     this.wbDragRow = null;
     this.wbDragList = null;
     this.wbDragForm = null;
@@ -1492,37 +1508,10 @@ export class PaperOverlay {
     if (!bridge) return '';
     const cfg = bridge.config();
 
-    // 页面编排只针对浮窗：标签页 / 笔记固定只显示工作台，不再提供编排
-    const page = cfg.pages.float;
-    const visibleCount = PAGE_IDS.filter((p) => !page.hidden.includes(p)).length;
-    const rows = page.order.map((pid) => {
-      const hidden = page.hidden.includes(pid);
-      // 已隐藏的可以点回来；只剩最后一页可见时不许再藏
-      const canToggle = hidden || visibleCount > 1;
-      const pageName = PAGE_NAME[pid];
-      const eyeTip = hidden
-        ? t('显示「{name}」页面', { name: pageName })
-        : t('隐藏「{name}」页面', { name: pageName });
-      return `<div class="bzhm-wb-set-row${hidden ? ' is-hidden' : ''}" data-wb-page-row="float" data-page="${pid}">
-          <span class="bzhm-wb-set-grip" data-wb-grip title="${t('拖动排序')}" aria-label="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
-          <span class="bzhm-wb-set-name">${escapeHtml(pageName)}</span>
-          <button type="button" class="bzhm-wb-set-eye${hidden ? ' is-off' : ''}" data-wb-eye="float" data-page="${pid}" aria-pressed="${!hidden}" aria-label="${escapeHtml(eyeTip)}" title="${escapeHtml(eyeTip)}"${canToggle ? '' : ' disabled'}>
-            <span class="bzhm-wb-set-eye-ic" data-bz-lucide="${hidden ? 'eye-off' : 'eye'}" aria-hidden="true"></span>
-          </button>
-        </div>`;
-    }).join('');
-    const orderGroups = `<div class="bzhm-wb-set-sub"><b>${escapeHtml(t('浮窗'))}</b><div class="bzhm-wb-set-list" data-wb-list="float">${rows}</div></div>`;
-
-    const singleRows = SINGLE_FORMS.map((key) => this.wbSetRow(
-      SINGLE_FORM_NAME[key],
-      this.wbPageSeg('single', key, cfg.single[key]),
-    )).join('');
-
-    const triggerRows = TRIGGER_KEYS.map((key) => {
-      const trig = cfg.triggers[key];
-      const pageSeg = trig.mode === 'page' ? this.wbPageSeg('trigger', key, trig.page) : '';
-      return `<div class="bzhm-set-row"><div class="bzhm-set-l"><b>${escapeHtml(TRIGGER_NAME[key])}</b></div>
-        <div class="bzhm-wb-set-trig">${this.wbModeSeg(key, trig.mode)}${pageSeg}</div></div>`;
+    const presetSig = cfg.items.map((it) => it.id).join(',');
+    const presets = LAYOUT_PRESETS.map((p) => {
+      const active = p.items.map((x) => x.id).join(',') === presetSig;
+      return `<button type="button" class="bzhm-wb-preset${active ? ' is-on' : ''}" data-wb-preset="${escapeHtml(p.id)}" aria-pressed="${active}">${escapeHtml(p.name)}</button>`;
     }).join('');
 
     const chips = cfg.items.map((it) => {
@@ -1532,21 +1521,22 @@ export class PaperOverlay {
         <button type="button" data-wb-chip-remove="${it.iid}" aria-label="${t('移除')}">×</button></span>`;
     }).join('');
 
-    // 默认布局：不再分免费 / 赞助人，谁都能一键套用（付费组件由组件自己显示带锁提示）
-    const presetSig = cfg.items.map((it) => it.id).join(',');
-    const presetRows = LAYOUT_PRESETS.map((p) => {
-      const active = p.items.map((x) => x.id).join(',') === presetSig;
-      return `<div class="bzhm-wb-set-preset${active ? ' is-on' : ''}">
-        <div class="bzhm-wb-set-preset-l"><b>${escapeHtml(p.name)}</b>${active ? `<em>${escapeHtml(t('当前'))}</em>` : ''}<span>${escapeHtml(p.desc)}</span></div>
-        <button type="button" class="bzhm-mdl-btn" data-wb-preset="${escapeHtml(p.id)}">${t('应用')}</button>
-      </div>`;
-    }).join('');
+    const singleCards = SINGLE_FORMS.map((key) => this.wbSingleCardHtml(cfg, key)).join('');
+    const triggerKeys: TriggerKey[] = ['ribbon', 'statusbar', 'header'];
+    const triggerCards = triggerKeys.map((key) => this.wbTriggerCardHtml(cfg, key)).join('');
 
     return `<div class="bzhm-wb-set">
-      <div class="bzhm-set-group"><h5>${t('默认布局')}</h5><div class="bzhm-wb-set-presets">${presetRows}</div></div>
-      <div class="bzhm-set-group"><h5>${t('页面编排')}</h5>${orderGroups}</div>
-      <div class="bzhm-set-group"><h5>${t('单页')}</h5>${singleRows}</div>
-      <div class="bzhm-set-group"><h5>${t('入口行为')}</h5>${triggerRows}</div>
+      <div class="bzhm-set-group"><h5>${t('默认布局')}</h5><div class="bzhm-wb-presets">${presets}</div></div>
+      <div class="bzhm-set-group"><h5>${t('页面编排')}</h5>
+        ${this.wbPvEditorHtml(cfg, 'float')}
+        ${this.wbPvFootHtml(cfg, 'float', false)}
+        <div class="bzhm-wb-pv-pair">
+          <div class="bzhm-wb-pv-cell">${this.wbPvEditorHtml(cfg, 'bottom')}${this.wbPvFootHtml(cfg, 'bottom', true)}</div>
+          <div class="bzhm-wb-pv-cell">${this.wbPvEditorHtml(cfg, 'island')}${this.wbPvFootHtml(cfg, 'island', true)}</div>
+        </div>
+        <div class="bzhm-wb-one-grid">${singleCards}${this.wbTabLockHtml()}</div>
+        <div class="bzhm-wb-trigs">${triggerCards}</div>
+      </div>
       <div class="bzhm-set-group"><h5>${t('工作台')}</h5>
         <div class="bzhm-wb-set-chips">${chips || `<span class="bzhm-wb-set-empty">${t('没有组件')}</span>`}</div>
         <div class="bzhm-wb-set-foot">
@@ -1560,28 +1550,136 @@ export class PaperOverlay {
     </div>`;
   }
 
-  private wbSetRow(title: string, control: string): string {
-    return `<div class="bzhm-set-row"><div class="bzhm-set-l"><b>${escapeHtml(title)}</b></div>${control}</div>`;
+  /** 页面块底色：与入口 / 时间线 / 工作台的域色一致 */
+  private wbPageTint(pid: PageId): string {
+    return pid === 'entries' ? '#e67341' : pid === 'timeline' ? '#2F9E5F' : '#6E56CF';
   }
 
-  private wbPageSeg(kind: 'single' | 'trigger', key: string, value: PageId): string {
-    const opts = PAGE_IDS.map((p) => ({ v: p, n: PAGE_NAME[p] }));
-    return `<div class="bzhm-set-seg" role="group">${opts.map((o) =>
-      `<button type="button" data-wb-seg="${kind}" data-key="${escapeHtml(key)}" data-value="${o.v}" aria-pressed="${o.v === value}"${o.v === value ? ' class="bzhm-is-on"' : ''}>${escapeHtml(o.n)}</button>`).join('')}</div>`;
+  /** 页面块里的微缩内容：让每一栏一眼可认 */
+  private wbPvMicroHtml(pid: PageId): string {
+    if (pid === 'entries') {
+      const rows: Array<[boolean, string, string]> = [
+        [true, '#e67341', '日记本'], [true, '#8a6a3a', '读书'], [true, '#7c5cd6', '复习'],
+        [false, '#5f7f57', '记账本'], [false, '#f0b429', '收藏本'],
+      ];
+      return rows.map(([on, color, name]) =>
+        `<span class="bzhm-wb-pv-e"><i class="ed${on ? ' on' : ''}"></i><i class="sq" style="--c:${color}"></i><span>${escapeHtml(name)}</span></span>`).join('');
+    }
+    if (pid === 'timeline') {
+      return `<div class="bzhm-wb-pv-tlh"><b>今天</b> · 8 件</div>`
+        + `<div class="bzhm-wb-pv-rail"><i style="left:22%;--dc:#8a6a3a"></i><i style="left:46%;--dc:#7c5cd6"></i><i style="left:70%;--dc:#e67341"></i></div>`
+        + `<div class="bzhm-wb-pv-tli"><em>08:20</em><span><b style="--c:#8a6a3a">读书</b>读第 7 章</span></div>`
+        + `<div class="bzhm-wb-pv-tli"><em>10:30</em><span><b style="--c:#7c5cd6">复习</b>32 张</span></div>`
+        + `<div class="bzhm-wb-pv-tli"><em>12:15</em><span><b style="--c:#5f7f57">记账</b>午餐 ¥28</span></div>`;
+    }
+    return `<div class="bzhm-wb-pv-wb">`
+      + `<div class="bzhm-wb-pv-wc"><div class="hd"><i style="--dc:#C9A46B"></i>继续阅读</div><div class="bd"><div class="tt">置身事内</div><div class="bar"><i style="width:62%;--bc:#C9A46B"></i></div></div></div>`
+      + `<div class="bzhm-wb-pv-wc"><div class="hd"><i style="--dc:#7C5CD6"></i>闪卡快测</div><div class="bd"><div class="nn">32<small>张待复习</small></div><div class="bar"><i style="width:68%;--bc:#7C5CD6"></i></div></div></div>`
+      + `<div class="bzhm-wb-pv-wc w2"><div class="hd"><i style="--dc:#8C7A5B"></i>时钟</div><div class="bd"><div class="nn sm">21:36</div></div></div>`
+      + `<div class="bzhm-wb-pv-wc w2"><div class="hd"><i style="--dc:#7C5CD6"></i>今日到期</div><div class="bd"><div class="nn sm">32<small>张</small></div></div></div>`
+      + `<div class="bzhm-wb-pv-wc w2"><div class="hd"><i style="--dc:#8C7A5B"></i>待办</div><div class="bd"><div class="nn sm">2 / 4</div><div class="bar"><i style="width:50%;--bc:#7F9E70"></i></div></div></div>`
+      + `</div>`;
   }
 
-  private wbModeSeg(key: TriggerKey, mode: 'float' | 'page'): string {
-    const opts = [{ v: 'float', n: t('打开浮窗') }, { v: 'page', n: t('打开页面') }];
-    return `<div class="bzhm-set-seg" role="group">${opts.map((o) =>
-      `<button type="button" data-wb-mode="${key}" data-value="${o.v}" aria-pressed="${o.v === mode}"${o.v === mode ? ' class="bzhm-is-on"' : ''}>${escapeHtml(o.n)}</button>`).join('')}</div>`;
+  private wbPvBlockHtml(pid: PageId, locked: boolean): string {
+    const eyeLabel = locked ? t('至少保留一栏') : t('隐藏「{name}」', { name: PAGE_NAME[pid] });
+    return `<div class="bzhm-wb-pv-blk" data-page="${pid}" style="--c:${this.wbPageTint(pid)}">
+      <div class="bzhm-wb-pv-hd">
+        <span class="bzhm-wb-pv-grip" data-wb-pv-grip aria-label="${escapeHtml(t('拖动排序'))}">${iconHtml('grip', 10)}</span>
+        <span class="bzhm-wb-pv-bdot"></span>
+        <span class="bzhm-wb-pv-name">${escapeHtml(PAGE_NAME[pid])}</span>
+        <button type="button" class="bzhm-wb-pv-eye" data-wb-pv-eye data-page="${pid}" aria-label="${escapeHtml(eyeLabel)}"${locked ? ' disabled' : ''}>${iconHtml('eye', 12)}</button>
+      </div>
+      <div class="bzhm-wb-pv-bd">${this.wbPvMicroHtml(pid)}</div>
+    </div>`;
   }
 
-  private wbApplyEye(form: 'float' | 'tab', page: PageId): void {
+  private wbPvEditorHtml(cfg: WorkbenchConfig, form: MultiFormKey): string {
+    const page = cfg.pages[form];
+    const visible = page.order.filter((p) => !page.hidden.includes(p));
+    const hidden = page.order.filter((p) => page.hidden.includes(p));
+    const blocks = visible.map((pid) => this.wbPvBlockHtml(pid, visible.length <= 1)).join('');
+    const tray = hidden.length
+      ? `<span class="bzhm-wb-pv-tray-lbl">${t('已隐藏')}</span>` + hidden.map((pid) =>
+        `<button type="button" class="bzhm-wb-pv-chip" data-wb-pv-restore="${form}" data-page="${pid}">${iconHtml('eyeOff', 11)}${escapeHtml(PAGE_NAME[pid])}</button>`).join('')
+      : `<span class="bzhm-wb-pv-hint">${t('拖动排序，点眼睛隐藏')}</span>`;
+    const isFloat = form === 'float';
+    const chrome = isFloat
+      ? `<div class="bzhm-wb-pv-chrome"><span class="bzhm-wb-pv-plate"><small>${t('今天')}</small><b>26</b></span><span class="bzhm-wb-pv-lbl">${escapeHtml(t('浮窗'))}</span><span class="bzhm-wb-pv-dots"><i></i><i></i><i></i></span></div>`
+      : `<div class="bzhm-wb-pv-chrome"><span class="bzhm-wb-pv-lbl">${escapeHtml(t(MULTI_FORM_NAME[form]))}</span><span class="bzhm-wb-pv-dots"><i></i><i></i><i></i></span></div>`;
+    return `<div class="bzhm-wb-pv${isFloat ? '' : ' bzhm-wb-pv--mini'}" data-wb-pv-editor="${form}">
+      ${chrome}
+      <div class="bzhm-wb-pv-body" data-wb-pv-body="${form}">${blocks}</div>
+      <div class="bzhm-wb-pv-tray" data-wb-pv-tray="${form}">${tray}</div>
+    </div>`;
+  }
+
+  private wbPvFootHtml(cfg: WorkbenchConfig, form: MultiFormKey, compact: boolean): string {
+    const page = cfg.pages[form];
+    const visible = page.order.filter((p) => !page.hidden.includes(p));
+    const order = visible.map((p) => PAGE_NAME[p]).join(' → ');
+    return `<div class="bzhm-wb-pv-foot${compact ? ' is-compact' : ''}">
+      <span class="bzhm-wb-pv-order">${t('顺序')} <b>${escapeHtml(order)}</b></span>
+      ${compact ? '' : `<span class="bzhm-wb-pv-cnt">${escapeHtml(t('显示 {n} / {m}', { n: visible.length, m: page.order.length }))}</span>`}
+      <button type="button" class="bzhm-wb-pv-reset" data-wb-pv-reset="${form}">${t('恢复默认')}</button>
+    </div>`;
+  }
+
+  private wbSingleCardHtml(cfg: WorkbenchConfig, key: SingleFormKey): string {
+    const cur = singlePageFor(cfg, key);
+    const picks = PAGE_IDS.map((pid) =>
+      `<button type="button" class="bzhm-wb-one-pick${pid === cur ? ' is-on' : ''}" data-wb-single-pick="${key}" data-value="${pid}" aria-pressed="${pid === cur}">${escapeHtml(PAGE_NAME[pid])}</button>`).join('');
+    return `<div class="bzhm-wb-one" data-wb-single-card="${key}">
+      <div class="bzhm-wb-one-h">${iconHtml(key, 13)}<span>${escapeHtml(t(SINGLE_FORM_NAME[key]))}</span></div>
+      <div class="bzhm-wb-one-slot" data-page="${cur}" style="--c:${this.wbPageTint(cur)}">
+        <span class="bzhm-wb-one-slot-t">${escapeHtml(PAGE_NAME[cur])}</span>
+        <span class="bzhm-wb-one-skel"><i></i><i></i><i></i></span>
+      </div>
+      <div class="bzhm-wb-one-picks" role="group" aria-label="${escapeHtml(t(SINGLE_FORM_NAME[key]))}">${picks}</div>
+    </div>`;
+  }
+
+  private wbTabLockHtml(): string {
+    return `<div class="bzhm-wb-one bzhm-wb-one--lock" data-wb-tab-lock>
+      <div class="bzhm-wb-one-h">${iconHtml('tab', 13)}<span>${escapeHtml(t('标签页'))}</span><span class="bzhm-wb-one-lock">${iconHtml('lock', 11)}${escapeHtml(t('固定工作台'))}</span></div>
+      <div class="bzhm-wb-one-slot is-wide" data-page="workspace" style="--c:${this.wbPageTint('workspace')}">
+        <span class="bzhm-wb-one-slot-t">${escapeHtml(PAGE_NAME.workspace)}</span>
+        <span class="bzhm-wb-one-skel is-grid"><i></i><i></i><i></i><i></i></span>
+      </div>
+    </div>`;
+  }
+
+  private wbTriggerCardHtml(cfg: WorkbenchConfig, key: TriggerKey): string {
+    const trig = cfg.triggers[key];
+    const cur = trig.mode === 'float' ? 'float' : trig.page;
+    const opts: Array<{ v: string; n: string }> = [
+      { v: 'float', n: t('面板') },
+      { v: 'entries', n: PAGE_NAME.entries },
+      { v: 'timeline', n: PAGE_NAME.timeline },
+      { v: 'workspace', n: PAGE_NAME.workspace },
+    ];
+    return `<div class="bzhm-wb-trig" data-wb-trig-row="${key}">
+      <span class="bzhm-wb-trig-host">${iconHtml(key, 13)}<span>${escapeHtml(t(TRIGGER_NAME[key]))}</span></span>
+      <span class="bzhm-wb-trig-arrow" aria-hidden="true">→</span>
+      <div class="bzhm-wb-trig-opts" role="group" aria-label="${escapeHtml(t(TRIGGER_NAME[key]))}">${opts.map((o) =>
+        `<button type="button" class="bzhm-wb-trig-opt${o.v === cur ? ' is-on' : ''}" data-wb-trig-target="${key}" data-value="${o.v}" aria-pressed="${o.v === cur}">${escapeHtml(o.n)}</button>`).join('')}</div>
+    </div>`;
+  }
+
+  private wbApplyPvToggle(form: MultiFormKey, page: PageId): void {
     const bridge = this.wbBridge();
     if (!bridge) return;
     const cfg = bridge.config();
     const hidden = cfg.pages[form].hidden.includes(page);
     this.wbCommit(togglePage(cfg, form, page, hidden));
+  }
+
+  private wbApplyPvReset(form: MultiFormKey): void {
+    const bridge = this.wbBridge();
+    if (!bridge) return;
+    const cfg = bridge.config();
+    const next = resetPageOrder(cfg, form);
+    if (next !== cfg) this.wbCommit(next);
   }
 
   private wbApplySingle(key: SingleFormKey, value: PageId): void {
@@ -1590,20 +1688,53 @@ export class PaperOverlay {
     this.wbCommit(setSingle(bridge.config(), key, value));
   }
 
-  private wbApplyTriggerMode(key: TriggerKey, mode: 'float' | 'page'): void {
+  private wbApplyTriggerTarget(key: TriggerKey, value: string): void {
     const bridge = this.wbBridge();
     if (!bridge) return;
     const cfg = bridge.config();
     const prev = cfg.triggers[key];
-    this.wbCommit(setTrigger(cfg, key, mode === 'float'
-      ? { mode: 'float', page: 'entries' }
-      : { mode: 'page', page: prev.page }));
+    const next = value === 'float'
+      ? setTrigger(cfg, key, { mode: 'float', page: prev.page })
+      : setTrigger(cfg, key, { mode: 'page', page: value as PageId });
+    this.wbCommit(next);
   }
 
-  private wbApplyTriggerPage(key: TriggerKey, page: PageId): void {
+  private wbApplyPreset(presetId: string): void {
     const bridge = this.wbBridge();
     if (!bridge) return;
-    this.wbCommit(setTrigger(bridge.config(), key, { mode: 'page', page }));
+    const cfg = bridge.config();
+    const preset = LAYOUT_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const next = applyPreset(cfg, presetId);
+    if (next === cfg || itemsEqual(cfg.items, next.items)) return;
+    new ConfirmModal(this.app, {
+      title: t('替换当前布局？'),
+      body: t('「{name}」会用 {n} 个组件替换当前 {m} 个组件的排列，当前排列不会保留。', { name: preset.name, n: next.items.length, m: cfg.items.length }),
+      cta: t('替换布局'),
+      danger: true,
+      onConfirm: () => {
+        const live = this.wbBridge();
+        if (live) this.wbCommit(applyPreset(live.config(), presetId));
+      },
+    }).open();
+  }
+
+  private wbApplyResetItems(): void {
+    const bridge = this.wbBridge();
+    if (!bridge) return;
+    const cfg = bridge.config();
+    const next = resetItems(cfg);
+    if (next === cfg || itemsEqual(cfg.items, next.items)) return;
+    new ConfirmModal(this.app, {
+      title: t('恢复默认布局？'),
+      body: t('当前 {n} 个组件会恢复为缺省的 {m} 个组件，当前排列不会保留。', { n: cfg.items.length, m: next.items.length }),
+      cta: t('恢复默认'),
+      danger: true,
+      onConfirm: () => {
+        const live = this.wbBridge();
+        if (live) this.wbCommit(resetItems(live.config()));
+      },
+    }).open();
   }
 
   private modalHead(title: string): string {
@@ -1926,23 +2057,34 @@ export class PaperOverlay {
       }).open();
       return;
     }
-    const wbEye = target.closest<HTMLElement>('[data-wb-eye]');
+    const wbEye = target.closest<HTMLElement>('[data-wb-pv-eye]');
     if (wbEye) {
-      this.wbApplyEye(wbEye.dataset.wbEye as 'float' | 'tab', wbEye.dataset.page as PageId);
+      const form = wbEye.closest<HTMLElement>('[data-wb-pv-body]')?.dataset.wbPvBody as MultiFormKey | undefined;
+      const page = wbEye.dataset.page as PageId | undefined;
+      if (form && page) this.wbApplyPvToggle(form, page);
       return;
     }
-    const wbSeg = target.closest<HTMLElement>('[data-wb-seg]');
-    if (wbSeg) {
-      const kind = wbSeg.dataset.wbSeg;
-      const key = wbSeg.dataset.key || '';
-      const value = wbSeg.dataset.value as PageId;
-      if (kind === 'single') this.wbApplySingle(key as SingleFormKey, value);
-      else this.wbApplyTriggerPage(key as TriggerKey, value);
+    const wbChipRestore = target.closest<HTMLElement>('[data-wb-pv-restore]');
+    if (wbChipRestore) {
+      const form = wbChipRestore.dataset.wbPvRestore as MultiFormKey | undefined;
+      const page = wbChipRestore.dataset.page as PageId | undefined;
+      if (form && page) this.wbApplyPvToggle(form, page);
       return;
     }
-    const wbMode = target.closest<HTMLElement>('[data-wb-mode]');
-    if (wbMode) {
-      this.wbApplyTriggerMode(wbMode.dataset.wbMode as TriggerKey, wbMode.dataset.value as 'float' | 'page');
+    const wbPvReset = target.closest<HTMLElement>('[data-wb-pv-reset]');
+    if (wbPvReset) {
+      const form = wbPvReset.dataset.wbPvReset as MultiFormKey | undefined;
+      if (form === 'float' || form === 'bottom' || form === 'island') this.wbApplyPvReset(form);
+      return;
+    }
+    const wbSinglePick = target.closest<HTMLElement>('[data-wb-single-pick]');
+    if (wbSinglePick) {
+      this.wbApplySingle(wbSinglePick.dataset.wbSinglePick as SingleFormKey, wbSinglePick.dataset.value as PageId);
+      return;
+    }
+    const wbTrigPick = target.closest<HTMLElement>('[data-wb-trig-target]');
+    if (wbTrigPick) {
+      this.wbApplyTriggerTarget(wbTrigPick.dataset.wbTrigTarget as TriggerKey, wbTrigPick.dataset.value || '');
       return;
     }
     const wbChip = target.closest<HTMLElement>('[data-wb-chip-remove]');
@@ -1957,14 +2099,12 @@ export class PaperOverlay {
       return;
     }
     if (target.closest('[data-wb-reset]')) {
-      const bridge = this.wbBridge();
-      if (bridge) this.wbCommit(resetItems(bridge.config()));
+      this.wbApplyResetItems();
       return;
     }
     const presetBtn = target.closest<HTMLElement>('[data-wb-preset]');
     if (presetBtn) {
-      const bridge = this.wbBridge();
-      if (bridge) this.wbCommit(applyPreset(bridge.config(), presetBtn.dataset.wbPreset || ''));
+      this.wbApplyPreset(presetBtn.dataset.wbPreset || '');
       return;
     }
     const tab = target.closest<HTMLElement>('[data-set-tab]');

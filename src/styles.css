@@ -22,7 +22,7 @@ body {
   --bg: #F0EFE9;
   --bg2: #E9E7DF;
   --surface: #FBFAF6;
-  --card: #FFFFFF;
+  --card: #FCFAF3;
   --ink: #1A1813;
   --ink2: #4E4A41;
   --dim: #8b8778;
@@ -505,7 +505,7 @@ button.bzhm-about-row:focus-visible {
   padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: var(--card);
+  background: var(--mini);
   color: var(--ink2);
   font-size: 11px;
   box-shadow: none;
@@ -1155,7 +1155,7 @@ body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--card);
+  background: var(--mini);
   color: var(--ink2);
   font-size: 11px;
   display: inline-flex;
@@ -1308,7 +1308,7 @@ body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
   gap: 4px;
   font-size: 11px;
   color: var(--ink2);
-  background: var(--card);
+  background: var(--mini);
   transition: var(--bzhm-dur-1);
   flex: none;
 }
@@ -1347,7 +1347,7 @@ body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
   border-radius: 999px;
   font-size: 11px;
   color: var(--ink2);
-  background: var(--card);
+  background: var(--mini);
 }
 .bzhm-add-chip i { width: 5px; height: 5px; border-radius: 50%; flex: none; }
 
@@ -1725,7 +1725,7 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
   height: auto;
 }
 .bzhm-mdl-layer .bzhm-mdl-btn:disabled { opacity: .38; cursor: default; }
-.bzhm-mdl-layer .bzhm-mdl-btn:disabled:hover { border-color: var(--line); color: var(--ink2); background: var(--card); }
+.bzhm-mdl-layer .bzhm-mdl-btn:disabled:hover { border-color: var(--line); color: var(--ink2); background: var(--mini); }
 .bzhm-mdl-layer .bzhm-mdl-btn--primary:disabled:hover { border-color: var(--ink); background: var(--ink); color: var(--bg); }
 
 /* 窄屏 / 移动端：上下排，结果列表先给，名称与图标在后 */
@@ -1839,7 +1839,7 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--surface);
+  background: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, .16);
   transition: transform var(--bzhm-dur-1) var(--bzhm-ease-out);
 }
@@ -3188,7 +3188,7 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: var(--card);
+  background: #fff;
   box-shadow: 0 1px 3px rgba(30, 25, 15, .22);
   transition: transform var(--bzhm-dur-1);
 }

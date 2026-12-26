@@ -90,9 +90,12 @@ export interface WidgetSettingDef {
 export interface PageOrder {
   /** 可见页顺序 */
   order: PageId[];
-  /** 隐藏页（不进浮窗 / 标签页并排） */
+  /** 隐藏页（不进该形态的并排） */
   hidden: PageId[];
 }
+
+/** 多栏容器：浮窗三栏 + 底栏 / 灵动岛弹层两栏 */
+export type MultiFormKey = 'float' | 'bottom' | 'island';
 
 export type SingleFormKey = 'left' | 'right' | 'edge-left' | 'edge-right';
 
@@ -108,8 +111,8 @@ export interface WorkbenchConfig {
   /** 布局 schema 版本：旧版配置按组件默认尺寸自动迁移（见 model.WB_SCHEMA） */
   schema: number;
   items: WorkbenchItem[];
-  /** 浮窗三页编排；tab（标签页 / 笔记）固定只有工作台，tab 字段只为兼容旧数据保留 */
-  pages: { float: PageOrder; tab: PageOrder };
+  /** 各多栏宿主的页面编排；tab（标签页 / 笔记）固定只有工作台，仅为兼容旧数据保留 */
+  pages: { float: PageOrder; bottom: PageOrder; island: PageOrder; tab: PageOrder };
   single: Record<SingleFormKey, PageId>;
   triggers: Record<TriggerKey, TriggerConfig>;
   /** 组件设置（按组件 id 存；缺省 = 全用各组件声明的 default） */
