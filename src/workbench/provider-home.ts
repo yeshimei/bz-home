@@ -6,9 +6,10 @@
  * 数据口径：
  *  - 概览（阅读分钟、到期、今日花费、专注段数）从 base 三域快照取真实数字；
  *  - 今日动静从 base 各域今日记录 + bz 番茄钟历史汇总；
- *  - 待办 / 速记 / 倒计时 / 会话内番茄钟状态走模块内会话记忆：
- *    本仓 main.ts 尚未把插件 data 注入 provider，落盘链路在 main.ts 接线后
- *    直接把 mem 替换成持久化读写即可；组件层不假设数据来自磁盘；
+ *  - 番茄钟 / 待办 / 速记直接接 bz 本体门面（app.plugins.plugins.bz.bzApi）：
+ *    番茄钟读写同一个计时器（start/pause/skip 都作用于 bz 本体），待办即 bz 备忘录；
+ *    bz 未启用或版本过旧（无 bzApi）→ 诚实降级（linked:false / memoLinked:false），不造本地假数据；
+ *  - 倒计时是工作台自带小工具，仍走副本 data 落盘；
  *  - 任何一个域读失败只影响对应字段，不 throw。
  * ============================================================ */
 import type {
@@ -18,6 +19,7 @@ import type {
   HomeAgendaItem,
   HomeSnap,
   HomeTodo,
+  PomodoroLiveView,
   ProviderDeps,
   ReaderSnap,
   ReviewSnap,
@@ -25,6 +27,7 @@ import type {
   WorkbenchData,
 } from './types';
 import { clip, dayKeyOf, dayStartOf, parseWhen } from '../timeline/collect';
+import { bzLink, type BzLinkMemo, type BzPomodoroLive } from './links';
 
 const DAY_MS = 86_400_000;
 const POMO_TOTAL = 25 * 60;
@@ -288,13 +291,6 @@ export function daysLeftBetween(dateStr: string, now: number): number {
   return Math.max(0, Math.ceil((target.getTime() - today.getTime()) / DAY_MS));
 }
 
-/** 番茄钟专注分钟数收口：1–120，非法输入回落 undefined（调用方保留原值） */
-function normalizeFocusMinutes(v: unknown): number | undefined {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
-  const x = Math.round(v);
-  return x >= 1 && x <= 120 ? x : undefined;
-}
-
 /** 待办 / 速记 / 倒计时 / 番茄钟状态的落盘形状（挂在副本 data.home 下） */
 export interface HomePersist {
   todos: HomeTodo[];
@@ -385,10 +381,69 @@ export function emptyHomeSnap(status: SourceStatus = 'empty', message?: string):
     overview: { minutes: 0, due: 0, spent: 0, focus: 0 },
     today: [],
     diary: { written: false, words: 0 },
+    memoLinked: false,
   };
 }
 
 /** 读取首页域：概览 / 今日动静 / 待办 / 速记 / 番茄钟 / 倒计时 / 快捷入口 / 日记 */
+/** bz 番茄钟实时快照 → 工作台视图（纯函数，便于单测） */
+export function toPomodoroLive(live: BzPomodoroLive): PomodoroLiveView {
+  return {
+    phase: live.phase,
+    paused: live.paused,
+    left: Math.max(0, Math.round(live.leftSec)),
+    total: Math.max(1, Math.round(live.totalSec)),
+    todayCount: Math.max(0, Math.round(live.todayCount)),
+    cycleFocusCount: Math.max(0, Math.round(live.cycleFocusCount)),
+    workMin: live.workMin,
+    shortBreakMin: live.shortBreakMin,
+    longBreakMin: live.longBreakMin,
+    task: live.task,
+  };
+}
+
+/** bz 实时快照 → HomeSnap.pomodoro（保留旧字段兼容：total/left 为秒，running 含专注与休息，done=今日完成） */
+function pomodoroSnapFromLive(live: BzPomodoroLive): HomeSnap['pomodoro'] {
+  const v = toPomodoroLive(live);
+  return {
+    total: v.total,
+    left: v.left,
+    running: v.phase !== 'idle' && !v.paused,
+    done: v.todayCount,
+    linked: true,
+    phase: v.phase,
+    paused: v.paused,
+    todayCount: v.todayCount,
+    cycleFocusCount: v.cycleFocusCount,
+    workMin: v.workMin,
+    shortBreakMin: v.shortBreakMin,
+    longBreakMin: v.longBreakMin,
+    task: v.task,
+  };
+}
+
+/** bz 备忘录列表 → 工作台待办（只取未完成；逾期/今日到期优先，无截止按创建倒序） */
+export function mapMemoTodos(items: BzLinkMemo[], now: number): HomeTodo[] {
+  const todayKey = dayKeyOf(now);
+  const out: HomeTodo[] = [];
+  for (const it of Array.isArray(items) ? items : []) {
+    if (!it || it.completed) continue;
+    const title = str(it.title);
+    if (!title) continue;
+    const due = str(it.due);
+    const day = /^\d{4}-\d{2}-\d{2}/.test(due) ? due.slice(0, 10) : '';
+    out.push({ id: str(it.id), text: clip(title, 80), done: false, ...(day ? { due: day, overdue: day < todayKey } : {}) });
+  }
+  const rank = (t: HomeTodo): number => (t.overdue ? 0 : t.due ? 1 : 2);
+  out.sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    if (a.due && b.due && a.due !== b.due) return a.due < b.due ? -1 : 1;
+    return 0;
+  });
+  return out.slice(0, 40);
+}
+
 export async function loadHome(
   deps: ProviderDeps,
   base: { reader: ReaderSnap; review: ReviewSnap; bill: BillSnap },
@@ -397,6 +452,14 @@ export async function loadHome(
   const reader = base.reader ?? ({} as ReaderSnap);
   const review = base.review ?? ({} as ReviewSnap);
   const bill = base.bill ?? ({} as BillSnap);
+  const bz = bzLink(deps.app);
+
+  let live: BzPomodoroLive | null = null;
+  try {
+    live = bz?.pomodoro?.snapshot ? bz.pomodoro.snapshot() : null;
+  } catch {
+    live = null;
+  }
 
   let pomo: PomoReal;
   let diary: { written: boolean; words: number };
@@ -417,40 +480,47 @@ export async function loadHome(
     today = [];
   }
 
+  let todos: HomeTodo[] = [];
+  let memoLinked = false;
+  if (bz?.memo?.list) {
+    try {
+      const items = await bz.memo.list();
+      memoLinked = true;
+      todos = mapMemoTodos(Array.isArray(items) ? items : [], now);
+    } catch {
+      memoLinked = false;
+      todos = [];
+    }
+  }
+
   const countDate = mem.countdown.date;
   const countdown = { ...mem.countdown, days: countDate ? daysLeftBetween(countDate, now) : 0 };
 
   return {
     status: 'ok',
-    todos: mem.todos.map((t) => ({ ...t })),
-    note: mem.note,
-    pomodoro: mem.pomo ?? pomo.snap,
+    todos,
+    note: '',
+    pomodoro: live ? pomodoroSnapFromLive(live) : { ...pomo.snap, linked: false },
     countdown,
     quick: DEFAULT_QUICK.map((q) => ({ ...q })),
     overview: {
       minutes: num(reader.minutesToday),
       due: num(review.due),
       spent: num(bill.todaySpent),
-      focus: pomo.todayCount,
+      focus: live ? Math.max(0, Math.round(num(live.todayCount))) : pomo.todayCount,
     },
     today,
     diary,
+    memoLinked,
   };
 }
 
-/** 确保会话内番茄钟状态已初始化（优先从真实文件带出剩余秒数） */
-async function currentPomo(deps: ProviderDeps): Promise<PomoSnap> {
-  if (mem.pomo) return mem.pomo;
-  const now = deps.now ? deps.now() : Date.now();
-  const real = await readPomodoro(deps, now);
-  mem.pomo = real.snap;
-  return mem.pomo;
-}
-
 /**
- * 首页动作：
- * toggle-todo / add-todo / remove-todo / save-note /
- * pomodoro-start / pomodoro-pause / pomodoro-reset / launch / set-countdown
+ * 首页动作：联动 bz 本体（番茄钟 / 备忘录）+ 工作台倒计时与快捷入口。
+ *  - 待办：toggle-todo / add-todo / remove-todo → bz 备忘录
+ *  - 速记：add-memo → bz 备忘录新增一条
+ *  - 番茄钟：pomodoro { op: toggle|pause|skip|open } → bz 番茄钟同一计时器
+ *  - 倒计时：set-countdown（工作台自带，落副本 data）
  */
 export async function actHome(
   deps: ProviderDeps,
@@ -459,70 +529,61 @@ export async function actHome(
   _data?: WorkbenchData,
 ): Promise<ActionResult> {
   const p = payload ?? {};
+  const bz = bzLink(deps.app);
+  const noBz = (): ActionResult => ({ ok: false, message: 'bz 未启用或版本过旧' });
 
   switch (action) {
     case 'toggle-todo': {
       const id = str(p.id);
-      const todo = mem.todos.find((t) => t.id === id);
-      if (!todo) return { ok: false, message: '待办不存在' };
-      todo.done = p.done === undefined ? !todo.done : !!p.done;
-      return { ok: true, message: todo.done ? '已完成' : '已取消勾选' };
+      if (!id) return { ok: false, message: '待办不存在' };
+      const memo = bz?.memo;
+      if (!memo?.toggle) return noBz();
+      const done = p.done === undefined ? true : p.done === true;
+      const ok = await memo.toggle(id, done);
+      return ok ? { ok: true, message: done ? '已完成' : '已恢复' } : { ok: false, message: '条目不存在' };
     }
 
-    case 'add-todo': {
+    case 'add-todo':
+    case 'add-memo': {
       const text = str(p.text);
       if (!text) return { ok: false, message: '内容为空' };
-      const id = `t${Date.now()}${mem.todos.length}`;
-      mem.todos.push({ id, text: clip(text, 60), done: false });
-      return { ok: true, message: '已添加' };
+      const memo = bz?.memo;
+      if (!memo?.add) return noBz();
+      const item = await memo.add(clip(text, 120));
+      if (!item) return { ok: false, message: '未保存' };
+      return { ok: true, message: action === 'add-memo' ? '已记入备忘录' : '已添加到备忘录' };
     }
 
     case 'remove-todo': {
       const id = str(p.id);
-      const before = mem.todos.length;
-      mem.todos = mem.todos.filter((t) => t.id !== id);
-      return mem.todos.length === before
-        ? { ok: false, message: '待办不存在' }
-        : { ok: true, message: '已删除' };
+      if (!id) return { ok: false, message: '待办不存在' };
+      const memo = bz?.memo;
+      if (!memo?.remove) return noBz();
+      const ok = await memo.remove(id);
+      return ok ? { ok: true, message: '已删除' } : { ok: false, message: '待办不存在' };
     }
 
-    case 'save-note': {
-      mem.note = str(p.text);
-      return { ok: true, message: '已保存' };
-    }
-
-    case 'pomodoro-start': {
-      const pomo = await currentPomo(deps);
-      const minutes = normalizeFocusMinutes(p.minutes);
-      // 全新开始才按设置的分钟数重置；暂停后继续走这里不传 minutes，不打乱正在跑的计时
-      if (minutes !== undefined && pomo.left >= pomo.total * 60) {
-        pomo.total = minutes;
-        pomo.left = minutes * 60;
+    case 'pomodoro': {
+      const op = str(p.op);
+      const api = bz?.pomodoro;
+      if (!api) return noBz();
+      if (op === 'toggle' && api.toggleFocus) {
+        await api.toggleFocus();
+        return { ok: true };
       }
-      pomo.running = true;
-      return { ok: true, message: '开始专注' };
-    }
-
-    case 'pomodoro-pause': {
-      const pomo = await currentPomo(deps);
-      pomo.running = false;
-      return { ok: true, message: '已暂停' };
-    }
-
-    case 'pomodoro-reset': {
-      const pomo = await currentPomo(deps);
-      const minutes = normalizeFocusMinutes(p.minutes);
-      if (minutes !== undefined) pomo.total = minutes;
-      pomo.left = pomo.total * 60;
-      pomo.running = false;
-      return { ok: true, message: '已重置' };
-    }
-
-    case 'pomodoro-done': {
-      const pomo = await currentPomo(deps);
-      pomo.done += 1;
-      pomo.running = false;
-      return { ok: true, message: '专注完成' };
+      if (op === 'pause' && api.togglePause) {
+        await api.togglePause();
+        return { ok: true };
+      }
+      if (op === 'skip' && api.skipBreak) {
+        await api.skipBreak();
+        return { ok: true };
+      }
+      if (op === 'open' && api.open) {
+        await api.open();
+        return { ok: true };
+      }
+      return { ok: false, message: `未知番茄钟动作 ${op}` };
     }
 
     case 'launch': {

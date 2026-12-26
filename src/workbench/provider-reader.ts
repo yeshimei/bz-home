@@ -10,6 +10,7 @@
  *  - 插件读不到 → missing；插件在但没有书 / 没有数据文件 → empty
  *  - JSON 解析失败 / 结构损坏 → error + message；字段拿不到给零值 / 空数组，不编造
  * ============================================================ */
+import { readerLink } from './links';
 import type {
   ActionResult,
   ProviderDeps,
@@ -442,15 +443,81 @@ async function runCommand(deps: ProviderDeps, id: string): Promise<boolean> {
 export async function actReader(
   deps: ProviderDeps,
   action: string,
-  payload?: Record<string, unknown>,
+  payload: Record<string, unknown> = {},
 ): Promise<ActionResult> {
+  const api = readerLink(deps.app);
+  const p = payload ?? {};
+
   switch (action) {
     case 'copy': {
-      const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
+      const text = typeof p.text === 'string' ? p.text.trim() : '';
       if (!text) return { ok: false, message: '没有可复制的内容' };
       if (typeof deps.copyText !== 'function') return { ok: false, message: '当前环境无法复制' };
       await deps.copyText(text);
       return { ok: true, message: '已复制' };
+    }
+
+    case 'open-book': {
+      const id = typeof p.id === 'string' ? p.id.trim() : '';
+      if (id && api?.openBookById) {
+        try {
+          const ok = await api.openBookById(id);
+          return ok ? { ok: true } : { ok: false, message: '书架上没有这本书' };
+        } catch {
+          return { ok: false, message: '打开书籍失败' };
+        }
+      }
+      const ran = await runCommand(deps, 'bz-reader:continue');
+      if (!ran) return { ok: false, message: 'bz Reader 未启用' };
+      return { ok: true };
+    }
+
+    case 'continue': {
+      if (api?.continueReader) {
+        await api.continueReader();
+        return { ok: true };
+      }
+      const ran = await runCommand(deps, 'bz-reader:continue');
+      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
+    }
+
+    case 'open-entry': {
+      if (api?.openShelf) {
+        api.openShelf();
+        return { ok: true };
+      }
+      const ran = await runCommand(deps, 'bz-reader:open');
+      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
+    }
+
+    case 'search': {
+      if (api?.openSearchPanel) {
+        api.openSearchPanel();
+        return { ok: true };
+      }
+      const ran = await runCommand(deps, 'bz-reader:search');
+      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
+    }
+
+    case 'tts-toggle': {
+      if (api?.ttsToggle) {
+        api.ttsToggle();
+        return { ok: true };
+      }
+      const ran = await runCommand(deps, 'bz-reader:tts');
+      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
+    }
+
+    case 'set-tts-rate': {
+      const rate = Number(p.rate);
+      if (!Number.isFinite(rate) || rate <= 0) return { ok: false, message: '语速无效' };
+      if (!api?.setTtsRate) return { ok: false, message: '需要启用新版 bz Reader 才能调语速' };
+      try {
+        const next = api.setTtsRate(rate);
+        return { ok: true, message: `语速 ${next}×` };
+      } catch {
+        return { ok: false, message: '语速保存失败' };
+      }
     }
 
     case 'add-minutes':

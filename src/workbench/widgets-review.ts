@@ -21,16 +21,8 @@ interface ClozeState {
   ans: string;
 }
 
-interface QuizState {
-  idx: number;
-  answered: boolean;
-  picked: number | null;
-  score: number;
-}
-
 const flashStates = new WeakMap<HTMLElement, FlashState>();
 const clozeStates = new WeakMap<HTMLElement, ClozeState>();
-const quizStates = new WeakMap<HTMLElement, QuizState>();
 
 /* ---------------- 共用渲染件 ---------------- */
 
@@ -141,9 +133,8 @@ const reviewPlan: WorkbenchWidgetDef = {
       </div>`);
     bind(ctx, (btn) => {
       if (btn.dataset.act !== 'plan') return;
-      const vals: Record<string, number> = { overdue: r.overdue, due: r.due, future: r.future };
-      void ctx.svc.act('review', 'plan', { key: btn.dataset.key }).then(() => {
-        ctx.svc.toast(`${btn.dataset.label} ${vals[btn.dataset.key ?? ''] ?? 0} 张`);
+      void ctx.svc.act('review', 'plan', {}).then((res) => {
+        if (!res.ok) hint(ctx, res.message);
       });
     });
   },
@@ -194,9 +185,8 @@ const reviewDecks: WorkbenchWidgetDef = {
     }).join('')}</div>`);
     bind(ctx, (btn) => {
       if (btn.dataset.act !== 'deck') return;
-      void ctx.svc.act('review', 'open', { key: btn.dataset.id }).then((res) => {
-        if (res.ok) ctx.svc.toast(`打开牌组 · ${btn.dataset.name}`);
-        else hint(ctx, res.message);
+      void ctx.svc.act('review', 'open', {}).then((res) => {
+        if (!res.ok) hint(ctx, res.message);
       });
     });
   },
@@ -216,9 +206,9 @@ const reviewFlash: WorkbenchWidgetDef = {
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
-    const flash = r.flash;
+    const flash = r.flash.filter((c) => c.due !== false);
     if (!flash.length) {
-      renderEmpty(ctx, '暂无卡片');
+      renderEmpty(ctx, '今天没有到期的闪卡');
       return;
     }
     const st: FlashState = flashStates.get(ctx.el) ?? { idx: 0, revealed: false };
@@ -292,9 +282,9 @@ const reviewCloze: WorkbenchWidgetDef = {
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
-    const items = r.cloze;
+    const items = r.cloze.filter((c) => c.due !== false);
     if (!items.length) {
-      renderEmpty(ctx, '暂无题目');
+      renderEmpty(ctx, '今天没有到期的挖空卡');
       return;
     }
     const st: ClozeState = clozeStates.get(ctx.el) ?? { idx: 0, answered: false, ok: false, ans: '' };
@@ -327,7 +317,11 @@ const reviewCloze: WorkbenchWidgetDef = {
       const c = items[st.idx];
       if (btn.dataset.act === 'submit') {
         const ok = norm(st.ans) === norm(c.answer);
-        void ctx.svc.act('review', 'submit-cloze', { id: c.id, ok }).then(() => {
+        void ctx.svc.act('review', 'submit-cloze', { id: c.id, ok }).then((res) => {
+          if (!res.ok) {
+            hint(ctx, res.message);
+            return;
+          }
           st.answered = true;
           st.ok = ok;
           render();
@@ -352,7 +346,7 @@ const reviewQuiz: WorkbenchWidgetDef = {
   id: 'review-quiz',
   domain: 'review',
   name: 'AI 做题',
-  desc: '四选一即时判分与解析',
+  desc: '进入复习插件的做题练习',
   w: 6,
   h: 4,
   minW: 4,
@@ -360,58 +354,21 @@ const reviewQuiz: WorkbenchWidgetDef = {
   mount(ctx) {
     const r = ctx.data.review;
     if (renderState(ctx, r)) return;
-    const items = r.quiz;
-    if (!items.length) {
-      renderEmpty(ctx, '暂无题目');
-      return;
-    }
-    const st: QuizState = quizStates.get(ctx.el) ?? { idx: 0, answered: false, picked: null, score: 0 };
-    quizStates.set(ctx.el, st);
-    st.idx = Math.min(st.idx, items.length - 1);
-
-    const render = (): void => {
-      const q = items[st.idx];
-      const done = st.answered;
-      setHtml(ctx.el, `
-        <div class="bzhm-wb-review-quiz">
-          <div class="bzhm-wb-review-quiz-meta"><span>${st.idx + 1} / ${items.length}</span><span>得分 ${st.score} / ${items.length}</span></div>
-          <div class="bzhm-wb-review-quiz-q">${ctx.esc(q.q)}</div>
-          <div class="bzhm-wb-review-opts">
-            ${q.options.map((op, i) => {
-              let cls = 'bzhm-wb-review-opt';
-              if (done) {
-                if (i === q.answer) cls += ' is-ok';
-                else if (i === st.picked) cls += ' is-no';
-              }
-              return `<button class="${cls}" data-act="opt" data-i="${i}" ${done ? 'disabled' : ''}><span class="bzhm-wb-review-opt-k">${'ABCD'[i] ?? ''}</span><span>${ctx.esc(op)}</span></button>`;
-            }).join('')}
-          </div>
-          ${done ? `<div class="bzhm-wb-review-quiz-explain">${ctx.esc(q.explain)}</div>
-          <div class="bzhm-wb-review-row"><button class="bzhm-wb-review-btn bzhm-wb-review-btn-ghost" data-act="next">下一题</button></div>` : ''}
-        </div>`);
-    };
-
+    const count = r.quiz.length;
+    setHtml(ctx.el, `
+      <div class="bzhm-wb-review-quiz">
+        <div class="bzhm-wb-review-quiz-meta"><span>做题练习</span><span>题库 ${ctx.esc(count)} 题</span></div>
+        <div class="bzhm-wb-review-quiz-q">${count ? '题面由复习插件生成，作答与判分在复习面板里进行' : '题库还是空的，去复习插件里生成题目'}</div>
+        <div class="bzhm-wb-review-row">
+          <button class="bzhm-wb-review-btn bzhm-wb-review-btn--primary" data-act="quiz">开始做题</button>
+        </div>
+      </div>`);
     bind(ctx, (btn) => {
-      const q = items[st.idx];
-      if (btn.dataset.act === 'opt') {
-        const i = Number(btn.dataset.i);
-        const ok = i === q.answer;
-        void ctx.svc.act('review', 'answer-quiz', { id: q.id, ok }).then(() => {
-          st.answered = true;
-          st.picked = i;
-          if (ok) st.score += 1;
-          render();
-        });
-      } else if (btn.dataset.act === 'next') {
-        void ctx.svc.act('review', 'next-quiz', {}).then(() => {
-          st.idx = (st.idx + 1) % items.length;
-          st.answered = false;
-          st.picked = null;
-          render();
-        });
-      }
+      if (btn.dataset.act !== 'quiz') return;
+      void ctx.svc.act('review', 'open-quiz', {}).then((res) => {
+        if (!res.ok) hint(ctx, res.message);
+      });
     });
-    render();
   },
 };
 
@@ -600,7 +557,7 @@ const reviewRetention: WorkbenchWidgetDef = {
       </div>`);
     bind(ctx, (btn) => {
       if (btn.dataset.act !== 'deck') return;
-      void ctx.svc.act('review', 'open', { key: btn.dataset.id });
+      void ctx.svc.act('review', 'open', {}).then((res) => { if (!res.ok) hint(ctx, res.message); });
     });
   },
 };

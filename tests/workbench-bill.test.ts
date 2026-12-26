@@ -228,7 +228,7 @@ describe('actBill 动作', () => {
     const runCommand = vi.fn(() => true);
     const bills = await actBill(makeDeps(makeApp({}, { installed: true }), { runCommand }), 'open-bills');
     expect(bills.ok).toBe(true);
-    expect(runCommand).toHaveBeenCalledWith('open-bills');
+    expect(runCommand).toHaveBeenCalledWith('bz-bill:open-bills');
   });
 
   it('打开审核页 / 导入入口', async () => {
@@ -556,14 +556,14 @@ describe('bill-budget', () => {
 });
 
 describe('bill-pending', () => {
-  it('渲染待审核行，确认 / 忽略走对应动作', () => {
+  it('渲染待审核行，「去审核」打开真实审核页，不再有只写本地假动作的确认/忽略钮', () => {
     const { el, svc } = mount('bill-pending', okSnap());
     expect(el.textContent).toContain('饿了么');
     expect(el.textContent).toContain('外卖');
-    click(el, '[data-action="confirm"]');
-    expect(svc.act).toHaveBeenCalledWith('bill', 'confirm-pending', { id: 't1' });
-    click(el, '[data-action="ignore"]');
-    expect(svc.act).toHaveBeenCalledWith('bill', 'ignore-pending', { id: 't1' });
+    expect(el.querySelector('[data-action="confirm"]')).toBeNull();
+    expect(el.querySelector('[data-action="ignore"]')).toBeNull();
+    click(el, '[data-action="review"]');
+    expect(svc.act).toHaveBeenCalledWith('bill', 'open-review');
   });
 
   it('没有待审 → 空态', () => {
@@ -605,17 +605,30 @@ describe('bill-top', () => {
 });
 
 describe('bill-import', () => {
-  it('显示信箱数，点击区域走 import 动作', () => {
+  it('显示信箱数，点击区域打开文件选择器', () => {
     const { el, svc } = mount('bill-import', okSnap());
     expect(el.textContent).toContain('信箱待导入 1 份');
+    const input = el.querySelector('.bzhm-wb-bill-import-file') as HTMLInputElement;
+    const clickSpy = vi.spyOn(input, 'click').mockImplementation(() => undefined);
     click(el, '.bzhm-wb-bill-import-zone');
-    expect(svc.act).toHaveBeenCalledWith('bill', 'import');
+    expect(clickSpy).toHaveBeenCalled();
+    expect(svc.act).not.toHaveBeenCalled();
+    clickSpy.mockRestore();
   });
 
-  it('拖入文件走 import 动作，清理回调可执行', () => {
+  it('拖入文件读成字节交给 bz-bill 真实导入，清理回调可执行', async () => {
     const { el, svc, cleanups } = mount('bill-import', okSnap());
-    el.dispatchEvent(new Event('drop', { bubbles: true }));
-    expect(svc.act).toHaveBeenCalledWith('bill', 'import');
+    const file = {
+      name: 'alipay.csv',
+      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+    } as unknown as File;
+    const ev = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [file] } });
+    el.dispatchEvent(ev);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(svc.act).toHaveBeenCalledWith('bill', 'import-files', {
+      files: [{ name: 'alipay.csv', bytes: expect.any(Uint8Array) }],
+    });
     expect(cleanups.length).toBeGreaterThan(0);
     cleanups.forEach((fn) => fn());
   });

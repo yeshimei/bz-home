@@ -408,21 +408,17 @@ function mountPending(ctx: WidgetContext): void {
               <span class="bzhm-wb-bill-row-sub">${ctx.esc(p.guess)}</span>
             </div>
             <span class="bzhm-wb-bill-row-amt is-out">${money(p.amount)}</span>
-            <button type="button" class="bzhm-wb-bill-mini-btn" data-action="confirm">确认</button>
-            <button type="button" class="bzhm-wb-bill-mini-btn" data-action="ignore">忽略</button>
           </div>`).join('')}
+      </div>
+      <div class="bzhm-wb-bill-pend-foot">
+        <button type="button" class="bzhm-wb-bill-mini-btn" data-action="review">去审核</button>
       </div>
     </div>`);
 
   ctx.el.addEventListener('click', (e: Event) => {
     const target = e.target as HTMLElement;
-    const row = target.closest<HTMLElement>('.bzhm-wb-bill-row');
-    if (!row) return;
-    const id = row.dataset.id ?? '';
-    const confirmBtn = target.closest('[data-action="confirm"]');
-    const ignoreBtn = target.closest('[data-action="ignore"]');
-    if (confirmBtn) act(ctx, 'confirm-pending', { id });
-    else if (ignoreBtn) act(ctx, 'ignore-pending', { id });
+    if (!target.closest('[data-action="review"]')) return;
+    act(ctx, 'open-review');
   });
 }
 
@@ -538,12 +534,29 @@ function mountImport(ctx: WidgetContext): void {
   const fileInput = ctx.el.querySelector<HTMLInputElement>('.bzhm-wb-bill-import-file');
   const zone = ctx.el.querySelector('.bzhm-wb-bill-import-zone');
 
-  zone?.addEventListener('click', () => act(ctx, 'import'));
-  fileInput?.addEventListener('change', () => act(ctx, 'import'));
+  const importFiles = (files: ArrayLike<File> | null | undefined): void => {
+    const list = Array.from(files ?? []);
+    if (!list.length) return;
+    void (async () => {
+      try {
+        const payload: Array<{ name: string; bytes: Uint8Array }> = [];
+        for (const f of list) {
+          payload.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+        }
+        const res = await ctx.svc.act('bill', 'import-files', { files: payload });
+        if (!res.ok && res.message) ctx.svc.toast(res.message);
+      } catch (err) {
+        ctx.svc.toast(err instanceof Error ? err.message : '导入失败');
+      }
+    })();
+  };
+
+  zone?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', () => importFiles(fileInput.files));
   ctx.el.addEventListener('dragover', (e: Event) => e.preventDefault());
   ctx.el.addEventListener('drop', (e: DragEvent) => {
     e.preventDefault();
-    act(ctx, 'import');
+    importFiles(e.dataTransfer?.files ?? null);
   });
 
   ctx.onCleanup(() => {

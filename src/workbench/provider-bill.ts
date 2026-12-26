@@ -15,6 +15,7 @@
  *   <root>/inbox/               账单信箱待导入文件
  * ============================================================
  */
+import { billLink } from './links';
 import type {
   ActionResult,
   BillCategory,
@@ -573,29 +574,57 @@ export async function actBill(
         await instance.openHome();
         return { ok: true };
       }
-      return runCommand('open-home') ? { ok: true } : { ok: false, message: '打开记账主界面失败' };
+      return runCommand('bz-bill:open-home') ? { ok: true } : { ok: false, message: '打开记账主界面失败' };
     }
     case 'open-bills': {
       if (typeof instance.openBills === 'function') {
         await instance.openBills();
         return { ok: true };
       }
-      return runCommand('open-bills') ? { ok: true } : { ok: false, message: '打开账单列表失败' };
+      return runCommand('bz-bill:open-bills') ? { ok: true } : { ok: false, message: '打开账单列表失败' };
     }
     case 'open-review': {
       if (typeof instance.openReview === 'function') {
         await instance.openReview();
         return { ok: true };
       }
-      return runCommand('open-review') ? { ok: true } : { ok: false, message: '打开审核页失败' };
+      return runCommand('bz-bill:open-review') ? { ok: true } : { ok: false, message: '打开审核页失败' };
     }
     case 'import': {
       if (typeof instance.pickFile === 'function') {
         instance.pickFile();
         return { ok: true };
       }
-      return runCommand('import-file') ? { ok: true } : { ok: false, message: '打开账单导入失败' };
+      return runCommand('bz-bill:import-file') ? { ok: true } : { ok: false, message: '打开账单导入失败' };
     }
+    case 'import-files': {
+      const raw = Array.isArray(payload.files) ? payload.files : [];
+      const files: Array<{ name: string; bytes: Uint8Array }> = [];
+      for (const f of raw) {
+        if (!f || typeof f !== 'object') continue;
+        const rec = f as { name?: unknown; bytes?: unknown };
+        const name = str(rec.name);
+        const bytes = rec.bytes;
+        if (name && bytes instanceof Uint8Array && bytes.length > 0) files.push({ name, bytes });
+      }
+      if (!files.length) return { ok: false, message: '没有可导入的文件' };
+      const inst = billLink(deps.app);
+      if (typeof inst?.importFiles === 'function') {
+        const res = await inst.importFiles(files);
+        const n = Number(res?.stats?.parsed) || 0;
+        return { ok: true, message: `已导入 ${n} 条到待审核` };
+      }
+      if (typeof inst?.importFromBytes === 'function') {
+        let n = 0;
+        for (const file of files) {
+          const res = await inst.importFromBytes(file.name, file.bytes);
+          n += Number(res?.stats?.parsed) || 0;
+        }
+        return { ok: true, message: `已导入 ${n} 条到待审核` };
+      }
+      return { ok: false, message: '需要启用新版 bz-bill 才能直接导入' };
+    }
+
     case 'add-txn': {
       const amount = Number(payload.amount);
       const merchant = str(payload.merchant);

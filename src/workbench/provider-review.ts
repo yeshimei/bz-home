@@ -12,6 +12,7 @@
  *  - <storagePath>/review.json：排期条目数组（或 { items: [] }）
  *  - <storagePath>/review-quiz.json：按卡片钥匙索引的选择题库
  * ============================================================ */
+import { reviewLink } from './links';
 import type {
   ActionResult,
   ProviderDeps,
@@ -312,9 +313,11 @@ function buildSnap(items: RawItem[], bank: RawQuizBank, now: number): ReviewSnap
     const rawQ = str(qa?.q ?? card.displayTitle ?? it.name).trim();
     const rawA = str(qa?.a ?? card.text).trim();
     const cardId = str(it.id ?? it.filePath ?? rawQ).trim();
+    /* 可评级 = 未完成、未暂停、今天到期或已逾期（bz-review 评级门禁同口径：未来日期会被拒） */
+    const rateable = !completed && !suspended && (diff === null || diff <= 0);
 
     if (rawQ && (mode === 'flashcard' || mode === 'plain')) {
-      const flash: ReviewFlashCard = { id: cardId, q: rawQ, a: rawA, deck: deckName };
+      const flash: ReviewFlashCard = { id: cardId, q: rawQ, a: rawA, deck: deckName, due: rateable };
       snap.flash.push(flash);
     }
 
@@ -333,6 +336,7 @@ function buildSnap(items: RawItem[], bank: RawQuizBank, now: number): ReviewSnap
           answer: blank,
           after,
           hint: str(card.comment ?? card.chapterTitle).trim(),
+          due: rateable,
         };
         snap.cloze.push(item);
       }
@@ -451,18 +455,15 @@ function reviewInstance(app: unknown): ReviewPluginInstance | null {
   return plugins?.[PLUGIN_ID] ?? null;
 }
 
-const REVIEW_CMD_OPEN = 'review-open';
-const REVIEW_CMD_START = 'review-start';
+const REVIEW_CMD_OPEN = 'bz-review:review-open';
+const REVIEW_CMD_START = 'bz-review:review-start';
 
 /** 纯界面动作：翻面 / 下一张 / 作答判分由组件本地状态完成，不碰插件数据 */
 const LOCAL_ACTIONS = new Set([
   'reveal',
   'next-flash',
-  'submit-cloze',
   'next-cloze',
-  'answer-quiz',
   'next-quiz',
-  'plan',
 ]);
 
 function flowOpts(payload: Record<string, unknown>): Record<string, unknown> {
@@ -535,8 +536,51 @@ export async function actReview(
       return { ok: true, message: '已定位卡片' };
     }
 
-    case 'rate':
-      return { ok: false, message: '评级需在复习面板内完成' };
+    case 'rate': {
+      const id = str(payload.id).trim();
+      const rating = str(payload.rating);
+      if (!id) return { ok: false, message: '未找到目标卡片' };
+      if (rating !== 'again' && rating !== 'hard' && rating !== 'good' && rating !== 'easy') {
+        return { ok: false, message: '评级无效' };
+      }
+      const api = reviewLink(deps.app);
+      if (!api?.rateCard) return { ok: false, message: '需要启用新版 bz Review 才能评级' };
+      try {
+        return await api.rateCard(id, rating);
+      } catch {
+        return { ok: false, message: '评级失败' };
+      }
+    }
+
+    case 'submit-cloze': {
+      const id = str(payload.id).trim();
+      if (!id) return { ok: false, message: '未找到目标卡片' };
+      const api = reviewLink(deps.app);
+      if (!api?.rateCard) return { ok: false, message: '需要启用新版 bz Review 才能评级' };
+      try {
+        return await api.rateCard(id, payload.ok === true ? 'good' : 'again');
+      } catch {
+        return { ok: false, message: '评级失败' };
+      }
+    }
+
+    case 'open-quiz': {
+      const api = reviewLink(deps.app);
+      if (api?.openQuizPractice) {
+        api.openQuizPractice();
+        return { ok: true };
+      }
+      if (deps.runCommand?.(REVIEW_CMD_OPEN)) return { ok: true };
+      return { ok: false, message: 'bz Review 未启用' };
+    }
+
+    case 'answer-quiz':
+      return { ok: false, message: '请在做题练习中作答' };
+
+    case 'plan': {
+      if (deps.runCommand?.(REVIEW_CMD_OPEN)) return { ok: true };
+      return { ok: false, message: 'bz Review 未启用' };
+    }
 
     default:
       if (LOCAL_ACTIONS.has(action)) return { ok: true };

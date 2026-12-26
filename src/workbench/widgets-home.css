@@ -711,3 +711,44 @@ button.bzhm-wb-home-count-arrow svg {
   justify-content: center;
   min-width: 0;
 }
+
+
+/* ---------------- 联动版待办 / 速记 ---------------- */
+
+.bzhm-wb-home-todo-empty {
+  padding: 4px 0;
+  font-family: var(--wb-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-home-note-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+button.bzhm-wb-home-note-save {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--wb-ink2);
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+button.bzhm-wb-home-note-save:hover:not(:disabled) {
+  border-color: var(--wb-line-strong);
+  color: var(--wb-ink);
+  background: var(--wb-mini);
+}
+
+button.bzhm-wb-home-note-save:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

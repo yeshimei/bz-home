@@ -30,16 +30,6 @@ const asBool = (v: unknown, def: boolean): boolean => {
   return v === true || v === 'true' || v === 1 || v === '1';
 };
 
-const asNum = (v: unknown, lo: number, hi: number, def: number): number => {
-  const n = typeof v === 'number' && Number.isFinite(v)
-    ? v
-    : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))
-      ? Number(v)
-      : NaN;
-  if (!Number.isFinite(n)) return def;
-  return Math.min(hi, Math.max(lo, Math.round(n)));
-};
-
 const asText = (v: unknown, max: number): string =>
   typeof v === 'string' ? v.trim().slice(0, max) : '';
 
@@ -105,16 +95,31 @@ function mountClock(ctx: WidgetContext): void {
 /* ---------------- 2. 番茄钟 ---------------- */
 
 function mountPomodoro(ctx: WidgetContext): void {
-  const focusMin = asNum(ctx.settings.focusMin, 5, 120, 25);
-  const initial = ctx.data.home.pomodoro;
-  let total = (initial.total || 25) * 60;
-  let left = typeof initial.left === 'number' ? initial.left : total;
-  let running = !!initial.running;
-  let done = initial.done || 0;
-  // 空闲态按设置的专注分钟数起算；进行中 / 暂停的真实会话保留快照剩余时间
-  if (!running && left >= total) {
-    total = focusMin * 60;
-    left = total;
+  const liveNow = (): ReturnType<NonNullable<WidgetContext['svc']['pomodoroLive']>> | null =>
+    ctx.svc.pomodoroLive ? ctx.svc.pomodoroLive() : null;
+  const fromData = (): ReturnType<NonNullable<WidgetContext['svc']['pomodoroLive']>> | null => {
+    const p = ctx.data.home.pomodoro;
+    if (!p.linked || !p.phase) return null;
+    return {
+      phase: p.phase,
+      paused: p.paused === true,
+      left: p.left,
+      total: p.total,
+      todayCount: p.todayCount ?? p.done,
+      cycleFocusCount: p.cycleFocusCount ?? 0,
+      workMin: p.workMin ?? 25,
+      shortBreakMin: p.shortBreakMin ?? 5,
+      longBreakMin: p.longBreakMin ?? 15,
+      task: p.task ?? '',
+    };
+  };
+  let live = liveNow() ?? fromData();
+  if (!live) {
+    const box = createDiv({ cls: 'bzhm-wb-state' });
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: '番茄钟未接入' }));
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: '启用新版 bz 后与番茄钟联动' }));
+    ctx.el.replaceChildren(box);
+    return;
   }
 
   const root = makeRoot(ctx, 'bzhm-wb-home-pomo');
@@ -129,8 +134,8 @@ function mountPomodoro(ctx: WidgetContext): void {
     '<div class="bzhm-wb-home-pomo-side">' +
       '<div class="bzhm-wb-home-pomo-status"></div>' +
       '<div class="bzhm-wb-home-pomo-btns">' +
-        '<button class="bzhm-wb-home-pomo-btn is-primary" data-act="toggle"></button>' +
-        '<button class="bzhm-wb-home-pomo-btn" data-act="reset">重置</button>' +
+        '<button class="bzhm-wb-home-pomo-btn is-primary" data-op="toggle"></button>' +
+        '<button class="bzhm-wb-home-pomo-btn" data-op="stop">停止</button>' +
       '</div>' +
       '<div class="bzhm-wb-home-pomo-done"></div>' +
     '</div>');
@@ -138,75 +143,73 @@ function mountPomodoro(ctx: WidgetContext): void {
   const progEl = root.querySelector('.bzhm-wb-home-pomo-prog') as HTMLElement;
   const timeEl = root.querySelector('.bzhm-wb-home-pomo-time') as HTMLElement;
   const statusEl = root.querySelector('.bzhm-wb-home-pomo-status') as HTMLElement;
-  const toggleBtn = root.querySelector('[data-act="toggle"]') as HTMLButtonElement;
+  const primaryBtn = root.querySelector('[data-op="toggle"]') as HTMLButtonElement;
+  const stopBtn = root.querySelector('[data-op="stop"]') as HTMLButtonElement;
   const doneEl = root.querySelector('.bzhm-wb-home-pomo-done') as HTMLElement;
   const C = 2 * Math.PI * 42;
   progEl.style.strokeDasharray = String(C);
 
-  const render = (): void => {
-    timeEl.textContent = `${pad2(Math.floor(left / 60))}:${pad2(left % 60)}`;
-    const frac = total > 0 ? left / total : 0;
-    progEl.style.strokeDashoffset = String(C * (1 - frac));
-    statusEl.textContent = running ? '专注中' : '已暂停';
-    toggleBtn.textContent = running ? '暂停' : '开始';
-    doneEl.textContent = `今日已完成 ${done} 段`;
+  type View = NonNullable<ReturnType<typeof liveNow>>;
+  const phaseLabel = (v: View): string => {
+    if (v.phase === 'short-break') return v.paused ? '短休暂停' : '短休中';
+    if (v.phase === 'long-break') return v.paused ? '长休暂停' : '长休中';
+    if (v.phase === 'focus') return v.paused ? '已暂停' : '专注中';
+    return '准备开始';
   };
-  render();
+  const primaryOf = (v: View): { label: string; op: string } => {
+    if (v.phase === 'idle') return { label: '开始专注', op: 'toggle' };
+    if (v.phase === 'focus') return { label: v.paused ? '继续' : '暂停', op: 'pause' };
+    return { label: '跳过休息', op: 'skip' };
+  };
+
+  const paint = (v: View): void => {
+    const left = Math.max(0, v.left);
+    timeEl.textContent = `${pad2(Math.floor(left / 60))}:${pad2(left % 60)}`;
+    const frac = v.total > 0 ? Math.min(1, left / v.total) : 0;
+    progEl.style.strokeDashoffset = String(C * (1 - frac));
+    statusEl.textContent = phaseLabel(v);
+    const primary = primaryOf(v);
+    primaryBtn.textContent = primary.label;
+    // 停止只在专注阶段（计时或暂停）出现：bz 番茄钟里「停」= 重置回空闲
+    stopBtn.style.display = v.phase === 'focus' ? '' : 'none';
+    doneEl.textContent = `今日已完成 ${v.todayCount} 段`;
+  };
+  paint(live);
 
   ctx.interval(() => {
-    if (!running) return;
-    left -= 1;
-    if (left <= 0) {
-      left = 0;
-      running = false;
-      done += 1;
-      void ctx.svc.act('home', 'pomodoro-done');
-      ctx.svc.log('home', '完成 1 段专注');
-    }
-    render();
+    const next = liveNow();
+    if (next) paint(next);
   }, 1000);
 
   root.addEventListener('click', (e: MouseEvent) => {
-    const btn = (e.target as HTMLElement).closest('[data-act]');
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-op]');
     if (!btn) return;
-    const act = btn.getAttribute('data-act');
-    if (act === 'toggle') {
-      if (!running) {
-        // 空闲 / 刚重置才算全新开始，按设置的专注分钟数起；暂停后继续不打乱剩余时间
-        const fresh = left >= total;
-        running = true;
-        if (fresh) {
-          total = focusMin * 60;
-          left = total;
-          void ctx.svc.act('home', 'pomodoro-start', { minutes: focusMin });
-        } else {
-          void ctx.svc.act('home', 'pomodoro-start');
-        }
-        ctx.svc.log('home', '开始专注');
-      } else {
-        running = false;
-        void ctx.svc.act('home', 'pomodoro-pause');
-        ctx.svc.log('home', '暂停专注');
-      }
-    } else if (act === 'reset') {
-      total = focusMin * 60;
-      left = total;
-      running = false;
-      void ctx.svc.act('home', 'pomodoro-reset', { minutes: focusMin });
-    }
-    render();
+    const cur = liveNow() ?? live;
+    const isStop = btn === stopBtn;
+    const op = isStop ? 'toggle' : primaryOf(cur).op;
+    void ctx.svc.act('home', 'pomodoro', { op }).then(() => {
+      const next = liveNow();
+      if (next) paint(next);
+    });
   });
 }
 
 /* ---------------- 3. 待办 ---------------- */
 
 function mountTodo(ctx: WidgetContext): void {
+  if (ctx.data.home.memoLinked === false) {
+    const box = createDiv({ cls: 'bzhm-wb-state' });
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: '待办未接入' }));
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: '启用新版 bz 后与备忘录联动' }));
+    ctx.el.replaceChildren(box);
+    return;
+  }
   const root = makeRoot(ctx, 'bzhm-wb-home-todo');
   setHtml(root,
     '<div class="bzhm-wb-home-todo-list"></div>' +
     '<div class="bzhm-wb-home-todo-inputrow">' +
-      '<input class="bzhm-wb-home-todo-input" type="text" maxlength="60" placeholder="添加待办…">' +
-      '<button class="bzhm-wb-home-todo-add" data-act="add" aria-label="添加">' +
+      '<input class="bzhm-wb-home-todo-input" type="text" maxlength="60" placeholder="添加待办，存进 bz 备忘录…">' +
+      '<button class="bzhm-wb-home-todo-add" data-act="add">' +
         '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 5v10M5 10h10"/></svg>' +
       '</button>' +
     '</div>' +
@@ -218,28 +221,32 @@ function mountTodo(ctx: WidgetContext): void {
 
   const render = (): void => {
     const todos = ctx.data.home.todos;
-    setHtml(listEl, todos.map((t) =>
-      `<div class="bzhm-wb-home-todo-item${t.done ? ' is-done' : ''}" data-id="${ctx.esc(t.id)}">` +
-        '<button class="bzhm-wb-home-todo-check" data-act="toggle" aria-label="勾选">' +
-          '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5 8.5 14 15 6.5"/></svg>' +
-        '</button>' +
-        `<span class="bzhm-wb-home-todo-text">${ctx.esc(t.text)}</span>` +
-        '<button class="bzhm-wb-home-todo-del" data-act="del" aria-label="删除">' +
-          '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>' +
-        '</button>' +
-      '</div>',
-    ).join(''));
-    const done = todos.filter((t) => t.done).length;
-    countEl.textContent = `已完成 ${done} / ${todos.length}`;
+    setHtml(listEl, todos.length
+      ? todos.map((t) =>
+        `<div class="bzhm-wb-home-todo-item${t.done ? ' is-done' : ''}${t.overdue ? ' is-overdue' : ''}" data-id="${ctx.esc(t.id)}">` +
+          '<button class="bzhm-wb-home-todo-check" data-act="toggle">' +
+            '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5 8.5 14 15 6.5"/></svg>' +
+          '</button>' +
+          `<span class="bzhm-wb-home-todo-text">${ctx.esc(t.text)}</span>` +
+          '<button class="bzhm-wb-home-todo-del" data-act="del">' +
+            '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>' +
+          '</button>' +
+        '</div>').join('')
+      : '<div class="bzhm-wb-home-todo-empty">还没有待办，添加一条会记进 bz 备忘录</div>');
+    const overdue = todos.filter((t) => t.overdue).length;
+    countEl.textContent = todos.length
+      ? `待办 ${todos.length} 项${overdue ? ` · 逾期 ${overdue}` : ''}`
+      : '';
   };
   render();
 
   const addTodo = (): void => {
     const text = inputEl.value.trim();
     if (!text) return;
-    void ctx.svc.act('home', 'add-todo', { text });
-    inputEl.value = '';
-    ctx.rerender();
+    void ctx.svc.act('home', 'add-todo', { text }).then((res) => {
+      if (res.ok) inputEl.value = '';
+      ctx.rerender();
+    });
   };
 
   root.addEventListener('click', (e: MouseEvent) => {
@@ -254,11 +261,9 @@ function mountTodo(ctx: WidgetContext): void {
     if (!item) return;
     const id = item.getAttribute('data-id') || '';
     if (act === 'toggle') {
-      void ctx.svc.act('home', 'toggle-todo', { id });
-      ctx.rerender();
+      void ctx.svc.act('home', 'toggle-todo', { id, done: true }).then(() => ctx.rerender());
     } else if (act === 'del') {
-      void ctx.svc.act('home', 'remove-todo', { id });
-      ctx.rerender();
+      void ctx.svc.act('home', 'remove-todo', { id }).then(() => ctx.rerender());
     }
   });
 
@@ -270,45 +275,61 @@ function mountTodo(ctx: WidgetContext): void {
 /* ---------------- 4. 速记 ---------------- */
 
 function mountNote(ctx: WidgetContext): void {
+  if (ctx.data.home.memoLinked === false) {
+    const box = createDiv({ cls: 'bzhm-wb-state' });
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: '速记未接入' }));
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: '启用新版 bz 后记进备忘录' }));
+    ctx.el.replaceChildren(box);
+    return;
+  }
   const root = makeRoot(ctx, 'bzhm-wb-home-note');
   setHtml(root,
-    '<textarea class="bzhm-wb-home-note-area" placeholder="随手记…"></textarea>' +
+    '<textarea class="bzhm-wb-home-note-area" placeholder="记一条，存进 bz 备忘录…（⌘/Ctrl + Enter 保存）"></textarea>' +
     '<div class="bzhm-wb-home-note-foot">' +
       '<span class="bzhm-wb-home-note-status"></span>' +
-      '<span class="bzhm-wb-home-note-words"></span>' +
+      '<span class="bzhm-wb-home-note-side">' +
+        '<span class="bzhm-wb-home-note-words"></span>' +
+        '<button type="button" class="bzhm-wb-home-note-save">记入备忘录</button>' +
+      '</span>' +
     '</div>');
 
   const area = root.querySelector('.bzhm-wb-home-note-area') as HTMLTextAreaElement;
   const statusEl = root.querySelector('.bzhm-wb-home-note-status') as HTMLElement;
   const wordsEl = root.querySelector('.bzhm-wb-home-note-words') as HTMLElement;
-  area.value = ctx.data.home.note;
+  const saveBtn = root.querySelector('.bzhm-wb-home-note-save') as HTMLButtonElement;
 
-  let timer: number | null = null;
   const refreshWords = (): void => {
-    wordsEl.textContent = `${area.value.length} 字`;
+    wordsEl.textContent = area.value ? `${area.value.length} 字` : '';
   };
   const save = (): void => {
-    void ctx.svc.act('home', 'save-note', { text: area.value });
-    statusEl.textContent = '已保存';
+    const text = area.value.trim();
+    if (!text) return;
+    saveBtn.disabled = true;
+    void ctx.svc.act('home', 'add-memo', { text }).then((res) => {
+      saveBtn.disabled = false;
+      if (!res.ok) {
+        statusEl.textContent = res.message || '未保存';
+        return;
+      }
+      area.value = '';
+      refreshWords();
+      statusEl.textContent = '已记入备忘录';
+      area.focus();
+    });
   };
-  refreshWords();
 
+  refreshWords();
   area.addEventListener('input', () => {
     refreshWords();
     statusEl.textContent = '';
-    if (timer) window.clearTimeout(timer);
-    timer = window.setTimeout(save, 400);
   });
-  area.addEventListener('blur', () => {
-    if (timer) {
-      window.clearTimeout(timer);
-      timer = null;
+  area.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      save();
     }
-    save();
   });
-  ctx.onCleanup(() => {
-    if (timer) window.clearTimeout(timer);
-  });
+  saveBtn.addEventListener('click', save);
 }
 
 /* ---------------- 5. 快捷入口 ---------------- */
@@ -489,14 +510,9 @@ export const HOME_WIDGETS: WorkbenchWidgetDef[] = [
       { key: 'date', label: '显示日期', type: 'toggle', default: true },
     ],
   },
-  {
-    id: 'home-pomodoro', domain: 'home', name: '番茄钟', desc: '专注计时', w: 4, h: 3, minW: 3, minH: 3, mount: mountPomodoro,
-    settings: [
-      { key: 'focusMin', label: '专注分钟', type: 'number', default: 25, min: 5, max: 120, step: 5 },
-    ],
-  },
-  { id: 'home-todo', domain: 'home', name: '待办', desc: '今日事项勾选与增删', w: 4, h: 3, minW: 3, minH: 3, mount: mountTodo },
-  { id: 'home-note', domain: 'home', name: '速记', desc: '随手记下要点', w: 4, h: 3, minW: 3, minH: 2, mount: mountNote },
+  { id: 'home-pomodoro', domain: 'home', name: '番茄钟', desc: '与 bz 番茄钟同一计时器', w: 4, h: 3, minW: 3, minH: 3, mount: mountPomodoro },
+  { id: 'home-todo', domain: 'home', name: '待办', desc: '与 bz 备忘录联动的待办', w: 4, h: 3, minW: 3, minH: 3, mount: mountTodo },
+  { id: 'home-note', domain: 'home', name: '速记', desc: '随手记一条，存进 bz 备忘录', w: 4, h: 3, minW: 3, minH: 2, mount: mountNote },
   { id: 'home-launch', domain: 'home', name: '快捷入口', desc: '直达各功能面板', w: 3, h: 2, minW: 3, minH: 2, mount: mountLaunch },
   {
     id: 'home-overview', domain: 'home', name: '今日概览', desc: '阅读复习支出专注一览', w: 6, h: 2, minW: 4, minH: 2, mount: mountOverview,

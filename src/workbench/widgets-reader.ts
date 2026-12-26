@@ -200,13 +200,8 @@ function mountGoal(ctx: WidgetContext): void {
       `<div class="bzhm-wb-reader-main">` +
         `<div class="bzhm-wb-reader-sub">${ic('flame')} 连续 <span class="bzhm-wb-reader-num-sm">${snap.streak}</span> 天</div>` +
       `</div>` +
-    `</div>` +
-    `<button class="bzhm-wb-reader-btn" data-action="add">${ic('clock')}读 10 分钟</button>`,
+    `</div>`,
   );
-
-  root.addEventListener('click', () => {
-    void act(ctx, 'add-minutes');
-  });
   ctx.el.replaceChildren(root);
 }
 
@@ -380,14 +375,22 @@ function mountTts(ctx: WidgetContext): void {
     return;
   }
 
-  const rates = [1, 1.25, 1.5];
-  let on = false;
-  let rateIdx = 0;
+  const liveNow = () => (ctx.svc.readerTts ? ctx.svc.readerTts() : null);
+  let live = liveNow();
+  if (!live) {
+    const box = createDiv({ cls: 'bzhm-wb-state' });
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: '听书未接入' }));
+    box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: '启用新版 bz Reader 后联动朗读' }));
+    ctx.el.replaceChildren(box);
+    return;
+  }
 
+  const RATES = [1, 1.25, 1.5, 2];
   const root = createDiv();
   root.className = 'bzhm-wb-reader-stack bzhm-wb-reader-tts';
 
   const paint = (): void => {
+    const on = !!live?.speaking;
     setHtml(
       root,
       `<div class="bzhm-wb-reader-row">` +
@@ -396,23 +399,38 @@ function mountTts(ctx: WidgetContext): void {
           `<div class="bzhm-wb-reader-sub">${ic('speaker')} ${ctx.esc(book.title)}</div>` +
           `<div class="bzhm-wb-reader-wave${on ? ' is-on' : ''}"><i></i><i></i><i></i><i></i><i></i></div>` +
         `</div>` +
-        `<button class="bzhm-wb-reader-btn" data-action="rate">${rates[rateIdx]}×</button>` +
+        `<button class="bzhm-wb-reader-btn" data-action="rate">${live?.rate ?? 1}×</button>` +
       `</div>`,
     );
   };
   paint();
+
+  const sync = (): void => {
+    const next = liveNow();
+    if (next && (next.speaking !== live?.speaking || next.rate !== live?.rate)) {
+      live = next;
+      paint();
+    }
+  };
+  ctx.interval(sync, 1000);
 
   root.addEventListener('click', (ev) => {
     const btn = closestAction(ev);
     if (!btn) return;
     const action = btn.getAttribute('data-action');
     if (action === 'toggle') {
-      on = !on;
-      paint();
-      void act(ctx, 'tts-toggle');
+      void act(ctx, 'tts-toggle').then(() => {
+        live = liveNow() ?? live;
+        paint();
+      });
     } else if (action === 'rate') {
-      rateIdx = (rateIdx + 1) % rates.length;
-      paint();
+      const cur = live?.rate ?? 1;
+      const idx = RATES.indexOf(cur);
+      const next = RATES[(idx + 1) % RATES.length];
+      void act(ctx, 'set-tts-rate', { rate: next }).then(() => {
+        live = liveNow() ?? live;
+        paint();
+      });
     }
   });
   ctx.el.replaceChildren(root);

@@ -187,6 +187,8 @@ export interface ReviewFlashCard {
   q: string;
   a: string;
   deck: string;
+  /** 当前可评级（未完成、未暂停、今天到期或已逾期）；false = 未到期不可评 */
+  due?: boolean;
 }
 
 export interface ReviewClozeCard {
@@ -195,6 +197,8 @@ export interface ReviewClozeCard {
   answer: string;
   after: string;
   hint: string;
+  /** 当前可评级（未完成、未暂停、今天到期或已逾期） */
+  due?: boolean;
 }
 
 export interface ReviewQuizCard {
@@ -291,6 +295,10 @@ export interface HomeTodo {
   id: string;
   text: string;
   done: boolean;
+  /** 截止日期（来自 bz 备忘录 due；空 = 无截止） */
+  due?: string;
+  /** 已逾期（来自 bz 备忘录；false 或缺省 = 未逾期） */
+  overdue?: boolean;
 }
 
 export interface HomeAgendaItem {
@@ -299,12 +307,51 @@ export interface HomeAgendaItem {
   text: string;
 }
 
+/** bz-reader 朗读实时视图（工作台听书卡轮询 readerApi） */
+export interface ReaderTtsView {
+  speaking: boolean;
+  rate: number;
+}
+
+/** bz 番茄钟实时视图（工作台番茄钟卡每秒读 bzApi.snapshot()，与 bz 本体同一计时器） */
+export interface PomodoroLiveView {
+  phase: 'idle' | 'focus' | 'short-break' | 'long-break';
+  paused: boolean;
+  /** 当前阶段剩余秒 */
+  left: number;
+  /** 当前阶段整段秒数 */
+  total: number;
+  todayCount: number;
+  cycleFocusCount: number;
+  workMin: number;
+  shortBreakMin: number;
+  longBreakMin: number;
+  task: string;
+}
+
 export interface HomeSnap {
   status: SourceStatus;
   message?: string;
   todos: HomeTodo[];
   note: string;
-  pomodoro: { total: number; left: number; running: boolean; done: number };
+  pomodoro: {
+    total: number;
+    left: number;
+    running: boolean;
+    done: number;
+    /** 来自 bz 番茄钟实时接口（true）还是旧版只读回落（false） */
+    linked?: boolean;
+    phase?: 'idle' | 'focus' | 'short-break' | 'long-break';
+    paused?: boolean;
+    todayCount?: number;
+    cycleFocusCount?: number;
+    workMin?: number;
+    shortBreakMin?: number;
+    longBreakMin?: number;
+    task?: string;
+  };
+  /** 待办是否已接入 bz 备忘录（false = bz 未启用或版本过旧） */
+  memoLinked?: boolean;
   countdown: { label: string; date: string; days: number };
   quick: Array<{ key: string; name: string; domain: Domain }>;
   overview: { minutes: number; due: number; spent: number; focus: number };
@@ -453,6 +500,10 @@ export interface WorkbenchServices {
   /** 重新读取四域数据并刷新所有工作台卡片 */
   refresh(): Promise<void>;
   openUrl?(url: string): void;
+  /** 读 bz 番茄钟实时快照（秒级轮询用）；bz 未启用或版本过旧返回 null */
+  pomodoroLive?(): PomodoroLiveView | null;
+  /** 读 bz-reader 朗读实时状态（是否在播 + 当前语速）；bz-reader 未启用或版本过旧返回 null */
+  readerTts?(): ReaderTtsView | null;
 }
 
 /* ---------------- 小组件定义 ---------------- */

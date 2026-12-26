@@ -968,3 +968,11 @@ button.bzhm-wb-bill-tab {
     gap: 6px 10px;
   }
 }
+
+
+.bzhm-wb-bill-pend-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}

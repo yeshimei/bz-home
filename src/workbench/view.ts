@@ -35,6 +35,7 @@ import {
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS, galleryWidgets, widgetDef } from './registry';
 import { LOCK_PLUGIN_NAME, isWidgetLocked } from './entitlement';
 import type { WorkbenchService } from './service';
+import { DOMAIN_CHANGE_EVENT } from './links';
 import { setHtml } from '../ui/dom';
 
 export interface WorkbenchBridge {
@@ -145,6 +146,13 @@ export class WorkbenchView {
   private settingsWidgetId = '';
 
   private onDocKeyBound = (e: KeyboardEvent): void => this.onDocKey(e);
+  private autoTimer: number | null = null;
+  /** 跨插件联动：其它插件写完数据时刷新；窗口回焦 / 页签重新可见时也补一次 */
+  private onDomainChangedBound = (): void => this.refreshIfIdle();
+  private onWinFocusBound = (): void => this.refreshIfIdle();
+  private onVisChangeBound = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') this.refreshIfIdle();
+  };
 
   constructor(host: HTMLElement, bridge: WorkbenchBridge) {
     this.host = host;
@@ -177,6 +185,14 @@ export class WorkbenchView {
     root.addEventListener('dragend', (e) => this.onDragEnd(e));
     root.addEventListener('pointerdown', (e) => this.onResizeStart(e));
     document.addEventListener('keydown', this.onDocKeyBound, true);
+    if (typeof document !== 'undefined') {
+      document.addEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
+      document.addEventListener('visibilitychange', this.onVisChangeBound);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', this.onWinFocusBound);
+      this.autoTimer = window.setInterval(this.onWinFocusBound, 20000);
+    }
 
     this.unsub = this.bridge.service.subscribe((data) => {
       this.data = data;
@@ -189,6 +205,17 @@ export class WorkbenchView {
       this.ro.observe(grid);
     }
     this.render();
+  }
+
+  /** 外部数据变化时的静默刷新：用户正在卡片输入框里打字就跳过，免得重建打断输入 */
+  private refreshIfIdle(): void {
+    if (this.disposed || !this.root) return;
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    if (active && this.root.contains(active)) {
+      const tag = active.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (active as HTMLElement).isContentEditable) return;
+    }
+    void this.bridge.service.refresh();
   }
 
   /** 外部配置变化（onChange 回写后 / 宿主重画）：整份替换并重挂卡片 */
@@ -229,6 +256,17 @@ export class WorkbenchView {
     this.unsub?.();
     this.unsub = null;
     document.removeEventListener('keydown', this.onDocKeyBound, true);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
+      document.removeEventListener('visibilitychange', this.onVisChangeBound);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('focus', this.onWinFocusBound);
+      if (this.autoTimer !== null) {
+        window.clearInterval(this.autoTimer);
+        this.autoTimer = null;
+      }
+    }
     this.cleanupMounted();
     this.host.replaceChildren();
     this.root = null;

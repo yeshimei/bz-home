@@ -399,7 +399,13 @@ interface CtxHarness {
   cleanups: Array<() => void>;
 }
 
-function makeCtx(snap: ReaderSnap, settings: WidgetSettings = {}): CtxHarness {
+type TtsView = { speaking: boolean; rate: number };
+
+function makeCtx(
+  snap: ReaderSnap,
+  settings: WidgetSettings = {},
+  tts?: TtsView | null | (() => TtsView | null),
+): CtxHarness {
   const el = document.createElement('div');
   const card = document.createElement('div');
   const act = vi.fn().mockResolvedValue({ ok: true });
@@ -410,6 +416,7 @@ function makeCtx(snap: ReaderSnap, settings: WidgetSettings = {}): CtxHarness {
     log: vi.fn(),
     refresh: vi.fn(),
     openUrl: vi.fn(),
+    readerTts: vi.fn(typeof tts === 'function' ? tts : () => tts ?? null),
   };
   const cleanups: Array<() => void> = [];
   const ctx: WidgetContext = {
@@ -430,10 +437,15 @@ function makeCtx(snap: ReaderSnap, settings: WidgetSettings = {}): CtxHarness {
   return { ctx, svc, el, cleanups };
 }
 
-function mount(id: string, snap: ReaderSnap, settings?: WidgetSettings): CtxHarness {
+function mount(
+  id: string,
+  snap: ReaderSnap,
+  settings?: WidgetSettings,
+  tts?: TtsView | null | (() => TtsView | null),
+): CtxHarness {
   const def = READER_WIDGETS.find((d) => d.id === id);
   if (!def) throw new Error(`未找到组件 ${id}`);
-  const harness = makeCtx(snap, settings);
+  const harness = makeCtx(snap, settings, tts);
   def.mount(harness.ctx);
   return harness;
 }
@@ -537,13 +549,13 @@ describe('reader-continue 空态', () => {
 });
 
 describe('reader-goal', () => {
-  it('渲染今日分钟 / 目标 / 连续天数，按钮走 add-minutes', () => {
-    const { el, svc } = mount('reader-goal', okSnap());
+  it('只读展示今日分钟 / 目标 / 连续天数，不再有「读 10 分钟」这种假按钮', () => {
+    const { el } = mount('reader-goal', okSnap());
     expect(el.textContent).toContain('19');
     expect(el.textContent).toContain('18 分');
     expect(el.textContent).toContain('2');
-    click(el, '[data-action="add"]');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'add-minutes');
+    expect(el.querySelector('[data-action="add"]')).toBeNull();
+    expect(el.querySelector('button')).toBeNull();
   });
 });
 
@@ -603,13 +615,25 @@ describe('reader-stats', () => {
 });
 
 describe('reader-tts', () => {
-  it('播放暂停走 tts-toggle，倍速本地切换', () => {
-    const { el, svc } = mount('reader-tts', okSnap());
+  it('播放暂停与语速都走 bz Reader 真实接口，状态从插件回读', async () => {
+    let state: TtsView = { speaking: false, rate: 1 };
+    const { el, svc } = mount('reader-tts', okSnap(), {}, () => state);
+    expect(el.querySelector('.bzhm-wb-reader-wave.is-on')).toBeNull();
+
+    state = { speaking: true, rate: 1 };
     click(el, '[data-action="toggle"]');
+    await new Promise((r) => setTimeout(r, 0));
     expect(svc.act).toHaveBeenCalledWith('reader', 'tts-toggle');
     expect(el.querySelector('.bzhm-wb-reader-wave.is-on')).toBeTruthy();
+
     click(el, '[data-action="rate"]');
-    expect(el.textContent).toContain('1.25×');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(svc.act).toHaveBeenLastCalledWith('reader', 'set-tts-rate', { rate: 1.25 });
+  });
+
+  it('bz Reader 未接入（旧版）→ 降级态', () => {
+    const { el } = mount('reader-tts', okSnap(), {}, null);
+    expect(el.textContent).toContain('听书未接入');
   });
 
   it('当前无打开书籍 → 空态', () => {

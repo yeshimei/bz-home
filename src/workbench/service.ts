@@ -16,7 +16,8 @@ import type {
 import { emptyReaderSnap, loadReader, actReader } from './provider-reader';
 import { emptyReviewSnap, loadReview, actReview } from './provider-review';
 import { emptyBillSnap, loadBill, actBill } from './provider-bill';
-import { emptyHomeSnap, loadHome, actHome, snapshotHomeMem } from './provider-home';
+import { emptyHomeSnap, loadHome, actHome, snapshotHomeMem, toPomodoroLive } from './provider-home';
+import { bzLink, readerLink } from './links';
 import { emptyBzSnap, loadBz, actBz } from './provider-bz';
 import { emptyEntitlement, loadEntitlement } from './entitlement';
 import type { HomePersist } from './provider-home';
@@ -30,7 +31,7 @@ export interface ServiceOptions {
   toast?: (msg: string) => void;
   log?: (domain: Domain, text: string) => void;
   openUrl?: (url: string) => void;
-  /** 首页待办 / 速记 / 倒计时 / 番茄钟的落盘回调（宿主写入副本 data.home 并保存） */
+  /** 首页倒计时（工作台自带）的落盘回调（宿主写入副本 data.home 并保存） */
   homeState?: { save?: (state: HomePersist) => void };
   /** bz home 自身是不是赞助人激活（宿主从 activationInfo 传；缺省按否） */
   patron?: () => boolean;
@@ -164,6 +165,30 @@ export class WorkbenchService implements WorkbenchServices {
 
   openUrl(url: string): void {
     this.opts.openUrl?.(url);
+  }
+
+  /** bz-reader 朗读实时状态（工作台听书卡轮询） */
+  readerTts() {
+    const api = readerLink(this.opts.app);
+    if (!api?.ttsState) return null;
+    try {
+      const st = api.ttsState();
+      const rate = api.getTtsRate ? api.getTtsRate() : 1;
+      return { speaking: st?.speaking === true, rate: Number.isFinite(rate) ? rate : 1 };
+    } catch {
+      return null;
+    }
+  }
+
+  /** bz 番茄钟实时快照（工作台番茄钟卡秒级轮询，与 bz 本体同一个计时器） */
+  pomodoroLive() {
+    const api = bzLink(this.opts.app);
+    try {
+      const live = api?.pomodoro?.snapshot ? api.pomodoro.snapshot() : null;
+      return live ? toPomodoroLive(live) : null;
+    } catch {
+      return null;
+    }
   }
 }
 

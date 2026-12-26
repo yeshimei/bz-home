@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   BillSnap,
   HomeSnap,
+  PomodoroLiveView,
   ProviderDeps,
   ReaderSnap,
   ReviewSnap,
@@ -17,11 +18,14 @@ import type {
   WorkbenchData,
   WorkbenchWidgetDef,
 } from '../src/workbench/types';
+import type { BzPomodoroLive } from '../src/workbench/links';
 import {
   actHome,
   daysLeftBetween,
   emptyHomeSnap,
   loadHome,
+  mapMemoTodos,
+  toPomodoroLive,
   hydrateHomeMem,
   snapshotHomeMem,
   _resetHomeMemoryForTest,
@@ -105,7 +109,7 @@ function makeData(homePatch: Partial<HomeSnap> = {}): WorkbenchData {
   };
 }
 
-function fakeApp(files: Record<string, string> = {}) {
+function fakeApp(files: Record<string, string> = {}, plugins: Record<string, unknown> = {}) {
   const store = new Map(Object.entries(files));
   return {
     vault: {
@@ -118,7 +122,92 @@ function fakeApp(files: Record<string, string> = {}) {
         },
       },
     },
-    plugins: { manifests: {}, plugins: {} },
+    plugins: { manifests: {}, plugins },
+  };
+}
+
+interface BzMemoMock {
+  id: string;
+  title: string;
+  scene: string;
+  priority: string;
+  created: string;
+  completed: string | null;
+  due: string | null;
+}
+
+/** 模拟 bz 本体门面：番茄钟同一个计时器 + 备忘录列表 */
+function makeBz(files: Record<string, string> = {}) {
+  const memos: BzMemoMock[] = [];
+  const calls: string[] = [];
+  let seq = 0;
+  const live: BzPomodoroLive = {
+    phase: 'idle', paused: false, endTime: null, leftSec: 1500, totalSec: 1500,
+    cycleFocusCount: 0, task: '', workMin: 25, shortBreakMin: 5, longBreakMin: 15,
+    longBreakInterval: 4, todayCount: 0, todayMinutes: 0, loaded: true,
+  };
+  const api = {
+    version: 1,
+    pomodoro: {
+      snapshot: () => ({ ...live }),
+      toggleFocus: async () => {
+        calls.push('toggleFocus');
+        if (live.phase === 'idle') {
+          live.phase = 'focus'; live.paused = false;
+          live.leftSec = live.workMin * 60; live.totalSec = live.workMin * 60;
+        } else if (live.phase === 'focus') {
+          live.phase = 'idle'; live.paused = false;
+          live.leftSec = live.workMin * 60; live.totalSec = live.workMin * 60;
+        }
+      },
+      togglePause: async () => {
+        calls.push('togglePause');
+        if (live.phase === 'focus') live.paused = !live.paused;
+      },
+      skipBreak: async () => {
+        calls.push('skipBreak');
+        live.phase = 'focus'; live.paused = false;
+        live.leftSec = live.workMin * 60; live.totalSec = live.workMin * 60;
+      },
+      open: async () => { calls.push('open'); },
+    },
+    memo: {
+      list: async () => memos.map((m) => ({ ...m })),
+      add: async (text: string) => {
+        calls.push(`add:${text}`);
+        const it: BzMemoMock = {
+          id: `m${++seq}`, title: text, scene: '工作', priority: 'minor',
+          created: '2026-12-18 10:20:00', completed: null, due: null,
+        };
+        memos.unshift(it);
+        return { ...it };
+      },
+      toggle: async (id: string, done: boolean) => {
+        calls.push(`toggle:${id}:${done}`);
+        const m = memos.find((x) => x.id === id);
+        if (!m) return false;
+        m.completed = done ? '2026-12-18 10:21:00' : null;
+        return true;
+      },
+      remove: async (id: string) => {
+        calls.push(`remove:${id}`);
+        const i = memos.findIndex((x) => x.id === id);
+        if (i < 0) return false;
+        memos.splice(i, 1);
+        return true;
+      },
+      open: () => { calls.push('openMemo'); },
+    },
+  };
+  const app = fakeApp(files, { bz: { bzApi: api } });
+  return { app, live, memos, calls, api };
+}
+
+function liveView(patch: Partial<PomodoroLiveView> = {}): PomodoroLiveView {
+  return {
+    phase: 'focus', paused: false, left: 600, total: 1500,
+    todayCount: 2, cycleFocusCount: 1, workMin: 25, shortBreakMin: 5, longBreakMin: 15,
+    task: '', ...patch,
   };
 }
 
@@ -144,6 +233,8 @@ interface Harness {
   toast: ReturnType<typeof vi.fn>;
   log: ReturnType<typeof vi.fn>;
   rerender: ReturnType<typeof vi.fn>;
+  pomodoroLive: ReturnType<typeof vi.fn>;
+  readerTts: ReturnType<typeof vi.fn>;
   intervals: Array<() => void>;
   cleanups: Array<() => void>;
 }
@@ -156,6 +247,8 @@ function harness(def: WorkbenchWidgetDef, data: WorkbenchData, settings: Record<
   const toast = vi.fn();
   const log = vi.fn();
   const rerender = vi.fn();
+  const pomodoroLive = vi.fn(() => null as PomodoroLiveView | null);
+  const readerTts = vi.fn(() => null as { speaking: boolean; rate: number } | null);
   const intervals: Array<() => void> = [];
   const cleanups: Array<() => void> = [];
   const ctx: WidgetContext = {
@@ -164,14 +257,14 @@ function harness(def: WorkbenchWidgetDef, data: WorkbenchData, settings: Record<
     item: { iid: 'w1', id: def.id, w: def.w, h: def.h },
     def,
     data,
-    svc: { act, openEntry, toast, log, refresh: vi.fn() },
+    svc: { act, openEntry, toast, log, refresh: vi.fn(), pomodoroLive, readerTts },
     esc: escapeHtml,
     interval: (fn) => intervals.push(fn),
     onCleanup: (fn) => cleanups.push(fn),
     rerender,
     settings: { ...settings },
   };
-  return { ctx, el, act, openEntry, toast, log, rerender, intervals, cleanups };
+  return { ctx, el, act, openEntry, toast, log, rerender, pomodoroLive, readerTts, intervals, cleanups };
 }
 
 const defOf = (id: string): WorkbenchWidgetDef =>
@@ -201,11 +294,15 @@ describe('emptyHomeSnap', () => {
 describe('loadHome', () => {
   beforeEach(() => _resetHomeMemoryForTest());
 
-  it('汇总三域真实数字与今日动静', async () => {
+  it('汇总三域真实数字与今日动静，番茄钟走 bz 实时接口', async () => {
     const pomoJson = JSON.stringify({
       state: { phase: 'focus', remaining: 1200, paused: false, cycleFocusCount: 3 },
       history: [{ ts: NOW, duration: 1_500_000, task: '写文档' }],
     });
+    const bz = makeBz({ '.obsidian/plugins/bz/storage/pomodoro.json': pomoJson });
+    bz.live.phase = 'focus';
+    bz.live.leftSec = 1200;
+    bz.live.todayCount = 1;
     const base = {
       reader: makeReader({ minutesToday: 32 }),
       review: makeReview({ due: 5, reviewedToday: 6 }),
@@ -214,22 +311,27 @@ describe('loadHome', () => {
         recent: [{ id: 'b1', merchant: '咖啡', cat: '饮食', amount: -18, time: '10:20', at: NOW }],
       }),
     };
-    const snap = await loadHome(depsOf(fakeApp({ '.obsidian/plugins/bz/storage/pomodoro.json': pomoJson })), base);
+    const snap = await loadHome(depsOf(bz.app), base);
 
     expect(snap.overview).toEqual({ minutes: 32, due: 5, spent: 18, focus: 1 });
-    expect(snap.pomodoro).toEqual({ total: 25, left: 1200, running: true, done: 3 });
-    expect(snap.today.length).toBeGreaterThanOrEqual(2);
+    expect(snap.pomodoro.linked).toBe(true);
+    expect(snap.pomodoro.phase).toBe('focus');
+    expect(snap.pomodoro.left).toBe(1200);
+    expect(snap.pomodoro.running).toBe(true);
+    expect(snap.pomodoro.done).toBe(1);
     expect(snap.today.some((it) => it.text.includes('写文档'))).toBe(true);
     expect(snap.today.some((it) => it.text.includes('咖啡'))).toBe(true);
     expect(snap.diary).toEqual({ written: false, words: 0 });
-    expect(snap.quick.map((q) => q.key)).toEqual(['reader', 'review', 'bill']);
+    expect(snap.memoLinked).toBe(true);
   });
 
   it('app 缺适配器时回落零值，不抛错', async () => {
     const snap = await loadHome(depsOf({}), makeData());
     expect(snap.overview).toEqual({ minutes: 0, due: 0, spent: 0, focus: 0 });
     expect(snap.today).toEqual([]);
-    expect(snap.pomodoro).toEqual({ total: 25, left: 1500, running: false, done: 0 });
+    expect(snap.pomodoro).toMatchObject({ total: 25, left: 1500, running: false, done: 0, linked: false });
+    expect(snap.memoLinked).toBe(false);
+    expect(snap.todos).toEqual([]);
     expect(snap.diary).toEqual({ written: false, words: 0 });
   });
 
@@ -245,7 +347,7 @@ describe('loadHome', () => {
 
   it('番茄钟文件缺失时给未开始态', async () => {
     const snap = await loadHome(depsOf(fakeApp()), makeData());
-    expect(snap.pomodoro).toEqual({ total: 25, left: 1500, running: false, done: 0 });
+    expect(snap.pomodoro).toMatchObject({ total: 25, left: 1500, running: false, done: 0, linked: false });
     expect(snap.overview.focus).toBe(0);
   });
 
@@ -254,59 +356,88 @@ describe('loadHome', () => {
     expect(snap.today).toEqual([]);
   });
 
-  it('会话记忆里的待办与速记随 loadHome 带回', async () => {
-    await actHome(depsOf({}), 'add-todo', { text: '买牛奶' });
-    await actHome(depsOf({}), 'save-note', { text: '记一下' });
-    const snap = await loadHome(depsOf({}), makeData());
-    expect(snap.todos).toEqual([{ id: expect.any(String), text: '买牛奶', done: false }]);
-    expect(snap.note).toBe('记一下');
+  it('待办来自 bz 备忘录：只取未完成、逾期优先、已完成不进清单', async () => {
+    const bz = makeBz();
+    bz.memos.push(
+      { id: 'm1', title: '写周报', scene: '工作', priority: 'minor', created: '2026-12-18 09:00:00', completed: null, due: '2026-12-16' },
+      { id: 'm2', title: '买牛奶', scene: '生活', priority: 'minor', created: '2026-12-18 09:01:00', completed: null, due: null },
+      { id: 'm3', title: '已做的', scene: '生活', priority: 'minor', created: '2026-12-18 09:02:00', completed: '2026-12-18 09:30:00', due: null },
+    );
+    const snap = await loadHome(depsOf(bz.app), makeData());
+    expect(snap.memoLinked).toBe(true);
+    expect(snap.todos.map((t) => t.id)).toEqual(['m1', 'm2']);
+    expect(snap.todos[0]).toMatchObject({ text: '写周报', due: '2026-12-16', overdue: true, done: false });
+    expect(snap.todos[1].overdue).toBeUndefined();
+  });
+});
+
+describe('mapMemoTodos / toPomodoroLive 纯函数', () => {
+  it('按逾期 / 有截止 / 无截止排序，并截断超长标题', () => {
+    const items = [
+      { id: 'a', title: '无截止', scene: '', priority: '', created: '', completed: null, due: null },
+      { id: 'b', title: '未来', scene: '', priority: '', created: '', completed: null, due: '2026-12-25' },
+      { id: 'c', title: '逾期', scene: '', priority: '', created: '', completed: null, due: '2026-12-10' },
+      { id: 'd', title: '今天', scene: '', priority: '', created: '', completed: null, due: '2026-12-18' },
+    ];
+    const out = mapMemoTodos(items, NOW);
+    expect(out.map((t) => t.id)).toEqual(['c', 'd', 'b', 'a']);
+  });
+
+  it('toPomodoroLive 夹紧负数并映射相位', () => {
+    const v = toPomodoroLive({
+      phase: 'short-break', paused: true, endTime: null, leftSec: -3, totalSec: 300,
+      cycleFocusCount: 2, task: '写文档', workMin: 25, shortBreakMin: 5, longBreakMin: 15,
+      longBreakInterval: 4, todayCount: 3, todayMinutes: 75, loaded: true,
+    });
+    expect(v).toEqual({
+      phase: 'short-break', paused: true, left: 0, total: 300, todayCount: 3,
+      cycleFocusCount: 2, workMin: 25, shortBreakMin: 5, longBreakMin: 15, task: '写文档',
+    });
   });
 });
 
 describe('actHome', () => {
   beforeEach(() => _resetHomeMemoryForTest());
 
-  it('添加 / 勾选 / 删除待办', async () => {
-    const added = await actHome(depsOf({}), 'add-todo', { text: '回信' });
+  it('添加 / 勾选 / 删除待办都落到 bz 备忘录', async () => {
+    const bz = makeBz();
+    const added = await actHome(depsOf(bz.app), 'add-todo', { text: '回信' });
     expect(added.ok).toBe(true);
-    const list = (await loadHome(depsOf({}), makeData())).todos;
+    expect(bz.calls).toContain('add:回信');
+    const list = (await loadHome(depsOf(bz.app), makeData())).todos;
     const id = list[0].id;
 
-    const toggled = await actHome(depsOf({}), 'toggle-todo', { id });
+    const toggled = await actHome(depsOf(bz.app), 'toggle-todo', { id, done: true });
     expect(toggled.ok).toBe(true);
-    expect((await loadHome(depsOf({}), makeData())).todos[0].done).toBe(true);
+    expect(bz.calls).toContain(`toggle:${id}:true`);
+    expect((await loadHome(depsOf(bz.app), makeData())).todos).toEqual([]);
 
-    const removed = await actHome(depsOf({}), 'remove-todo', { id });
+    const removed = await actHome(depsOf(bz.app), 'remove-todo', { id });
     expect(removed.ok).toBe(true);
-    expect((await loadHome(depsOf({}), makeData())).todos).toEqual([]);
+    expect(bz.memos).toEqual([]);
   });
 
-  it('待办失败分支：空内容 / 不存在 / 重复删除', async () => {
-    expect((await actHome(depsOf({}), 'add-todo', { text: '   ' })).ok).toBe(false);
-    expect((await actHome(depsOf({}), 'toggle-todo', { id: 'nope' })).ok).toBe(false);
-    expect((await actHome(depsOf({}), 'remove-todo', { id: 'nope' })).ok).toBe(false);
+  it('待办失败分支：空内容 / 不存在 / 未接入 bz', async () => {
+    const bz = makeBz();
+    expect((await actHome(depsOf(bz.app), 'add-todo', { text: '   ' })).ok).toBe(false);
+    expect((await actHome(depsOf(bz.app), 'toggle-todo', { id: 'nope' })).ok).toBe(false);
+    expect((await actHome(depsOf(bz.app), 'remove-todo', { id: 'nope' })).ok).toBe(false);
+    const noBz = await actHome(depsOf({}), 'add-todo', { text: '回信' });
+    expect(noBz.ok).toBe(false);
+    expect(noBz.message).toContain('bz');
   });
 
-  it('首页记忆落盘：快照 → hydrate 往返保留待办 / 速记 / 倒计时 / 番茄钟，脏数据回空态', async () => {
-    await actHome(depsOf({}), 'add-todo', { text: '回信' });
-    await actHome(depsOf({}), 'save-note', { text: '一段笔记' });
+  it('倒计时落盘：快照 → hydrate 往返保留，脏数据回空态', async () => {
     await actHome(depsOf({}), 'set-countdown', { label: '元旦', date: '2027-01-01' });
-    await actHome(depsOf({}), 'pomodoro-start');
     const saved = snapshotHomeMem();
-    expect(saved.todos.map((t) => t.text)).toEqual(['回信']);
-    expect(saved.note).toBe('一段笔记');
     expect(saved.countdown).toEqual({ label: '元旦', date: '2027-01-01' });
-    expect(saved.pomo?.running).toBe(true);
 
-    // 模拟插件重启：清空内存后从副本 data 恢复
     _resetHomeMemoryForTest();
-    expect(snapshotHomeMem().todos).toEqual([]);
+    expect(snapshotHomeMem().countdown.date).toBe('');
     hydrateHomeMem(saved);
     expect(snapshotHomeMem()).toEqual(saved);
     const snap = await loadHome(depsOf({}), makeData());
-    expect(snap.todos[0].text).toBe('回信');
     expect(snap.countdown.label).toBe('元旦');
-    expect(snap.note).toBe('一段笔记');
 
     hydrateHomeMem({ todos: [{ id: '', text: 'x' }, 'bad'], countdown: { date: '不是日期' }, pomo: { left: 'x' } });
     const empty = snapshotHomeMem();
@@ -317,31 +448,33 @@ describe('actHome', () => {
     expect(snapshotHomeMem().todos).toEqual([]);
   });
 
-  it('速记保存', async () => {
-    const res = await actHome(depsOf({}), 'save-note', { text: '一段笔记' });
+  it('速记保存映射为一条新备忘录', async () => {
+    const bz = makeBz();
+    const res = await actHome(depsOf(bz.app), 'add-memo', { text: '一段笔记' });
     expect(res.ok).toBe(true);
-    expect((await loadHome(depsOf({}), makeData())).note).toBe('一段笔记');
+    expect(res.message).toBe('已记入备忘录');
+    expect(bz.memos.map((m) => m.title)).toEqual(['一段笔记']);
   });
 
-  it('番茄钟开始 / 暂停 / 重置 / 完成', async () => {
-    const started = await actHome(depsOf({}), 'pomodoro-start');
-    expect(started.ok).toBe(true);
-    expect((await loadHome(depsOf({}), makeData())).pomodoro.running).toBe(true);
+  it('番茄钟动作转发 bz 番茄钟（toggle / pause / skip / open）', async () => {
+    const bz = makeBz();
+    expect((await actHome(depsOf(bz.app), 'pomodoro', { op: 'toggle' })).ok).toBe(true);
+    let snap = await loadHome(depsOf(bz.app), makeData());
+    expect(snap.pomodoro.phase).toBe('focus');
+    expect(snap.pomodoro.running).toBe(true);
 
-    const paused = await actHome(depsOf({}), 'pomodoro-pause');
-    expect(paused.ok).toBe(true);
-    expect((await loadHome(depsOf({}), makeData())).pomodoro.running).toBe(false);
+    expect((await actHome(depsOf(bz.app), 'pomodoro', { op: 'pause' })).ok).toBe(true);
+    snap = await loadHome(depsOf(bz.app), makeData());
+    expect(snap.pomodoro.paused).toBe(true);
+    expect(snap.pomodoro.running).toBe(false);
 
-    await actHome(depsOf({}), 'pomodoro-start');
-    const reset = await actHome(depsOf({}), 'pomodoro-reset');
-    expect(reset.ok).toBe(true);
-    const afterReset = (await loadHome(depsOf({}), makeData())).pomodoro;
-    expect(afterReset.left).toBe(1500);
-    expect(afterReset.running).toBe(false);
+    expect((await actHome(depsOf(bz.app), 'pomodoro', { op: 'skip' })).ok).toBe(true);
+    expect((await actHome(depsOf(bz.app), 'pomodoro', { op: 'open' })).ok).toBe(true);
+    expect(bz.calls).toEqual(['toggleFocus', 'togglePause', 'skipBreak', 'open']);
 
-    const done = await actHome(depsOf({}), 'pomodoro-done');
-    expect(done.ok).toBe(true);
-    expect((await loadHome(depsOf({}), makeData())).pomodoro.done).toBe(1);
+    const bad = await actHome(depsOf(bz.app), 'pomodoro', { op: 'nope' });
+    expect(bad.ok).toBe(false);
+    expect((await actHome(depsOf({}), 'pomodoro', { op: 'toggle' })).ok).toBe(false);
   });
 
   it('快捷入口走命令执行：成功 / 命令未找到 / 未知入口 / 未配置', async () => {
@@ -371,27 +504,6 @@ describe('actHome', () => {
     const res = await actHome(depsOf({}), 'does-not-exist', {});
     expect(res.ok).toBe(false);
     expect(res.message).toContain('未知动作');
-  });
-
-  it('番茄钟开始 / 重置按传入分钟数起算；非法分钟数保留原值', async () => {
-    await actHome(depsOf({}), 'pomodoro-start', { minutes: 5 });
-    let snap = await loadHome(depsOf({}), makeData());
-    expect(snap.pomodoro.total).toBe(5);
-    expect(snap.pomodoro.left).toBe(300);
-    expect(snap.pomodoro.running).toBe(true);
-
-    await actHome(depsOf({}), 'pomodoro-pause');
-    // 越界分钟数不参与收口，保留上一段时长
-    await actHome(depsOf({}), 'pomodoro-start', { minutes: 999 });
-    snap = await loadHome(depsOf({}), makeData());
-    expect(snap.pomodoro.total).toBe(5);
-
-    const reset = await actHome(depsOf({}), 'pomodoro-reset', { minutes: 8 });
-    expect(reset.ok).toBe(true);
-    snap = await loadHome(depsOf({}), makeData());
-    expect(snap.pomodoro.total).toBe(8);
-    expect(snap.pomodoro.left).toBe(480);
-    expect(snap.pomodoro.running).toBe(false);
   });
 
   it('旧落盘数据：120 分钟番茄钟原样回落，不被旧上限截断', () => {
@@ -441,112 +553,145 @@ describe('home-clock', () => {
 });
 
 describe('home-pomodoro', () => {
-  it('开始后随秒递减，重置回到 25:00', () => {
-    const data = makeData({ pomodoro: { total: 25, left: 1500, running: false, done: 2 } });
-    const h = harness(defOf('home-pomodoro'), data);
-    defOf('home-pomodoro').mount(h.ctx);
-    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('25:00');
-
-    click(h.el.querySelector('[data-act="toggle"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-start', { minutes: 25 });
-    h.intervals[0]();
-    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('24:59');
-
-    click(h.el.querySelector('[data-act="reset"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-reset', { minutes: 25 });
-    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('25:00');
+  const linkedData = (patch: Partial<HomeSnap> = {}) => makeData({
+    pomodoro: { total: 1500, left: 600, running: true, done: 2, linked: true, phase: 'focus', paused: false, todayCount: 2 },
+    ...patch,
   });
 
-  it('走完一段记一次完成', () => {
-    const data = makeData({ pomodoro: { total: 25, left: 1, running: true, done: 2 } });
-    const h = harness(defOf('home-pomodoro'), data);
+  it('bz 未接入时显示降级态，不提供假计时器', () => {
+    const h = harness(defOf('home-pomodoro'), makeData());
+    h.pomodoroLive.mockReturnValue(null);
     defOf('home-pomodoro').mount(h.ctx);
-    h.intervals[0]();
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-done');
-    expect(h.el.querySelector('.bzhm-wb-home-pomo-done')?.textContent).toBe('今日已完成 3 段');
+    expect(h.el.textContent).toContain('番茄钟未接入');
+    expect(h.el.querySelector('button')).toBeNull();
   });
 
-  it('专注分钟设置：全新开始与重置都按该分钟数起算', () => {
-    const data = makeData({ pomodoro: { total: 25, left: 1500, running: false, done: 0 } });
-    const h = harness(defOf('home-pomodoro'), data, { focusMin: 5 });
+  it('显示 bz 番茄钟实时剩余与今日段数，主按钮随相位切换', () => {
+    const h = harness(defOf('home-pomodoro'), linkedData());
+    h.pomodoroLive.mockReturnValue(liveView({ phase: 'focus', left: 600, total: 1500, todayCount: 2 }));
     defOf('home-pomodoro').mount(h.ctx);
-    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('05:00');
+    expect(h.el.textContent).toContain('10:00');
+    expect(h.el.textContent).toContain('专注中');
+    expect(h.el.textContent).toContain('今日已完成 2 段');
+    expect(h.el.querySelector('[data-op="toggle"]')?.textContent).toBe('暂停');
 
-    click(h.el.querySelector('[data-act="toggle"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-start', { minutes: 5 });
+    h.pomodoroLive.mockReturnValue(liveView({ phase: 'idle', left: 1500, total: 1500 }));
+    h.intervals.forEach((fn) => fn());
+    expect(h.el.querySelector('[data-op="toggle"]')?.textContent).toBe('开始专注');
+    expect((h.el.querySelector('[data-op="stop"]') as HTMLElement).style.display).toBe('none');
 
-    click(h.el.querySelector('[data-act="reset"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-reset', { minutes: 5 });
-    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('05:00');
+    h.pomodoroLive.mockReturnValue(liveView({ phase: 'short-break', left: 120, total: 300 }));
+    h.intervals.forEach((fn) => fn());
+    expect(h.el.querySelector('[data-op="toggle"]')?.textContent).toBe('跳过休息');
   });
 
-  it('暂停后继续不按新设置重置剩余时间', () => {
-    const data = makeData({ pomodoro: { total: 25, left: 1200, running: false, done: 0 } });
-    const h = harness(defOf('home-pomodoro'), data, { focusMin: 5 });
+  it('主按钮按相位转发动作，停止只在专注阶段出现并走 toggle 重置', () => {
+    const h = harness(defOf('home-pomodoro'), linkedData());
+    h.pomodoroLive.mockReturnValue(liveView({ phase: 'focus', paused: false }));
     defOf('home-pomodoro').mount(h.ctx);
-    click(h.el.querySelector('[data-act="toggle"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'pomodoro-start');
-    expect(h.el.querySelector('.bzhm-wb-home-pomo-time')?.textContent).toBe('20:00');
+    const primary = h.el.querySelector('[data-op="toggle"]') as HTMLElement;
+    const stop = h.el.querySelector('[data-op="stop"]') as HTMLElement;
+    expect(stop.style.display).toBe('');
+    click(primary);
+    expect(h.act).toHaveBeenLastCalledWith('home', 'pomodoro', { op: 'pause' });
+    click(stop);
+    expect(h.act).toHaveBeenLastCalledWith('home', 'pomodoro', { op: 'toggle' });
+
+    h.pomodoroLive.mockReturnValue(liveView({ phase: 'focus', paused: true, left: 600 }));
+    click(primary);
+    expect(h.act).toHaveBeenLastCalledWith('home', 'pomodoro', { op: 'pause' });
+
+    h.pomodoroLive.mockReturnValue(liveView({ phase: 'long-break', left: 600, total: 900 }));
+    click(primary);
+    expect(h.act).toHaveBeenLastCalledWith('home', 'pomodoro', { op: 'skip' });
   });
 });
 
 describe('home-todo', () => {
-  it('渲染清单、勾选、添加、删除都走动作总线', () => {
-    const data = makeData({
-      todos: [
-        { id: 't1', text: '买牛奶', done: false },
-        { id: 't2', text: '回信', done: true },
-      ],
-    });
-    const h = harness(defOf('home-todo'), data);
-    defOf('home-todo').mount(h.ctx);
-    expect(h.el.querySelectorAll('.bzhm-wb-home-todo-item')).toHaveLength(2);
-
-    click(h.el.querySelector('[data-id="t1"] [data-act="toggle"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'toggle-todo', { id: 't1' });
-
-    const input = h.el.querySelector('.bzhm-wb-home-todo-input') as HTMLInputElement;
-    input.value = '新事项';
-    click(h.el.querySelector('[data-act="add"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'add-todo', { text: '新事项' });
-
-    input.value = '回车事项';
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    expect(h.act).toHaveBeenCalledWith('home', 'add-todo', { text: '回车事项' });
-
-    click(h.el.querySelector('[data-id="t2"] [data-act="del"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'remove-todo', { id: 't2' });
+  const todosData = (patch: Partial<HomeSnap> = {}) => makeData({
+    memoLinked: true,
+    todos: [
+      { id: 'm1', text: '写周报', done: false, due: '2026-12-16', overdue: true },
+      { id: 'm2', text: '买牛奶', done: false },
+    ],
+    ...patch,
   });
 
-  it('空清单不渲染条目', () => {
-    const h = harness(defOf('home-todo'), makeData({ todos: [] }));
+  it('渲染 bz 备忘录待办，勾选 / 添加 / 删除都走动作总线', () => {
+    const h = harness(defOf('home-todo'), todosData());
     defOf('home-todo').mount(h.ctx);
-    expect(h.el.querySelectorAll('.bzhm-wb-home-todo-item')).toHaveLength(0);
+    expect(h.el.textContent).toContain('写周报');
+    expect(h.el.textContent).toContain('待办 2 项 · 逾期 1');
+
+    click(h.el.querySelector('.bzhm-wb-home-todo-item [data-act="toggle"]'));
+    expect(h.act).toHaveBeenLastCalledWith('home', 'toggle-todo', { id: 'm1', done: true });
+
+    click(h.el.querySelector('.bzhm-wb-home-todo-item [data-act="del"]'));
+    expect(h.act).toHaveBeenLastCalledWith('home', 'remove-todo', { id: 'm1' });
+
+    const input = h.el.querySelector('.bzhm-wb-home-todo-input') as HTMLInputElement;
+    input.value = '新待办';
+    click(h.el.querySelector('[data-act="add"]'));
+    expect(h.act).toHaveBeenLastCalledWith('home', 'add-todo', { text: '新待办' });
+  });
+
+  it('空清单仍保留输入框', () => {
+    const h = harness(defOf('home-todo'), todosData({ todos: [] }));
+    defOf('home-todo').mount(h.ctx);
+    expect(h.el.querySelectorAll('.bzhm-wb-home-todo-item').length).toBe(0);
+    expect(h.el.querySelector('.bzhm-wb-home-todo-input')).not.toBeNull();
+  });
+
+  it('bz 未接入时显示降级态', () => {
+    const h = harness(defOf('home-todo'), makeData({ memoLinked: false }));
+    defOf('home-todo').mount(h.ctx);
+    expect(h.el.textContent).toContain('待办未接入');
+    expect(h.el.querySelector('input')).toBeNull();
   });
 });
 
 describe('home-note', () => {
-  it('回显速记、统计字数，防抖与失焦保存', () => {
-    const data = makeData({ note: '记一下' });
-    const h = harness(defOf('home-note'), data);
+  const noteData = () => makeData({ memoLinked: true });
+
+  it('写入速记走 add-memo，成功后清空并提示', async () => {
+    const h = harness(defOf('home-note'), noteData());
     defOf('home-note').mount(h.ctx);
     const area = h.el.querySelector('.bzhm-wb-home-note-area') as HTMLTextAreaElement;
-    expect(area.value).toBe('记一下');
+    const btn = h.el.querySelector('.bzhm-wb-home-note-save') as HTMLButtonElement;
+    area.value = '一段笔记';
+    area.dispatchEvent(new Event('input'));
+    expect(h.el.textContent).toContain('4 字');
 
-    area.value = '补充';
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(h.el.querySelector('.bzhm-wb-home-note-words')?.textContent).toBe('2 字');
+    btn.click();
+    await Promise.resolve();
+    expect(h.act).toHaveBeenLastCalledWith('home', 'add-memo', { text: '一段笔记' });
+    expect(area.value).toBe('');
+    expect(h.el.textContent).toContain('已记入备忘录');
+  });
 
-    // 清理时仍有待保存防抖：定时器被清掉，防抖保存不再触发
-    h.cleanups[0]();
-    vi.advanceTimersByTime(400);
-    expect(h.act).not.toHaveBeenCalledWith('home', 'save-note', { text: '补充' });
+  it('Ctrl + Enter 提交，空内容不提交', async () => {
+    const h = harness(defOf('home-note'), noteData());
+    defOf('home-note').mount(h.ctx);
+    const area = h.el.querySelector('.bzhm-wb-home-note-area') as HTMLTextAreaElement;
+    area.value = '   ';
+    btnClickTrigger(area, true);
+    expect(h.act).not.toHaveBeenCalled();
+    area.value = '快捷键保存';
+    btnClickTrigger(area, true);
+    await Promise.resolve();
+    expect(h.act).toHaveBeenLastCalledWith('home', 'add-memo', { text: '快捷键保存' });
+  });
 
-    area.dispatchEvent(new Event('blur', { bubbles: true }));
-    expect(h.act).toHaveBeenCalledWith('home', 'save-note', { text: '补充' });
-    expect(h.act).toHaveBeenCalledTimes(1);
+  it('bz 未接入时显示降级态', () => {
+    const h = harness(defOf('home-note'), makeData({ memoLinked: false }));
+    defOf('home-note').mount(h.ctx);
+    expect(h.el.textContent).toContain('速记未接入');
   });
 });
+
+function btnClickTrigger(area: HTMLTextAreaElement, ctrl: boolean): void {
+  area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: ctrl, bubbles: true }));
+}
 
 describe('home-launch', () => {
   it('点击入口打开对应真实命令', () => {
@@ -688,11 +833,6 @@ describe('组件设置声明', () => {
       ['seconds', 'toggle', true],
       ['date', 'toggle', true],
     ]);
-  });
-
-  it('番茄钟：专注分钟 1–120、步长 5、默认 25', () => {
-    const [f] = byId['home-pomodoro'].settings ?? [];
-    expect(f).toMatchObject({ key: 'focusMin', type: 'number', default: 25, min: 5, max: 120, step: 5 });
   });
 
   it('概览：阅读 / 到期 / 花费 / 专注四个开关默认全开', () => {
