@@ -1,6 +1,6 @@
 /* ============================================================
  * bz home · 工作台 · 「BZ 工具」域组件样式
- * 纸感编辑语言：只复用 --wb-* 令牌与 color-mix 派生，不写死颜色。
+ * 与首页面板同源：只复用 --wb-* 令牌与 color-mix 派生，不写死颜色。
  * 前缀 bzhm-wb-bz-，与宿主卡片基础样式（workbench.css）配套。
  * ============================================================ */
 
@@ -38,21 +38,23 @@
 }
 
 .bzhm-wb-bz-num {
+  display: block;
   font-family: var(--wb-serif);
   font-weight: 600;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1.15;
   letter-spacing: -0.03em;
   color: var(--wb-ink);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .bzhm-wb-bz-lab {
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 10.5px;
+  line-height: 1.2;
   color: var(--wb-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -139,7 +141,6 @@
   flex: none;
   font-family: var(--wb-mono);
   font-size: 10px;
-  letter-spacing: 0.04em;
   color: var(--wb-dim);
   white-space: nowrap;
 }
@@ -217,9 +218,8 @@
 }
 
 .bzhm-wb-bz-day-lab {
-  font-family: var(--wb-mono);
-  font-size: 9px;
-  letter-spacing: 0.04em;
+  font-family: var(--wb-sans);
+  font-size: 10px;
   color: var(--wb-dim);
 }
 
@@ -262,31 +262,36 @@
 
 /* ---------------- 窄卡自适应 ---------------- */
 
+/* 剪藏本「10.7 小时」带单位，宽卡也收一档，避免顶到卡边 */
+.bzhm-wb-bz-clip .bzhm-wb-bz-num {
+  font-size: 17px;
+}
+
 @container (max-width: 250px) {
   .bzhm-wb-bz-root {
     gap: 6px;
   }
 
   .bzhm-wb-bz-num {
-    font-size: 15px;
+    font-size: 14px;
     letter-spacing: -0.02em;
   }
 
   .bzhm-wb-bz-stats {
-    gap: 6px;
+    gap: 4px;
   }
 
   .bzhm-wb-bz-stat {
-    gap: 3px;
+    gap: 2px;
   }
 
   .bzhm-wb-bz-stat + .bzhm-wb-bz-stat {
-    padding-left: 6px;
+    padding-left: 4px;
   }
 
   .bzhm-wb-bz-lab {
-    font-size: 9px;
-    letter-spacing: 0.01em;
+    font-size: 9.5px;
+    letter-spacing: 0;
   }
 
   .bzhm-wb-bz-sub {
@@ -294,10 +299,38 @@
   }
 
   .bzhm-wb-bz-meta {
-    font-size: 9px;
+    font-size: 9.5px;
   }
 
   .bzhm-wb-bz-cat-meta {
     display: none;
+  }
+
+  /* 剪藏本三格里的「10.7 小时」较宽，窄卡收一档字号保证单行 */
+  .bzhm-wb-bz-clip .bzhm-wb-bz-num {
+    font-size: 12.5px;
+  }
+}
+
+/* 备忘录四格在最小宽度（3×2）排不下四个四字标签：改两行两列，标签完整显示 */
+@container (max-width: 185px) {
+  .bzhm-wb-bz-memo .bzhm-wb-bz-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 8px;
+  }
+
+  .bzhm-wb-bz-memo .bzhm-wb-bz-stat + .bzhm-wb-bz-stat {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .bzhm-wb-bz-memo .bzhm-wb-bz-stat:nth-child(even) {
+    border-left: 1px solid var(--wb-line2);
+    padding-left: 8px;
+  }
+
+  .bzhm-wb-bz-memo .bzhm-wb-bz-lab {
+    font-size: 10px;
   }
 }

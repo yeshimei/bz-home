@@ -1,6 +1,6 @@
 /* ============================================================
  * bz home · 工作台 · 「首页」域小组件样式
- * 纸感编辑语言：只复用 --wb-* 令牌与 color-mix 派生，不写死颜色。
+ * 与首页面板同源：只复用 --wb-* 令牌与 color-mix 派生，不写死颜色。
  * 前缀 bzhm-wb-home-，与宿主卡片基础样式（workbench.css）配套。
  * ============================================================ */
 
@@ -52,9 +52,9 @@
 .bzhm-wb-home-clock-sec {
   flex: none;
   white-space: nowrap;
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--wb-ink2);
 }
 
@@ -120,9 +120,8 @@
 }
 
 .bzhm-wb-home-pomo-status {
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
 }
 
@@ -154,12 +153,13 @@
 .bzhm-wb-home-pomo-btn.is-primary {
   background: var(--wb-ink);
   border-color: var(--wb-ink);
-  color: var(--wb-card);
+  color: var(--wb-paper);
 }
 
 .bzhm-wb-home-pomo-btn.is-primary:hover {
-  background: var(--wb-ink2);
-  border-color: var(--wb-ink2);
+  background: var(--wb-accent2);
+  border-color: var(--wb-accent2);
+  color: var(--wb-paper);
 }
 
 .bzhm-wb-home-pomo-done {
@@ -353,10 +353,9 @@ button.bzhm-wb-home-todo-add:hover {
   margin-top: 4px;
   display: flex;
   justify-content: flex-end;
-  font-family: var(--wb-mono);
-  font-size: 10px;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   line-height: 1.2;
-  letter-spacing: 0.08em;
   color: var(--wb-dim);
 }
 
@@ -386,9 +385,8 @@ button.bzhm-wb-home-todo-add:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
 }
 
@@ -397,7 +395,8 @@ button.bzhm-wb-home-todo-add:hover {
 }
 
 .bzhm-wb-home-note-words {
-  font-family: var(--wb-mono);
+  font-family: var(--wb-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------------- 快捷入口 ---------------- */
@@ -490,13 +489,30 @@ button.bzhm-wb-home-todo-add:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
   justify-content: center;
 }
 
 .bzhm-wb-home-overview-stat + .bzhm-wb-home-overview-stat {
   border-left: 1px solid var(--wb-line2);
-  padding-left: 8px;
+  padding-left: 10px;
+}
+
+.bzhm-wb-home-overview-lab {
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--wb-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bzhm-wb-home-overview-val {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
 }
 
 .bzhm-wb-home-overview-dot {
@@ -516,10 +532,10 @@ button.bzhm-wb-home-todo-add:hover {
 }
 
 .bzhm-wb-home-overview-unit {
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 10.5px;
   color: var(--wb-dim);
+  white-space: nowrap;
 }
 
 .bzhm-wb-home-overview-empty {
@@ -564,9 +580,8 @@ button.bzhm-wb-home-todo-add:hover {
 .bzhm-wb-home-count-label {
   flex: 1;
   min-width: 0;
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -604,6 +619,13 @@ button.bzhm-wb-home-count-arrow svg {
   color: var(--wb-ink);
 }
 
+.bzhm-wb-home-count-val {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
 .bzhm-wb-home-count-num {
   font-family: var(--wb-serif);
   font-weight: 600;
@@ -614,10 +636,9 @@ button.bzhm-wb-home-count-arrow svg {
   font-variant-numeric: tabular-nums;
 }
 
-.bzhm-wb-home-count-sub {
+.bzhm-wb-home-count-unit {
   font-family: var(--wb-sans);
-  font-size: 11.5px;
-  line-height: 1.3;
+  font-size: 12px;
   color: var(--wb-dim);
 }
 
@@ -674,9 +695,8 @@ button.bzhm-wb-home-count-arrow svg {
 
 .bzhm-wb-home-today-foot {
   margin-top: 8px;
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
 }
 

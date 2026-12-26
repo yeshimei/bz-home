@@ -587,6 +587,8 @@ describe('home-overview', () => {
     defOf('home-overview').mount(h.ctx);
     const nums = [...h.el.querySelectorAll('.bzhm-wb-home-overview-num')].map((n) => n.textContent);
     expect(nums).toEqual(['32', '5', '18', '2']);
+    const labs = [...h.el.querySelectorAll('.bzhm-wb-home-overview-lab')].map((n) => n.textContent);
+    expect(labs).toEqual(['阅读', '到期', '花费', '专注']);
   });
 
   it('全零显示诚实零值', () => {
@@ -608,6 +610,8 @@ describe('home-overview', () => {
     defOf('home-overview').mount(h.ctx);
     const nums = [...h.el.querySelectorAll('.bzhm-wb-home-overview-num')].map((n) => n.textContent);
     expect(nums).toEqual(['5', '18']);
+    const labs = [...h.el.querySelectorAll('.bzhm-wb-home-overview-lab')].map((n) => n.textContent);
+    expect(labs).toEqual(['到期', '花费']);
   });
 
   it('全部隐藏时显示空态', () => {
@@ -626,6 +630,9 @@ describe('home-countdown', () => {
     const h = harness(defOf('home-countdown'), data);
     defOf('home-countdown').mount(h.ctx);
     expect(h.el.querySelector('.bzhm-wb-home-count-num')?.textContent).toBe('14');
+    expect(h.el.querySelector('.bzhm-wb-home-count-unit')?.textContent).toBe('天');
+    expect(h.el.querySelector('.bzhm-wb-home-count-sub')).toBeNull();
+    expect(h.el.textContent).not.toContain('还有 14 天');
 
     click(h.el.querySelector('[data-dir="1"]'));
     expect(h.act).toHaveBeenCalledWith('home', 'set-countdown', { label: '春节', date: '2027-02-06' });

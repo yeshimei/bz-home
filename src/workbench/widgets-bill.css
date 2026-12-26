@@ -1,7 +1,7 @@
 /* ============================================================
  * bz home · 工作台 · bz Bill（记账本）域小组件样式
- * 原型 .wz-bill-* 整体移植为 .bzhm-wb-bill-*；只用 --wb-* 令牌与
- * color-mix，不写死 hex / rgba，不使用 !important / :has / 全局选择器。
+ * 与首页面板同源：只用 --wb-* 令牌与 color-mix，不写死 hex / rgba，
+ * 不使用 !important / :has / 全局选择器。
  * ============================================================ */
 
 .bzhm-wb-bill-root {
@@ -16,9 +16,8 @@
 }
 
 .bzhm-wb-bill-label {
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
 }
 
@@ -90,9 +89,10 @@
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
-  font-family: var(--wb-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -121,9 +121,8 @@
 }
 
 .bzhm-wb-bill-stat-k {
-  font-family: var(--wb-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 10.5px;
   color: var(--wb-dim);
 }
 
@@ -241,7 +240,7 @@
 }
 
 .bzhm-wb-bill-btn:hover {
-  background: var(--wb-ink2);
+  background: var(--wb-accent2);
 }
 
 .bzhm-wb-bill-btn:active {
@@ -338,9 +337,8 @@
 }
 
 .bzhm-wb-bill-donut-cname {
-  font-family: var(--wb-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
+  font-family: var(--wb-sans);
+  font-size: 10.5px;
   color: var(--wb-dim);
   max-width: 72px;
   overflow: hidden;
@@ -636,9 +634,9 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-family: var(--wb-mono);
+  font-family: var(--wb-sans);
   font-size: 11px;
-  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
   color: var(--wb-dim);
   min-width: 0;
 }
@@ -760,9 +758,8 @@
 }
 
 .bzhm-wb-bill-import-count {
-  font-family: var(--wb-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.05em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
 }
 
@@ -813,9 +810,8 @@
 .bzhm-wb-bill-cf-k {
   width: 28px;
   flex: none;
-  font-family: var(--wb-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
 }
 
@@ -908,9 +904,8 @@
 }
 
 .bzhm-wb-bill-pace-foot {
-  font-family: var(--wb-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
   white-space: nowrap;
   overflow: hidden;

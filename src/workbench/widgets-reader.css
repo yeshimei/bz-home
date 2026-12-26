@@ -1,7 +1,7 @@
 /* ============================================================
  * bz home · 工作台 · bz Reader（读书）域组件样式
- * 原型 widgets-reader.js 的 CSS 移植：前缀 .wz-reader-* → .bzhm-wb-reader-*
- * 只用 --wb-* 令牌与 color-mix；不写死 hex/rgba、不用 !important / :has / 全局选择器。
+ * 与首页面板同源：只用 --wb-* 令牌与 color-mix；不写死 hex/rgba、
+ * 不用 !important / :has / 全局选择器。
  * ============================================================ */
 
 .bzhm-wb-reader-stack {
@@ -33,10 +33,9 @@
 }
 
 .bzhm-wb-reader-title {
-  font-family: var(--wb-serif);
-  font-size: 15px;
+  font-family: var(--wb-sans);
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.01em;
   color: var(--wb-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -56,9 +55,8 @@
 }
 
 .bzhm-wb-reader-meta {
-  font-family: var(--wb-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  font-family: var(--wb-sans);
+  font-size: 11px;
   color: var(--wb-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -117,13 +115,13 @@
 .bzhm-wb-reader-btn-primary {
   background: var(--wb-ink);
   border-color: var(--wb-ink);
-  color: var(--wb-card);
+  color: var(--wb-paper);
 }
 
 .bzhm-wb-reader-btn-primary:hover {
-  background: var(--wb-ink2);
-  border-color: var(--wb-ink2);
-  color: var(--wb-card);
+  background: var(--wb-accent2);
+  border-color: var(--wb-accent2);
+  color: var(--wb-paper);
 }
 
 .bzhm-wb-reader-btn-ghost {
@@ -180,8 +178,9 @@
 }
 
 .bzhm-wb-reader-cover-t {
-  font-family: var(--wb-serif);
+  font-family: var(--wb-sans);
   font-size: 11px;
+  font-weight: 600;
   line-height: 1.35;
   color: var(--wb-ink2);
   word-break: break-all;
@@ -273,10 +272,9 @@
 }
 
 .bzhm-wb-reader-ring-num .bzhm-wb-reader-sub {
-  font-family: var(--wb-mono);
-  font-size: 9px;
+  font-family: var(--wb-sans);
+  font-size: 9.5px;
   line-height: 1.1;
-  letter-spacing: 0;
 }
 
 .bzhm-wb-reader-goal {
@@ -347,6 +345,7 @@
 .bzhm-wb-reader-shelf-item .bzhm-wb-reader-cover-t {
   font-size: 10.5px;
   line-height: 1.35;
+  text-wrap: balance;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -403,8 +402,8 @@
   margin: 0;
   padding-left: 12px;
   border-left: 2px solid var(--wb-c-reader);
-  font-family: var(--wb-serif);
-  font-size: 15.5px;
+  font-family: var(--wb-sans);
+  font-size: 13px;
   line-height: 1.75;
   color: var(--wb-ink);
 }
@@ -412,8 +411,8 @@
 /* 窄卡（浮窗三栏 / 左栏，内容宽约 209–220px）：摘录三行完整放下，书签三行不被截半 */
 @container (max-width: 250px) {
   .bzhm-wb-reader-scroll .bzhm-wb-reader-quote {
-    font-size: 13.5px;
-    line-height: 1.6;
+    font-size: 12.5px;
+    line-height: 1.65;
   }
 
   .bzhm-wb-reader-scroll .bzhm-wb-reader-item {
@@ -458,7 +457,7 @@
 }
 
 .bzhm-wb-reader-cell.l0 {
-  background: var(--wb-bg2);
+  background: color-mix(in srgb, var(--wb-ink) 6%, transparent);
 }
 
 .bzhm-wb-reader-cell.l1 {
@@ -626,8 +625,8 @@
 }
 
 .bzhm-wb-reader-ai-text {
-  font-family: var(--wb-serif);
-  font-size: 14px;
+  font-family: var(--wb-sans);
+  font-size: 13px;
   line-height: 1.7;
   color: var(--wb-ink);
   white-space: pre-line;
@@ -780,4 +779,30 @@
   .bzhm-wb-reader-ms-num {
     font-size: 16px;
   }
+}
+
+/* 矮卡（h=2）：进度清单只留标题与百分比（三行不进滚动），书架收成单排四本 */
+.bzhm-wb-card[data-h="2"] .bzhm-wb-reader-prog {
+  padding: 4px 6px;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-reader-prog-author {
+  display: none;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-reader-prog-side .bzhm-wb-reader-bar {
+  display: none;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-reader-shelf {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-reader-shelf-item {
+  padding: 4px 6px;
+}
+
+.bzhm-wb-card[data-h="2"] .bzhm-wb-reader-shelf-item:nth-child(n+5) {
+  display: none;
 }

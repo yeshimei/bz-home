@@ -290,7 +290,7 @@ function mountTrend(ctx: WidgetContext): void {
     const y = baseY - h;
     const isCur = i === n - 1;
     return `<rect data-i="${i}" x="${x}" y="${y}" width="${barW}" height="${h}" rx="5"
-      fill="${isCur ? 'var(--wb-c-bill)' : 'var(--wb-line2)'}"></rect>
+      fill="${isCur ? 'var(--wb-c-bill)' : 'color-mix(in srgb, var(--wb-c-bill) 22%, transparent)'}"></rect>
       <text x="${x + barW / 2}" y="${baseY + 16}" text-anchor="middle" font-family="var(--wb-sans)" font-size="11.5" fill="var(--wb-dim)">${ctx.esc(t.m)}</text>`;
   }).join('');
 

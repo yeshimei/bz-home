@@ -341,11 +341,11 @@ function mountLaunch(ctx: WidgetContext): void {
 function mountOverview(ctx: WidgetContext): void {
   const d = ctx.data;
   const s = ctx.settings;
-  const stats: Array<{ color: string; num: number; unit: string }> = [];
-  if (asBool(s.showMinutes, true)) stats.push({ color: DOMAIN_VAR.reader, num: d.reader.minutesToday, unit: '分钟' });
-  if (asBool(s.showDue, true)) stats.push({ color: DOMAIN_VAR.review, num: d.review.due, unit: '张' });
-  if (asBool(s.showSpent, true)) stats.push({ color: DOMAIN_VAR.bill, num: d.bill.todaySpent, unit: '元' });
-  if (asBool(s.showFocus, true)) stats.push({ color: DOMAIN_VAR.home, num: d.home.overview.focus, unit: '段' });
+  const stats: Array<{ color: string; num: number; unit: string; label: string }> = [];
+  if (asBool(s.showMinutes, true)) stats.push({ color: DOMAIN_VAR.reader, num: d.reader.minutesToday, unit: '分钟', label: '阅读' });
+  if (asBool(s.showDue, true)) stats.push({ color: DOMAIN_VAR.review, num: d.review.due, unit: '张', label: '到期' });
+  if (asBool(s.showSpent, true)) stats.push({ color: DOMAIN_VAR.bill, num: d.bill.todaySpent, unit: '元', label: '花费' });
+  if (asBool(s.showFocus, true)) stats.push({ color: DOMAIN_VAR.home, num: d.home.overview.focus, unit: '段', label: '专注' });
 
   const root = makeRoot(ctx, 'bzhm-wb-home-overview');
   if (!stats.length) {
@@ -355,8 +355,11 @@ function mountOverview(ctx: WidgetContext): void {
   setHtml(root, stats.map((st) =>
     '<div class="bzhm-wb-home-overview-stat">' +
       `<span class="bzhm-wb-home-overview-dot" style="background:${st.color}"></span>` +
-      `<span class="bzhm-wb-home-overview-num">${ctx.esc(st.num)}</span>` +
-      `<span class="bzhm-wb-home-overview-unit">${ctx.esc(st.unit)}</span>` +
+      `<span class="bzhm-wb-home-overview-lab">${ctx.esc(st.label)}</span>` +
+      '<span class="bzhm-wb-home-overview-val">' +
+        `<span class="bzhm-wb-home-overview-num">${ctx.esc(st.num)}</span>` +
+        `<span class="bzhm-wb-home-overview-unit">${ctx.esc(st.unit)}</span>` +
+      '</span>' +
     '</div>',
   ).join(''));
 }
@@ -408,8 +411,10 @@ function mountCountdown(ctx: WidgetContext): void {
         `<span class="bzhm-wb-home-count-label">距 ${ctx.esc(target.label)}</span>` +
         nav +
       '</div>' +
-      `<div class="bzhm-wb-home-count-num">${ctx.esc(days)}</div>` +
-      `<div class="bzhm-wb-home-count-sub">还有 ${ctx.esc(days)} 天</div>`);
+      '<div class="bzhm-wb-home-count-val">' +
+        `<span class="bzhm-wb-home-count-num">${ctx.esc(days)}</span>` +
+        '<span class="bzhm-wb-home-count-unit">天</span>' +
+      '</div>');
   };
   render();
 
