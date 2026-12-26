@@ -15,7 +15,7 @@ import { t, tn, locale } from './i18n';
 import { setHtml, replaceHtml } from './ui/dom';
 import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
 import type { PageId } from './workbench/types';
-import { PAGE_NAME, singlePageFor, visiblePages } from './workbench/model';
+import { PAGE_NAME, THREE_COL_WIDTH, singlePageFor, visiblePages } from './workbench/model';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -211,8 +211,6 @@ const TAB_KEY = 'bzhm-host-panel-tab';
 const DEFAULT_SPLIT = 0.46;
 /** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
 const NARROW_WIDTH = 760;
-/** 浮窗含工作台三页时：内容宽低于此值改为顶部三页切换条 + 单页全宽，够宽才三栏并排 */
-const TRI_WIDTH = 1180;
 
 function initialSplit(): number {
   try {
@@ -373,7 +371,7 @@ export class Panel {
     const w = body.clientWidth;
     const pages = this.pages;
     const three = pages.includes('workspace') && pages.length > 1;
-    const tabsMode = three && w > 0 && w < TRI_WIDTH;
+    const tabsMode = three && w > 0 && w < THREE_COL_WIDTH;
     body.classList.toggle('bzhm-p-body--tabs', tabsMode);
     body.classList.toggle('bzhm-p-body--narrow', !three && w > 0 && w < NARROW_WIDTH);
     if (tabsMode) {

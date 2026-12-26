@@ -23,6 +23,9 @@ import type {
 /** 布局 schema 版本。v1（无版本字段 / schema < 2）是旧 ROW_H=76 的大卡体系 */
 export const WB_SCHEMA = 2;
 
+/** 浮窗含工作台时并排三栏所需的最小内容宽；host 的默认浮窗宽与 panel 的切页阈值共用 */
+export const THREE_COL_WIDTH = 1180;
+
 export const PAGE_IDS: readonly PageId[] = ['entries', 'timeline', 'workspace'];
 export const PAGE_NAME: Record<PageId, string> = { entries: '入口', timeline: '时间线', workspace: '工作台' };
 
@@ -490,6 +493,12 @@ export function resetPageOrder(cfg: WorkbenchConfig, form: MultiFormKey | 'tab')
 export function itemsEqual(a: readonly WorkbenchItem[], b: readonly WorkbenchItem[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((x, i) => x.id === b[i].id && x.w === b[i].w && x.h === b[i].h);
+}
+
+/** 把重新拖好的可见页顺序填回完整顺序：隐藏页留在原槽位 */
+export function mergeVisibleOrder(order: readonly PageId[], hidden: readonly PageId[], visible: readonly PageId[]): PageId[] {
+  let k = 0;
+  return order.map((p) => (hidden.includes(p) ? p : (visible[k++] ?? p)));
 }
 
 /** 左栏页 / 右栏页 / 贴边：单页选择 */

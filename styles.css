@@ -31,6 +31,7 @@ body {
   --bg2: #E9E7DF;
   --surface: #FBFAF6;
   --card: #FCFAF3;
+  --knob: #fff;
   --ink: #1A1813;
   --ink2: #4E4A41;
   --dim: #8b8778;
@@ -1847,7 +1848,7 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .16);
   transition: transform var(--bzhm-dur-1) var(--bzhm-ease-out);
 }
@@ -3196,7 +3197,7 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: 0 1px 3px rgba(30, 25, 15, .22);
   transition: transform var(--bzhm-dur-1);
 }
@@ -3513,6 +3514,7 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
 .bz-home-view-content {
   --surface: #FBFAF6;
   --card: #FCFAF3;
+  --knob: #fff;
   --ink: #1A1813;
   --ink2: #4E4A41;
   --dim: #8b8778;
@@ -8337,6 +8339,10 @@ body[data-bzhm-motion="lite"] .bzhm-minimal-orb {
   --wb-c-bill: #5F7F57;
   --wb-c-home: #8C7A5B;
   --wb-c-bz: #C0603C;
+  --wb-pg-entries: #E67341;
+  --wb-pg-timeline: #2F9E5F;
+  --wb-pg-workspace: #6E56CF;
+  --wb-knob: #fff;
   --wb-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --wb-sans: var(--sans, "Noto Sans SC", -apple-system, "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif);
   --wb-mono: var(--mono, ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace);
@@ -8375,6 +8381,9 @@ body.theme-dark .bzhm-panel--wb {
   --wb-c-bill: #7FA074;
   --wb-c-home: #B3A080;
   --wb-c-bz: #E08A63;
+  --wb-pg-entries: #F08A5C;
+  --wb-pg-timeline: #55B481;
+  --wb-pg-workspace: #A28CFF;
 }
 
 /* ---------------- 网格 ---------------- */
@@ -10168,12 +10177,6 @@ button.bzhm-wb-pv-eye:disabled { opacity: 0.28; cursor: not-allowed; background:
   border-top: 1px dashed var(--wb-line);
 }
 
-.bzhm-wb-pv-hint {
-  font-size: 10px;
-  line-height: 1.5;
-  color: var(--wb-dim);
-}
-
 .bzhm-wb-pv-tray-lbl {
   font-size: 10px;
   letter-spacing: 0.04em;
@@ -10749,7 +10752,7 @@ button.bzhm-wb-sw {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--wb-knob);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--wb-ink) 26%, transparent);
   transition: transform var(--bzhm-dur-1, 120ms) ease;
 }
@@ -10761,7 +10764,7 @@ button.bzhm-wb-sw {
 
 .bzhm-wb-sw.is-on i {
   transform: translateX(16px);
-  background: #fff;
+  background: var(--wb-knob);
 }
 
 input.bzhm-wb-inp {

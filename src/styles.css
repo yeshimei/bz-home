@@ -23,6 +23,7 @@ body {
   --bg2: #E9E7DF;
   --surface: #FBFAF6;
   --card: #FCFAF3;
+  --knob: #fff;
   --ink: #1A1813;
   --ink2: #4E4A41;
   --dim: #8b8778;
@@ -1839,7 +1840,7 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .16);
   transition: transform var(--bzhm-dur-1) var(--bzhm-ease-out);
 }
@@ -3188,7 +3189,7 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: 0 1px 3px rgba(30, 25, 15, .22);
   transition: transform var(--bzhm-dur-1);
 }

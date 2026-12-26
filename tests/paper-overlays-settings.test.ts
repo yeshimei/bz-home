@@ -805,6 +805,11 @@ describe('设置 · 工作台 · 页面编排可视化', () => {
       .map((el) => el.dataset.page);
   }
 
+  function confirmCard(): HTMLElement | null {
+    const layers = document.querySelectorAll<HTMLElement>('.bzhm-mdl-layer');
+    return layers.length > 1 ? layers[layers.length - 1].querySelector<HTMLElement>('.bzhm-host-confirm-modal') : null;
+  }
+
   it('浮窗 / 底栏 / 灵动岛三个预览，默认顺序与可见页正确', () => {
     const { overlay } = mountWorkbench();
     expect(blockPages('float')).toEqual(['entries', 'timeline', 'workspace']);
@@ -842,8 +847,16 @@ describe('设置 · 工作台 · 页面编排可视化', () => {
     layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="bottom"] [data-page="entries"] [data-wb-pv-eye]')!.click();
     expect(blockPages('bottom')).toEqual(['timeline']);
     expect(blockPages('float')).toEqual(['entries', 'workspace']);
-    // 恢复底栏默认 → 浮窗的隐藏保留
+    // 恢复底栏默认先确认：取消不改，确认后浮窗的隐藏保留
     layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-reset="bottom"]')!.click();
+    const card = confirmCard();
+    expect(card).toBeTruthy();
+    card!.querySelectorAll<HTMLButtonElement>('.bzhm-ee-confirm-actions button')[0]!.click();
+    expect(blockPages('bottom')).toEqual(['timeline']);
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-reset="bottom"]')!.click();
+    const card2 = confirmCard()!;
+    const buttons = card2.querySelectorAll<HTMLButtonElement>('.bzhm-ee-confirm-actions button');
+    buttons[buttons.length - 1]!.click();
     expect(blockPages('bottom')).toEqual(['entries', 'timeline']);
     expect(blockPages('float')).toEqual(['entries', 'workspace']);
     overlay.close();
@@ -883,6 +896,8 @@ describe('设置 · 工作台 · 页面编排可视化', () => {
 
   it('触发形态四选一：点页面切到 page，点「面板」回 float 且保留原 page', () => {
     const { overlay, onChange, getCfg } = mountWorkbench();
+    expect(layer()!.querySelectorAll('[data-wb-trig-row]').length).toBe(7);
+    expect(layer()!.querySelector('[data-wb-trig-row="bottom"]')).toBeTruthy();
     layer()!.querySelector<HTMLButtonElement>('[data-wb-trig-target="ribbon"][data-value="timeline"]')!.click();
     expect(getCfg().triggers.ribbon).toEqual({ mode: 'page', page: 'timeline' });
     expect(layer()!.querySelector('[data-wb-trig-target="ribbon"][data-value="timeline"]')?.classList.contains('is-on')).toBe(true);

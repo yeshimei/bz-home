@@ -128,6 +128,24 @@ describe('浮窗生命周期', () => {
     expect(panel.panel.style.height).toBe('820px');
   });
 
+  it('阈值按外框减边框算：1181 仍不够三栏内容宽，1182 才保留', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1600);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1000);
+    const wbCfg = { pages: { float: { order: ['entries', 'timeline', 'workspace'], hidden: [] } } };
+    const { host, panel } = makeHost({
+      workbenchConfig: vi.fn(() => wbCfg),
+      getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: { w: 1181, h: 700 } })),
+    });
+    host.showFloat();
+    expect(panel.panel.style.width).toBe('1320px');
+    const second = makeHost({
+      workbenchConfig: vi.fn(() => wbCfg),
+      getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: { w: 1182, h: 700 } })),
+    });
+    second.host.showFloat();
+    expect(second.panel.panel.style.width).toBe('1182px');
+  });
+
   it('已够三栏宽的记忆尺寸保持用户拖过的大小', () => {
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1600);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1000);
