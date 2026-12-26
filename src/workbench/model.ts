@@ -219,13 +219,15 @@ export function cloneWorkbench(cfg: WorkbenchConfig): WorkbenchConfig {
     single: { ...cfg.single },
     triggers,
     widgetSettings: copySettingsMap(cfg.widgetSettings),
+    onboarded: cfg.onboarded,
   };
 }
 
-/** 全新缺省：11 张默认卡（拼满 12 列四带）+ 浮窗三栏 + 缺省入口行为 */
+/** 经典缺省：11 张默认卡（拼满 12 列四带）+ 浮窗三栏 + 缺省入口行为 */
 export function defaultWorkbench(): WorkbenchConfig {
   return {
     schema: WB_SCHEMA,
+    onboarded: true,
     items: DEFAULT_ITEMS.map((id, i) => {
       const s = sizeOf(id);
       return { iid: 'w' + (i + 1), id, w: s.w, h: s.h };
@@ -271,11 +273,18 @@ function normOrder(raw: unknown, fallback: PageOrder, allowed: readonly PageId[]
  * 但把每项尺寸重置为对应组件的新默认尺寸——旧版的 7×5 之类的存值是 ROW_H=76 时代的，
  * 放到新行高下会把整块板面撑爆。pages.tab 的历史值一律忽略。
  */
+/** 全新首次进入：与经典缺省同一套卡，但先让用户从内置方案里选一套 */
+export function freshWorkbench(): WorkbenchConfig {
+  return { ...defaultWorkbench(), onboarded: false };
+}
+
 export function normalizeWorkbench(raw: unknown, knownIds: ReadonlySet<string> = new Set(WIDGET_IDS)): WorkbenchConfig {
   const base = defaultWorkbench();
   if (!raw || typeof raw !== 'object') return base;
   const src = raw as Record<string, unknown>;
   const out = base;
+  // 老数据没有 onboarded 字段 → 视为已引导，不弹首次选方案；显式 false 或全新（raw 为空）才引导
+  out.onboarded = src.onboarded !== false;
   const rawSchema = Number(src.schema);
   const legacy = !Number.isFinite(rawSchema) || rawSchema < WB_SCHEMA;
 
@@ -774,6 +783,15 @@ export function applyPreset(cfg: WorkbenchConfig, presetId: string): WorkbenchCo
   if (!items.length) return cfg;
   const next = cloneWorkbench(cfg);
   next.items = items;
+  next.onboarded = true;
+  return next;
+}
+
+/** 跳过首次方案选择：保留当前组件清单，只标记已引导 */
+export function skipOnboarding(cfg: WorkbenchConfig): WorkbenchConfig {
+  if (cfg.onboarded === true) return cfg;
+  const next = cloneWorkbench(cfg);
+  next.onboarded = true;
   return next;
 }
 

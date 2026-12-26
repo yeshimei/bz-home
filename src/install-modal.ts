@@ -21,6 +21,8 @@ export interface InstallModalOptions {
   spec: CompanionSpec;
   /** 半装（目录在、manifest 读不出）：按钮改「重新安装」 */
   broken?: boolean;
+  /** 工作台里触发的安装：装好启用后留在当前页，不跳转打开对方 */
+  stay?: boolean;
   /** 装好并启用后调用：调用方负责让位（收起首页）并打开对方 */
   onInstalled: () => void | Promise<void>;
 }
@@ -28,6 +30,7 @@ export interface InstallModalOptions {
 export class CompanionInstallModal extends PaperModal {
   private spec: CompanionSpec;
   private broken: boolean;
+  private stay: boolean;
   private onInstalled: () => void | Promise<void>;
   private busy = false;
   private stageEl!: HTMLElement;
@@ -39,6 +42,7 @@ export class CompanionInstallModal extends PaperModal {
     super(opts.app, 'bzhm-host-install-modal');
     this.spec = opts.spec;
     this.broken = !!opts.broken;
+    this.stay = !!opts.stay;
     this.onInstalled = opts.onInstalled;
   }
 
@@ -69,9 +73,11 @@ export class CompanionInstallModal extends PaperModal {
     contentEl.createEl('p', { cls: 'bzhm-host-ext-desc', text: companionDesc(this.spec) });
     contentEl.createEl('p', {
       cls: 'bzhm-host-ext-note',
-      text: isBz
-        ? t('bz 需要从 GitHub 下载安装：点下面的按钮会拉取最新版，装好、自动启用并打开；GitHub 不通时会自动改走码云。')
-        : t('已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。'),
+      text: this.stay
+        ? t('点下面的按钮会拉取最新版，装好并自动启用后回到工作台；GitHub 不通时会自动改走码云。')
+        : isBz
+          ? t('bz 需要从 GitHub 下载安装：点下面的按钮会拉取最新版，装好、自动启用并打开；GitHub 不通时会自动改走码云。')
+          : t('已在 Obsidian 社区插件市场上架。不用跳出去找：点下面的按钮就会装好、自动启用并打开。'),
     });
 
     /* ---------- 阶段提示（安装时才出现） ---------- */
@@ -87,7 +93,9 @@ export class CompanionInstallModal extends PaperModal {
     this.laterBtn.type = 'button';
     this.installBtn = actions.createEl('button', {
       cls: 'bzhm-host-ext-install',
-      text: this.broken ? t('重新安装并打开') : t('安装并打开'),
+      text: this.stay
+        ? (this.broken ? t('重新安装') : t('安装'))
+        : (this.broken ? t('重新安装并打开') : t('安装并打开')),
     });
     this.installBtn.type = 'button';
 
@@ -129,7 +137,7 @@ export class CompanionInstallModal extends PaperModal {
         this.busy = false;
         return;
       }
-      this.setStage(t('已装好，正在打开…'));
+      this.setStage(this.stay ? t('已装好，正在回到工作台…') : t('已装好，正在打开…'));
       this.close();
       await this.onInstalled();
     } catch (e) {

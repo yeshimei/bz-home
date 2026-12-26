@@ -117,6 +117,8 @@ export interface WorkbenchConfig {
   triggers: Record<TriggerKey, TriggerConfig>;
   /** 组件设置（按组件 id 存；缺省 = 全用各组件声明的 default） */
   widgetSettings?: WidgetSettingsMap;
+  /** 是否已选过内置方案（false = 首次进入，展示方案引导；老数据按已引导处理） */
+  onboarded?: boolean;
 }
 
 /* ---------------- 域数据快照 ---------------- */

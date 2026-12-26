@@ -7,6 +7,7 @@
  * 类名一律 bzhm- 前缀；弹层 z-index 高于面板与宿主。
  * ============================================================ */
 import type {
+  Domain,
   PaidDomain,
   WidgetContext,
   WidgetSettingDef,
@@ -19,10 +20,12 @@ import type {
 } from './types';
 import {
   addItem,
+  applyPreset,
   duplicateItem,
   effCols,
   effSpan,
   growItem,
+  LAYOUT_PRESETS,
   MAX_ITEMS,
   MAX_W,
   moveItem,
@@ -30,6 +33,7 @@ import {
   resetWidgetSettings,
   resizeItem,
   setWidgetSetting,
+  skipOnboarding,
   widgetSettingsOf,
 } from './model';
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS, galleryWidgets, widgetDef } from './registry';
@@ -37,6 +41,9 @@ import { LOCK_PLUGIN_NAME, isWidgetLocked } from './entitlement';
 import type { WorkbenchService } from './service';
 import { DOMAIN_CHANGE_EVENT } from './links';
 import { setHtml } from '../ui/dom';
+
+/** 组件所属域对应配套插件的落位状态；home 域恒为 ok */
+export type CompanionStatus = 'ok' | 'disabled' | 'missing';
 
 export interface WorkbenchBridge {
   /** 当前归一化后的副本工作台配置 */
@@ -51,6 +58,10 @@ export interface WorkbenchBridge {
   openPicker?(): void;
   /** 编辑态切换（面板据此同步「编辑 / 完成」按钮文字） */
   onEditChange?(editing: boolean): void;
+  /** 域对应配套插件的安装 / 启用状态；缺省按 ok（不打扰未接引导的宿主） */
+  companionStatus?(domain: Domain): CompanionStatus;
+  /** 缺插件 / 未启用 / 付费锁的引导动作；openIfReady = 已就绪时改为打开对方主面板 */
+  openInstallGuide?(domain: Domain, opts?: { openIfReady?: boolean }): void;
 }
 
 interface MountedWidget {
@@ -98,15 +109,37 @@ const LOCK_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" st
 const GEAR_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
   + '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.22.62.81 1.03 1.47 1.03H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.41-1.51.97z"/></svg>';
 
+const NEED_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
+
+/** 域 → 对应插件显示名；home 是自带域，没有外部插件 */
+function domainPluginName(domain: Domain): string {
+  if (domain === 'home') return '';
+  if (domain === 'bz') return 'bz';
+  return LOCK_PLUGIN_NAME[domain];
+}
+
 /** 带锁提示：免费用户（没检测到高级版 / 赞助人码）看到的就是这一块 */
 function lockHtml(def: WorkbenchWidgetDef): string {
   const req = def.requires;
   if (!req) return '';
   const plugin = LOCK_PLUGIN_NAME[req];
-  return `<div class="bzhm-wb-lock" data-wb-lock="${escapeHtml(req)}" role="note" aria-label="${escapeHtml(`${plugin} 高级版或成为赞助人解锁`)}">
+  return `<div class="bzhm-wb-lock" data-wb-lock="${escapeHtml(req)}" role="note">
       <span class="bzhm-wb-lock-ic" aria-hidden="true">${LOCK_SVG}</span>
       <div class="bzhm-wb-lock-t">${escapeHtml(plugin)} 高级版</div>
       <div class="bzhm-wb-lock-s">或成为赞助人解锁</div>
+    </div>`;
+}
+
+/** 缺插件 / 已装未启用：不挂假数据，直接给可点的引导状态 */
+function needHtml(def: WorkbenchWidgetDef, status: Exclude<CompanionStatus, 'ok'>): string {
+  const name = domainPluginName(def.domain) || '对应插件';
+  const missing = status === 'missing';
+  return `<div class="bzhm-wb-need" data-wb-need="${escapeHtml(def.domain)}" data-wb-need-state="${status}" role="group">
+      <span class="bzhm-wb-need-ic" aria-hidden="true">${NEED_SVG}</span>
+      <div class="bzhm-wb-need-t">${escapeHtml(name)} ${missing ? '未安装' : '未启用'}</div>
+      <div class="bzhm-wb-need-s">${missing ? '安装后即可联动' : '启用后即可联动'}</div>
+      <button type="button" class="bzhm-wb-need-btn" data-wb-install="${escapeHtml(def.domain)}">${missing ? '安装' : '启用'}</button>
     </div>`;
 }
 
@@ -145,7 +178,13 @@ export class WorkbenchView {
   private settingsLayer: HTMLElement | null = null;
   private settingsWidgetId = '';
 
+  /* 缺插件 / 授权引导弹层 */
+  private guideLayer: HTMLElement | null = null;
+  /* 布局方案快速切换弹层 */
+  private presetsLayer: HTMLElement | null = null;
+
   private onDocKeyBound = (e: KeyboardEvent): void => this.onDocKey(e);
+  private onGuideDocClickBound = (e: MouseEvent): void => this.onGuideDocClick(e);
   private autoTimer: number | null = null;
   /** 跨插件联动：其它插件写完数据时刷新；窗口回焦 / 页签重新可见时也补一次 */
   private onDomainChangedBound = (): void => this.refreshIfIdle();
@@ -185,6 +224,7 @@ export class WorkbenchView {
     root.addEventListener('dragend', (e) => this.onDragEnd(e));
     root.addEventListener('pointerdown', (e) => this.onResizeStart(e));
     document.addEventListener('keydown', this.onDocKeyBound, true);
+    document.addEventListener('click', this.onGuideDocClickBound, true);
     if (typeof document !== 'undefined') {
       document.addEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
       document.addEventListener('visibilitychange', this.onVisChangeBound);
@@ -251,11 +291,14 @@ export class WorkbenchView {
     this.closeWidgetSettings();
     this.closePicker();
     this.closeExpand();
+    this.closeGuide();
+    this.closePresets();
     this.ro?.disconnect();
     this.ro = null;
     this.unsub?.();
     this.unsub = null;
     document.removeEventListener('keydown', this.onDocKeyBound, true);
+    document.removeEventListener('click', this.onGuideDocClickBound, true);
     if (typeof document !== 'undefined') {
       document.removeEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
       document.removeEventListener('visibilitychange', this.onVisChangeBound);
@@ -282,15 +325,19 @@ export class WorkbenchView {
     this.closeCardMenu();
     this.cleanupMounted();
     const items = this.cfg.items;
-    if (!items.length) {
-      setHtml(grid, `
-        <div class="bzhm-wb-empty">
-          <div class="bzhm-wb-empty-t">${escapeHtml('工作台是空的')}</div>
-          <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-pick-open>${escapeHtml('从组件库添加')}</button>
-        </div>`);
+    if (this.cfg.onboarded !== true) {
+      grid.classList.add('is-placeholder');
+      setHtml(grid, this.onboardingHtml());
       this.layoutGrid();
       return;
     }
+    if (!items.length) {
+      grid.classList.add('is-placeholder');
+      setHtml(grid, this.emptyHtml());
+      this.layoutGrid();
+      return;
+    }
+    grid.classList.remove('is-placeholder');
     const frag = createFragment();
     for (const item of items) {
       const def = widgetDef(item.id);
@@ -300,6 +347,58 @@ export class WorkbenchView {
     grid.replaceChildren(frag);
     this.layoutGrid();
     this.remountAll();
+  }
+
+  /** 当前组件清单匹配哪套内置方案（用于方案弹层标出当前项） */
+  private activePresetId(): string {
+    const sig = this.cfg.items.map((it) => it.id).join(',');
+    return LAYOUT_PRESETS.find((p) => p.items.map((x) => x.id).join(',') === sig)?.id ?? '';
+  }
+
+  /** 8 套内置方案的卡片网格；缺插件时提前标出来，让选择不踩空 */
+  private presetCardsHtml(activeId = ''): string {
+    const status = (d: Domain): CompanionStatus => this.bridge.companionStatus?.(d) ?? 'ok';
+    return LAYOUT_PRESETS.map((p) => {
+      const domains = new Set<Domain>();
+      for (const it of p.items) {
+        const def = widgetDef(it.id);
+        if (def && def.domain !== 'home') domains.add(def.domain);
+      }
+      const missing = Array.from(domains).filter((d) => status(d) !== 'ok').map(domainPluginName);
+      const on = p.id === activeId;
+      const foot = missing.length
+        ? `<span class="bzhm-wb-preset-need">需 ${escapeHtml(missing.join(' / '))}</span>`
+        : '<span class="bzhm-wb-preset-ready">开箱可用</span>';
+      return `<button type="button" class="bzhm-wb-preset-card${on ? ' is-on' : ''}" data-wb-start="${escapeHtml(p.id)}" aria-pressed="${on}">
+        <span class="bzhm-wb-preset-t">${escapeHtml(p.name)}</span>
+        <span class="bzhm-wb-preset-d">${escapeHtml(p.desc)}</span>
+        <span class="bzhm-wb-preset-ft">${foot}<span class="bzhm-wb-preset-n">${p.items.length} 张</span></span>
+      </button>`;
+    }).join('');
+  }
+
+  /** 首次进入：让用户从内置方案里挑一套，可跳过 */
+  private onboardingHtml(): string {
+    return `<div class="bzhm-wb-onboard">
+      <div class="bzhm-wb-onboard-h">
+        <div class="bzhm-wb-onboard-t">${escapeHtml('选一套工作台开始')}</div>
+        <div class="bzhm-wb-onboard-s">${escapeHtml('按你的日常挑一套内置方案，之后随时可以切换或自己增删组件')}</div>
+      </div>
+      <div class="bzhm-wb-preset-grid">${this.presetCardsHtml()}</div>
+      <div class="bzhm-wb-onboard-ft">
+        <button type="button" class="bzhm-wb-btn" data-wb-skip>${escapeHtml('先用经典布局')}</button>
+      </div>
+    </div>`;
+  }
+
+  /** 空态：同样能一键套用方案，或直接进组件库自己搭 */
+  private emptyHtml(): string {
+    return `<div class="bzhm-wb-empty">
+      <div class="bzhm-wb-empty-t">${escapeHtml('工作台是空的')}</div>
+      <div class="bzhm-wb-empty-s">${escapeHtml('挑一套内置方案快速开始，或从组件库自己搭')}</div>
+      <div class="bzhm-wb-empty-presets"><div class="bzhm-wb-preset-grid">${this.presetCardsHtml()}</div></div>
+      <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-pick-open>${escapeHtml('从组件库添加')}</button>
+    </div>`;
   }
 
   private buildCard(item: WorkbenchItem, def: WorkbenchWidgetDef): HTMLElement {
@@ -394,6 +493,18 @@ export class WorkbenchView {
   }
 
   private mountInto(mounted: MountedWidget, opts: { rerender: () => void }): void {
+    // 先判配套插件在不在：没装 / 没启用时显示安装引导，不拿空数据冒充联动
+    const st = this.bridge.companionStatus?.(mounted.def.domain) ?? 'ok';
+    if (st !== 'ok') {
+      mounted.card.classList.add('is-need');
+      mounted.card.classList.remove('is-locked');
+      mounted.card.dataset.companion = st;
+      delete mounted.card.dataset.locked;
+      setHtml(mounted.bd, needHtml(mounted.def, st));
+      return;
+    }
+    mounted.card.classList.remove('is-need');
+    delete mounted.card.dataset.companion;
     // 免费用户 + 没检测到对应插件的高级版 / 赞助人码 → 只显示带锁提示，不挂载组件
     if (this.lockedFor(mounted.def)) {
       mounted.card.classList.add('is-locked');
@@ -531,11 +642,14 @@ export class WorkbenchView {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as HTMLElement;
-    const lock = target.closest<HTMLElement>('[data-wb-lock]');
-    if (lock) {
-      const req = lock.dataset.wbLock as PaidDomain | undefined;
-      const name = req ? LOCK_PLUGIN_NAME[req] : '';
-      if (name) this.bridge.service.toast?.(`${name} 高级版或赞助人码可解锁`);
+    const start = target.closest<HTMLElement>('[data-wb-start]');
+    if (start) {
+      const next = applyPreset(this.cfg, start.dataset.wbStart || '');
+      if (next !== this.cfg) this.commit(next);
+      return;
+    }
+    if (target.closest('[data-wb-skip]')) {
+      this.commit(skipOnboarding(this.cfg));
       return;
     }
     if (target.closest('[data-pick-open]')) {
@@ -1223,8 +1337,131 @@ export class WorkbenchView {
     if (this.pickerLayer) this.renderPicker();
   }
 
+  /* ---------------- 缺插件 / 授权引导 & 方案切换 ---------------- */
+
+  /** 点缺插件或带锁卡片时弹窗，说清缺什么、点一下就走安装 / 启用 / 打开 */
+  openGuide(domain: Domain, kind: Exclude<CompanionStatus, 'ok'> | 'locked'): void {
+    this.closeGuide();
+    this.closePresets();
+    this.closePicker();
+    this.closeExpand();
+    const name = domainPluginName(domain) || '对应插件';
+    const copy = kind === 'missing'
+      ? {
+        title: `安装 ${name}`,
+        desc: `${name} 还没安装。装好并启用后，这张卡就能和 ${name} 的数据实时联动。`,
+        act: '安装并启用',
+        ready: false,
+      }
+      : kind === 'disabled'
+        ? {
+          title: `启用 ${name}`,
+          desc: `${name} 已经安装，但还没有启用。启用后这张卡就能与它联动。`,
+          act: '启用插件',
+          ready: false,
+        }
+        : {
+          title: `解锁 ${name} 组件`,
+          desc: `这张卡需要 ${name} 高级版，或任意 BZ 插件的赞助人码。打开 ${name} 激活后就能回来继续用。`,
+          act: `打开 ${name}`,
+          ready: true,
+        };
+    const layer = createDiv({ cls: 'bzhm-wb-guide-layer' });
+    setHtml(layer, `
+      <div class="bzhm-wb-guide-scrim" data-wb-guide-close></div>
+      <div class="bzhm-wb-guide" role="dialog" aria-modal="true" aria-labelledby="bzhm-wb-guide-title" data-domain="${escapeHtml(domain)}" data-kind="${kind}">
+        <header class="bzhm-wb-guide-hd">
+          <span class="bzhm-wb-dot"></span>
+          <b class="bzhm-wb-guide-title" id="bzhm-wb-guide-title">${escapeHtml(copy.title)}</b>
+          <button type="button" class="bzhm-wb-x" data-wb-guide-close><span class="bzhm-wb-sr-only">关闭</span>×</button>
+        </header>
+        <p class="bzhm-wb-guide-desc">${escapeHtml(copy.desc)}</p>
+        <footer class="bzhm-wb-guide-ft">
+          <button type="button" class="bzhm-wb-btn" data-wb-guide-close>${escapeHtml('稍后')}</button>
+          <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wb-guide-go>${escapeHtml(copy.act)}</button>
+        </footer>
+      </div>`);
+    document.body.appendChild(layer);
+    this.guideLayer = layer;
+    layer.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-wb-guide-go]')) {
+        this.closeGuide();
+        this.bridge.openInstallGuide?.(domain, { openIfReady: copy.ready });
+        return;
+      }
+      if (t.closest('[data-wb-guide-close]')) this.closeGuide();
+    });
+    layer.querySelector<HTMLElement>('[data-wb-guide-go]')?.focus({ preventScroll: true });
+  }
+
+  private closeGuide(): void {
+    this.guideLayer?.remove();
+    this.guideLayer = null;
+  }
+
+  /** 快速切换内置方案（顶部「方案」按钮） */
+  openPresets(): void {
+    this.closePresets();
+    this.closeGuide();
+    this.closeCardMenu(false);
+    const layer = createDiv({ cls: 'bzhm-wb-presets-layer' });
+    setHtml(layer, `
+      <div class="bzhm-wb-presets-scrim" data-wb-presets-close></div>
+      <div class="bzhm-wb-presets" role="dialog" aria-modal="true" aria-labelledby="bzhm-wb-presets-title">
+        <header class="bzhm-wb-presets-hd">
+          <b class="bzhm-wb-presets-title" id="bzhm-wb-presets-title">${escapeHtml('切换布局方案')}</b>
+          <button type="button" class="bzhm-wb-x" data-wb-presets-close><span class="bzhm-wb-sr-only">关闭</span>×</button>
+        </header>
+        <div class="bzhm-wb-presets-body"><div class="bzhm-wb-preset-grid">${this.presetCardsHtml(this.activePresetId())}</div></div>
+      </div>`);
+    document.body.appendChild(layer);
+    this.presetsLayer = layer;
+    layer.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-wb-presets-close]')) { this.closePresets(); return; }
+      const start = t.closest<HTMLElement>('[data-wb-start]');
+      if (!start) return;
+      const next = applyPreset(this.cfg, start.dataset.wbStart || '');
+      this.closePresets();
+      if (next !== this.cfg) this.commit(next);
+    });
+  }
+
+  private closePresets(): void {
+    this.presetsLayer?.remove();
+    this.presetsLayer = null;
+  }
+
+  /** 安装 / 解锁引导：全局捕获，卡片、组件库预览、放大弹层里点都能弹窗 */
+  private onGuideDocClick(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    const need = target.closest<HTMLElement>('[data-wb-need]');
+    if (need) {
+      const domain = need.dataset.wbNeed as Domain | undefined;
+      if (domain) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openGuide(domain, need.dataset.wbNeedState === 'disabled' ? 'disabled' : 'missing');
+      }
+      return;
+    }
+    const lock = target.closest<HTMLElement>('[data-wb-lock]');
+    if (lock) {
+      const req = lock.dataset.wbLock as PaidDomain | undefined;
+      if (req) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.bridge.openInstallGuide) this.openGuide(req, 'locked');
+        else this.bridge.service.toast?.(`${LOCK_PLUGIN_NAME[req]} 高级版或赞助人码可解锁`);
+      }
+    }
+  }
+
   private onDocKey(e: KeyboardEvent): void {
     if (e.key !== 'Escape') return;
+    if (this.guideLayer) { e.preventDefault(); e.stopPropagation(); this.closeGuide(); return; }
+    if (this.presetsLayer) { e.preventDefault(); e.stopPropagation(); this.closePresets(); return; }
     if (this.menuEl) { e.preventDefault(); this.closeCardMenu(); return; }
     if (this.settingsLayer) { e.preventDefault(); e.stopPropagation(); this.closeWidgetSettings(); return; }
     if (this.pickerLayer) { e.preventDefault(); e.stopPropagation(); this.closePicker(); return; }

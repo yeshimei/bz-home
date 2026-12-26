@@ -590,6 +590,11 @@ export class Panel {
     this.syncWbButtons();
   }
 
+  /** 配套插件装好 / 启用后刷新卡片上的安装引导态 */
+  refreshWorkbench(): void {
+    if (this.wbView && this.api.workbench) this.wbView.setConfig(this.api.workbench.config());
+  }
+
   /** 工作台栏：可见时建 / 复用视图，不可见时销毁 */
   private renderWorkbench(): void {
     const root = this.root;
@@ -1006,6 +1011,7 @@ export class Panel {
             <span class="bzhm-wb-top-cnt" data-wb-count>${count}</span>
           </div>
           <div class="bzhm-wb-top-acts">
+            <button type="button" class="bzhm-wb-hbtn" data-wb-presets>${t('方案')}</button>
             <button type="button" class="bzhm-wb-hbtn" data-wb-edit aria-pressed="false">${t('编辑')}</button>
             <button type="button" class="bzhm-wb-hbtn bzhm-wb-hbtn--add" data-wb-add>＋ ${t('组件')}</button>
             <button type="button" class="bzhm-icb bzhm-icb--form" data-form-menu aria-haspopup="listbox" aria-expanded="false" aria-label="${t('切换形态')}"><span data-form-glyph>${icon(ICONS[this.hostKind] ? this.hostKind : 'layout', 14)}</span></button>
@@ -1078,6 +1084,7 @@ export class Panel {
               <span class="bzhm-lbl">${t('工作台')}</span>
               <span class="bzhm-cnt" data-wb-count>${wbCount}</span>
               <div class="bzhm-col-acts">
+                <button type="button" class="bzhm-wb-hbtn" data-wb-presets>${t('方案')}</button>
                 <button type="button" class="bzhm-wb-hbtn" data-wb-edit aria-pressed="false">${t('编辑')}</button>
                 <button type="button" class="bzhm-wb-hbtn bzhm-wb-hbtn--add" data-wb-add>＋ ${t('组件')}</button>
               </div>
@@ -1199,6 +1206,10 @@ export class Panel {
       if (target.closest('[data-add]')) {
         const panel = this.panelEl();
         if (panel) this.api.add?.(panel);
+        return;
+      }
+      if (target.closest('[data-wb-presets]')) {
+        this.wbView?.openPresets();
         return;
       }
       if (target.closest('[data-wb-add]')) {

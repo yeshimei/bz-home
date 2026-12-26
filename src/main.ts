@@ -39,7 +39,7 @@ import { TimelineStore } from './timeline/store';
 import { WorkbenchService } from './workbench/service';
 import { hydrateHomeMem, normalizeHomePersist, snapshotHomeMem } from './workbench/provider-home';
 import type { HomePersist } from './workbench/provider-home';
-import { cloneWorkbench, defaultWorkbench, normalizeWorkbench } from './workbench/model';
+import { cloneWorkbench, freshWorkbench, normalizeWorkbench } from './workbench/model';
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS } from './workbench/registry';
 import type { PageId, WorkbenchConfig, Domain, TriggerKey } from './workbench/types';
 import type { WorkbenchBridge } from './workbench/view';
@@ -853,7 +853,7 @@ export default class BzHomePlugin extends Plugin {
   /** 读副本当前归一化后的工作台配置；缺省回退全新缺省 */
   workbenchConfig(copyId: string): WorkbenchConfig {
     const rt = this.copies.get(copyId);
-    return rt?.data.workbench ?? defaultWorkbench();
+    return rt?.data.workbench ?? freshWorkbench();
   }
 
   /** 某触发物的入口行为配置；非触发形态返回 null */
@@ -1138,7 +1138,7 @@ export default class BzHomePlugin extends Plugin {
       split: src.data.split,
       open: true,
       hidden: [...(src.data.hidden || [])],
-      workbench: src.data.workbench ? cloneWorkbench(src.data.workbench) : defaultWorkbench(),
+      workbench: src.data.workbench ? cloneWorkbench(src.data.workbench) : freshWorkbench(),
     };
     const rt = this.createRuntimeAfterInsert(copy);
     this.activeId = id;
@@ -1253,6 +1253,18 @@ export default class BzHomePlugin extends Plugin {
       openSettings: () => paper.openSettings('workbench'),
       openPicker: () => this.copies.get(copy.id)?.panel.openWorkbenchPicker(),
       onEditChange: (on) => this.copies.get(copy.id)?.panel.syncWorkbenchEditing(on),
+      companionStatus: (domain) => {
+        if (domain === 'home') return 'ok';
+        const spec = domain === 'bz' ? BZ_PLUGIN : companionOf(`bz-${domain}`);
+        if (!spec) return 'ok';
+        const state = domain === 'bz' ? this.bzState : this.companionStates.get(spec.id);
+        if (!state) return 'ok';
+        if (!isCompanionHealthy(state)) return 'missing';
+        return state.enabled ? 'ok' : 'disabled';
+      },
+      openInstallGuide: (domain, opts) => {
+        void this.openWorkbenchGuide(domain, !!opts?.openIfReady);
+      },
     };
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
@@ -2476,6 +2488,53 @@ export default class BzHomePlugin extends Plugin {
     }
     this.refreshEntries();
     this.refreshMeta();
+    for (const rt of this.copies.values()) rt.panel.refreshWorkbench();
+  }
+
+  /** 工作台卡片的引导动作：缺插件装、未启用启、付费锁打开对方激活；装好启用后留在工作台 */
+  private async openWorkbenchGuide(domain: Domain, openIfReady: boolean): Promise<void> {
+    if (domain === 'home') return;
+    const spec = domain === 'bz' ? BZ_PLUGIN : companionOf(`bz-${domain}`);
+    if (!spec) return;
+    let state: CompanionState;
+    try {
+      state = await readCompanionState(this.app, spec);
+    } catch {
+      state = this.companionStates.get(spec.id)
+        ?? { id: spec.id, dir: '', installed: false, version: '', enabled: false, broken: false };
+    }
+    if (domain === 'bz') this.bzState = state;
+    else this.companionStates.set(spec.id, state);
+    const loaded = !!(this.app as unknown as { plugins?: { plugins?: Record<string, unknown> } })
+      .plugins?.plugins?.[spec.id];
+    if (isCompanionHealthy(state) && state.enabled && loaded) {
+      if (openIfReady) await this.launchCompanion(spec);
+      else new Notice(t('{name} 已就绪，现在可以直接点卡片', { name: spec.name }));
+      return;
+    }
+    if (!isCompanionHealthy(state)) {
+      new CompanionInstallModal({
+        app: this.app,
+        spec,
+        broken: state.broken,
+        stay: true,
+        onInstalled: () => this.afterWorkbenchInstall(spec),
+      }).open();
+      return;
+    }
+    const ok = await enableCompanion(this.app, spec);
+    if (!ok) {
+      new Notice(t('{name} 已安装，但没能自动启用：到「设置 → 第三方插件」里启用', { name: spec.name }));
+      return;
+    }
+    await this.afterWorkbenchInstall(spec);
+  }
+
+  /** 工作台引导装好 / 启用后：刷新状态与卡片，留在工作台不跳转 */
+  private async afterWorkbenchInstall(spec: CompanionSpec): Promise<void> {
+    this.companionRefreshAt = 0;
+    await this.refreshCompanions();
+    new Notice(t('{name} 已就绪，工作台卡片已联动', { name: spec.name }));
   }
 
   /** 面板每次显示时补一次状态（安装 / 启用后不必重开插件）；4 秒内不重复读盘 */
@@ -3026,7 +3085,7 @@ export default class BzHomePlugin extends Plugin {
           statusIndex: Number.isFinite(item.statusIndex) ? Math.floor(item.statusIndex as number) : undefined,
           ribbonIndex: Number.isFinite(item.ribbonIndex) ? Math.floor(item.ribbonIndex as number) : undefined,
           iconLink: normalizeIconLink(item.iconLink),
-          workbench: normalizeWorkbench(item.workbench, KNOWN_WIDGET_IDS),
+          workbench: item.workbench ? normalizeWorkbench(item.workbench, KNOWN_WIDGET_IDS) : freshWorkbench(),
           home: normalizeHomePersist(item.home),
         });
       }
