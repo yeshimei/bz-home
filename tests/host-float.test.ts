@@ -102,6 +102,45 @@ describe('浮窗生命周期', () => {
     expect(host.isShown()).toBe(true);
   });
 
+  it('旧窄浮窗 + 工作台：显示时自动放宽到三栏规格 1320×820（托底旧记忆尺寸）', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(900);
+    const wbCfg = { pages: { float: { order: ['entries', 'timeline', 'workspace'], hidden: [] } } };
+    const { host, panel } = makeHost({
+      workbenchConfig: vi.fn(() => wbCfg),
+      getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: { w: 976, h: 728 } })),
+    });
+    host.showFloat();
+    expect(panel.panel.style.width).toBe('1320px');
+    expect(panel.panel.style.height).toBe('820px');
+  });
+
+  it('含工作台且没有记忆尺寸：首次浮窗也按三栏规格 1320×820', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(900);
+    const wbCfg = { pages: { float: { order: ['entries', 'timeline', 'workspace'], hidden: [] } } };
+    const { host, panel } = makeHost({
+      workbenchConfig: vi.fn(() => wbCfg),
+      getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: null })),
+    });
+    host.showFloat();
+    expect(panel.panel.style.width).toBe('1320px');
+    expect(panel.panel.style.height).toBe('820px');
+  });
+
+  it('已够三栏宽的记忆尺寸保持用户拖过的大小', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1600);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1000);
+    const wbCfg = { pages: { float: { order: ['entries', 'timeline', 'workspace'], hidden: [] } } };
+    const { host, panel } = makeHost({
+      workbenchConfig: vi.fn(() => wbCfg),
+      getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: { w: 1280, h: 760 } })),
+    });
+    host.showFloat();
+    expect(panel.panel.style.width).toBe('1280px');
+    expect(panel.panel.style.height).toBe('760px');
+  });
+
   it('close 隐藏浮窗、记下关闭并让出「使用中」', () => {
     const { host, plugin } = makeHost();
     host.showFloat();

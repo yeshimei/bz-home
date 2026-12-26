@@ -536,23 +536,20 @@ export class HostManager {
     panel.style.removeProperty('height');
   }
 
-  /** 浮窗尺寸按视口收一下：桌面存的是 840×600（与原型一致），手机 390 宽不能照搬；
-      首开预设取插件 sizePreset（840 / 720 / 跟随上次），再用视口夹住。 */
+  /** 浮窗尺寸按视口收一下：桌面默认 840×600；含工作台时按三栏原型 1320×820（旧记忆尺寸
+      不足三栏宽时抬到这个规格，否则打开会退回标签切页而不是左中右三栏）。 */
   private displayFloatSize(): { w: number; h: number } {
     // 移动端浮窗就是整屏：别把桌面存的 840×600 或内联尺寸带进来
     if (Platform.isMobile) return { w: window.innerWidth, h: window.innerHeight };
     const preset = this.plugin.sizePreset;
-    // 浮窗三页并排（含工作台）时缺省放宽到 1120×700；用户拖过的尺寸照旧
     const floatCfg = typeof this.plugin.workbenchConfig === 'function' ? this.plugin.workbenchConfig(this.copyId) : null;
     const withWb = floatCfg ? visiblePages(floatCfg, 'float').includes('workspace') : false;
-    // 浮窗含工作台时放宽到 1320×780：三栏并排（入口 240 / 时间线 280 / 工作台吃满余量）够 12 列栅格
-    const base = this.floatSize
-      ? this.floatSize
-      : withWb
-        ? { w: 1320, h: 780 }
-        : preset === '720'
-          ? { w: 720, h: 520 }
-          : { w: 840, h: 600 };
+    // 三栏工作台的最小宽度：与 panel.ts 的 TRI_WIDTH 同值（低于它会切成三页切换条）
+    const WB_FLOAT = { w: 1320, h: 820 };
+    const stored = this.floatSize;
+    const base = withWb
+      ? (stored && stored.w >= 1180 ? stored : WB_FLOAT)
+      : stored ?? (preset === '720' ? { w: 720, h: 520 } : { w: 840, h: 600 });
     // 留出关闭/设置钮与右下 resize 把手的余量：左右各 24，上下 72
     const maxW = Math.max(300, window.innerWidth - 48);
     const maxH = Math.max(260, window.innerHeight - 72);

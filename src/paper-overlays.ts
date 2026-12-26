@@ -1526,7 +1526,7 @@ export class PaperOverlay {
     const triggerCards = triggerKeys.map((key) => this.wbTriggerCardHtml(cfg, key)).join('');
 
     return `<div class="bzhm-wb-set">
-      <div class="bzhm-set-group"><h5>${t('默认布局')}</h5><div class="bzhm-wb-presets">${presets}</div></div>
+      <div class="bzhm-set-pane-head"><h4>${t('工作台')}</h4></div>
       <div class="bzhm-set-group"><h5>${t('页面编排')}</h5>
         ${this.wbPvEditorHtml(cfg, 'float')}
         ${this.wbPvFootHtml(cfg, 'float', false)}
@@ -1537,6 +1537,7 @@ export class PaperOverlay {
         <div class="bzhm-wb-one-grid">${singleCards}${this.wbTabLockHtml()}</div>
         <div class="bzhm-wb-trigs">${triggerCards}</div>
       </div>
+      <div class="bzhm-set-group"><h5>${t('默认布局')}</h5><div class="bzhm-wb-presets">${presets}</div></div>
       <div class="bzhm-set-group"><h5>${t('工作台')}</h5>
         <div class="bzhm-wb-set-chips">${chips || `<span class="bzhm-wb-set-empty">${t('没有组件')}</span>`}</div>
         <div class="bzhm-wb-set-foot">

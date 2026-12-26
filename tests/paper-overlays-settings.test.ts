@@ -710,6 +710,7 @@ describe('设置 · 工作台 · 默认布局', () => {
 
   it('8 套默认布局以胶囊列出，当前匹配的那套高亮', () => {
     const { overlay } = mountWorkbench();
+    expect(layer()!.querySelector('.bzhm-set-pane-head h4')?.textContent).toBe(t('工作台'));
     const pills = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-preset'));
     expect(pills.length).toBe(LAYOUT_PRESETS.length);
     expect(pills.map((r) => r.textContent)).toEqual(LAYOUT_PRESETS.map((p) => p.name));
