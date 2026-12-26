@@ -493,6 +493,18 @@ describe('bz 组件挂载', () => {
     expect(el.querySelector('.bzhm-wb-state')).toBeTruthy();
   });
 
+  it('空条目 / 空快照点击降级框直达 bz 对应面板', () => {
+    const empty = okSnap();
+    empty.favorites.recent = [];
+    const a = mount('bz-favorites', empty);
+    a.el.querySelector('.bzhm-wb-state.is-action')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(a.svc.act).toHaveBeenCalledWith('bz', 'open', { key: 'favorites' });
+
+    const b = mount('bz-clipbook', emptyBzSnap('empty'));
+    b.el.querySelector('.bzhm-wb-state.is-action')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(b.svc.act).toHaveBeenCalledWith('bz', 'open', { key: 'clipbook' });
+  });
+
   it('error 快照带 message 透传到降级框', () => {
     const err = emptyBzSnap('error', '读不到 memo.json');
     const { el } = mount('bz-knowledge', err);

@@ -31,15 +31,16 @@ function bzSnap(ctx: WidgetContext): BzSnap {
   return ctx.data.bz;
 }
 
-function stateBox(ctx: WidgetContext, title: string, sub?: string): void {
-  const box = createDiv({ cls: 'bzhm-wb-state' });
+function stateBox(ctx: WidgetContext, title: string, sub?: string, openKeyName?: string): void {
+  const box = createDiv({ cls: openKeyName ? 'bzhm-wb-state is-action' : 'bzhm-wb-state' });
   box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: title }));
   if (sub) box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: sub }));
+  if (openKeyName) box.addEventListener('click', () => { void openKey(ctx, openKeyName); });
   ctx.el.replaceChildren(box);
 }
 
 /** 缺 / 错 / 空状态降级；返回 true 表示已渲染降级态 */
-function renderStatus(ctx: WidgetContext, emptyTitle: string): boolean {
+function renderStatus(ctx: WidgetContext, emptyTitle: string, openKeyName?: string): boolean {
   const snap = bzSnap(ctx);
   if (snap.status === 'missing') {
     stateBox(ctx, 'bz 未启用', '安装并启用 bz 后显示');
@@ -50,7 +51,7 @@ function renderStatus(ctx: WidgetContext, emptyTitle: string): boolean {
     return true;
   }
   if (snap.status === 'empty') {
-    stateBox(ctx, emptyTitle, snap.message || '');
+    stateBox(ctx, emptyTitle, snap.message || (openKeyName ? '点击进入对应面板' : ''), openKeyName);
     return true;
   }
   return false;
@@ -85,7 +86,7 @@ function makeRoot(ctx: WidgetContext, cls: string): HTMLElement {
 /* ---------------- 1. 备忘录 ---------------- */
 
 function mountMemo(ctx: WidgetContext): void {
-  if (renderStatus(ctx, '还没有备忘录')) return;
+  if (renderStatus(ctx, '还没有备忘录', 'memo')) return;
   const snap = bzSnap(ctx).memo;
   const scope = String(ctx.settings.scope ?? 'open');
   const count = Math.max(3, Math.min(12, Math.round(Number(ctx.settings.count) || 5)));
@@ -96,7 +97,7 @@ function mountMemo(ctx: WidgetContext): void {
   list = list.slice(0, count);
 
   if (!list.length) {
-    stateBox(ctx, scope === 'overdue' ? '没有逾期事项' : '没有待办事项');
+    stateBox(ctx, scope === 'overdue' ? '没有逾期事项' : '没有待办事项', '', 'memo');
     return;
   }
 
@@ -134,7 +135,7 @@ function mountMemo(ctx: WidgetContext): void {
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
 function mountDiary(ctx: WidgetContext): void {
-  if (renderStatus(ctx, '还没有日记')) return;
+  if (renderStatus(ctx, '还没有日记', 'diary')) return;
   const snap = bzSnap(ctx).diary;
 
   const root = makeRoot(ctx, 'bzhm-wb-bz-diary');
@@ -169,10 +170,10 @@ function mountDiary(ctx: WidgetContext): void {
 /* ---------------- 3. 收藏本 ---------------- */
 
 function mountFavorites(ctx: WidgetContext): void {
-  if (renderStatus(ctx, '还没有收藏')) return;
+  if (renderStatus(ctx, '还没有收藏', 'favorites')) return;
   const snap = bzSnap(ctx).favorites;
   if (!snap.recent.length) {
-    stateBox(ctx, '收藏列表为空');
+    stateBox(ctx, '收藏列表为空', '', 'favorites');
     return;
   }
 
@@ -206,10 +207,10 @@ function mountFavorites(ctx: WidgetContext): void {
 /* ---------------- 4. 剪藏本 ---------------- */
 
 function mountClipbook(ctx: WidgetContext): void {
-  if (renderStatus(ctx, '还没有剪藏')) return;
+  if (renderStatus(ctx, '还没有剪藏', 'clipbook')) return;
   const snap = bzSnap(ctx).clipbook;
   if (!snap.recent.length) {
-    stateBox(ctx, '还没有阅读记录');
+    stateBox(ctx, '还没有阅读记录', '', 'clipbook');
     return;
   }
 
@@ -242,10 +243,10 @@ function mountClipbook(ctx: WidgetContext): void {
 /* ---------------- 5. 归物本 ---------------- */
 
 function mountBelongings(ctx: WidgetContext): void {
-  if (renderStatus(ctx, '还没有登记物品')) return;
+  if (renderStatus(ctx, '还没有登记物品', 'belongings')) return;
   const snap = bzSnap(ctx).belongings;
   if (!snap.recent.length) {
-    stateBox(ctx, '物品列表为空');
+    stateBox(ctx, '物品列表为空', '', 'belongings');
     return;
   }
 
@@ -286,13 +287,13 @@ function mountBelongings(ctx: WidgetContext): void {
 const CINEMA_LABEL: Record<string, string> = { want: '想看', doing: '在看', done: '看过' };
 
 function mountCinema(ctx: WidgetContext): void {
-  if (renderStatus(ctx, '还没有影片记录')) return;
+  if (renderStatus(ctx, '还没有影片记录', 'cinema')) return;
   const snap = bzSnap(ctx).cinema;
   const group = String(ctx.settings.group ?? 'want');
   const list = snap.recent.filter((x) => x.group === group);
 
   if (!list.length) {
-    stateBox(ctx, `${CINEMA_LABEL[group] || ''}还没有影片`);
+    stateBox(ctx, `${CINEMA_LABEL[group] || ''}还没有影片`, '', 'cinema');
     return;
   }
 
@@ -327,10 +328,10 @@ function mountCinema(ctx: WidgetContext): void {
 /* ---------------- 7. 知识盒 ---------------- */
 
 function mountKnowledge(ctx: WidgetContext): void {
-  if (renderStatus(ctx, '知识盒是空的')) return;
+  if (renderStatus(ctx, '知识盒是空的', 'knowledge')) return;
   const snap = bzSnap(ctx).knowledge;
   if (!snap.recent.length) {
-    stateBox(ctx, '还没有条目');
+    stateBox(ctx, '还没有条目', '', 'knowledge');
     return;
   }
 

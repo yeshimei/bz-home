@@ -135,6 +135,11 @@ function mountCashflow(ctx: WidgetContext): void {
 
 function mountQuickAdd(ctx: WidgetContext): void {
   const b = ctx.data.bill;
+  if (b.status === 'missing' || b.status === 'error') {
+    mountState(ctx, b);
+    return;
+  }
+  /* 空账本也要能记第一笔：填完金额交给 bz-bill 的 importManualEntry 建账 */
   const chips = chipNames(b);
   let selCat = chips[0] ?? '';
 
@@ -517,6 +522,11 @@ function mountTop(ctx: WidgetContext): void {
 
 function mountImport(ctx: WidgetContext): void {
   const b = ctx.data.bill;
+  if (b.status === 'missing' || b.status === 'error') {
+    mountState(ctx, b);
+    return;
+  }
+  /* 空账本照样能选文件 / 拖入账单，导入后由 bz-bill 建账 */
   const timers: number[] = [];
 
   setHtml(ctx.el, `
@@ -589,7 +599,9 @@ function def(
     minH,
     settings,
     mount: (ctx: WidgetContext) => {
-      if (ctx.data.bill.status !== 'ok') {
+      /* 空账本仍允许「记一笔」「账单信箱」建账，其余统计卡显示诚实空态 */
+      const allowEmpty = id === 'bill-quick-add' || id === 'bill-import';
+      if (ctx.data.bill.status !== 'ok' && !(allowEmpty && ctx.data.bill.status === 'empty')) {
         mountState(ctx, ctx.data.bill);
         return;
       }

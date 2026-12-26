@@ -334,3 +334,12 @@
     font-size: 10px;
   }
 }
+
+/* 空态卡片可点击直达 bz 对应面板 */
+.bzhm-wb-state.is-action {
+  cursor: pointer;
+}
+
+.bzhm-wb-state.is-action:hover {
+  background: color-mix(in srgb, var(--wb-accent-soft) 70%, transparent);
+}

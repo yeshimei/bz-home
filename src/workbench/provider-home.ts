@@ -592,7 +592,7 @@ export async function actHome(
       if (!cmd) return { ok: false, message: '未知入口' };
       if (!deps.runCommand) return { ok: false, message: '未配置命令执行' };
       const ok = deps.runCommand(cmd);
-      return ok ? { ok: true, message: key } : { ok: false, message: '命令未找到' };
+      return ok ? { ok: true } : { ok: false, message: '命令未找到' };
     }
 
     case 'set-countdown': {

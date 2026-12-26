@@ -628,7 +628,7 @@ describe('reader-tts', () => {
 
     click(el, '[data-action="rate"]');
     await new Promise((r) => setTimeout(r, 0));
-    expect(svc.act).toHaveBeenLastCalledWith('reader', 'set-tts-rate', { rate: 1.25 });
+    expect(svc.act).toHaveBeenLastCalledWith('reader', 'set-tts-rate', { rate: 1.1 });
   });
 
   it('bz Reader 未接入（旧版）→ 降级态', () => {
@@ -645,7 +645,7 @@ describe('reader-tts', () => {
 });
 
 describe('reader-search', () => {
-  it('输入过滤结果，点击条目走 open-entry', () => {
+  it('输入过滤结果，点条目开对应书，点「全库」打开 Reader 搜索面板', () => {
     const { el, svc } = mount('reader-search', okSnap());
     const input = el.querySelector('.bzhm-wb-reader-input') as HTMLInputElement;
     expect(el.textContent).toContain('1 条');
@@ -656,7 +656,9 @@ describe('reader-search', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(el.textContent).toContain('1 条');
     click(el, '.bzhm-wb-reader-item');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'open-entry');
+    expect(svc.act).toHaveBeenCalledWith('reader', 'open-book', expect.objectContaining({ id: expect.any(String) }));
+    click(el, '[data-action="full-search"]');
+    expect(svc.act).toHaveBeenCalledWith('reader', 'search');
   });
 
   it('无检索内容 → 空态', () => {

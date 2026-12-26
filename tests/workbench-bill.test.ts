@@ -449,7 +449,7 @@ describe('组件注册', () => {
     expect(recent).toEqual([{ key: 'count', label: '显示条数', type: 'number', default: 5, min: 3, max: 8, step: 1 }]);
   });
 
-  it('缺 / 错 / 空状态：12 张卡都渲染诚实空态', () => {
+  it('缺 / 错 / 空状态：诚实降级，空账本仍可记第一笔与导入', () => {
     const states: Array<['missing' | 'error' | 'empty', string]> = [
       ['missing', 'bz Bill 未启用'],
       ['error', '读取失败'],
@@ -460,8 +460,14 @@ describe('组件注册', () => {
         const snap = emptyBillSnap(status, status === 'error' ? '数据损坏' : undefined);
         const harness = makeCtx(snap);
         def.mount(harness.ctx);
-        expect(harness.el.textContent).toContain(text);
-        expect(harness.el.querySelector('.bzhm-wb-state')).toBeTruthy();
+        const actionable = status === 'empty' && (def.id === 'bill-quick-add' || def.id === 'bill-import');
+        if (actionable) {
+          expect(harness.el.querySelector('.bzhm-wb-state')).toBeNull();
+          expect(harness.el.querySelector('.bzhm-wb-bill-root')).toBeTruthy();
+        } else {
+          expect(harness.el.textContent).toContain(text);
+          expect(harness.el.querySelector('.bzhm-wb-state')).toBeTruthy();
+        }
       }
     }
   });

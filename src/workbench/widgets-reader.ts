@@ -385,7 +385,11 @@ function mountTts(ctx: WidgetContext): void {
     return;
   }
 
-  const RATES = [1, 1.25, 1.5, 2];
+  /* 与 bz-reader 的 TTS_RATE_RANGE（0.6–2.0，步长 0.1）同口径，避免写回时被夹成别的值 */
+  const nextRate = (cur: number): number => {
+    const r = Math.round(Number(cur || 1) * 10) / 10;
+    return r >= 2 ? 0.6 : Math.round((r + 0.1) * 10) / 10;
+  };
   const root = createDiv();
   root.className = 'bzhm-wb-reader-stack bzhm-wb-reader-tts';
 
@@ -399,7 +403,7 @@ function mountTts(ctx: WidgetContext): void {
           `<div class="bzhm-wb-reader-sub">${ic('speaker')} ${ctx.esc(book.title)}</div>` +
           `<div class="bzhm-wb-reader-wave${on ? ' is-on' : ''}"><i></i><i></i><i></i><i></i><i></i></div>` +
         `</div>` +
-        `<button class="bzhm-wb-reader-btn" data-action="rate">${live?.rate ?? 1}×</button>` +
+        `<button class="bzhm-wb-reader-btn" data-action="rate">${Number(live?.rate ?? 1).toFixed(1)}×</button>` +
       `</div>`,
     );
   };
@@ -424,9 +428,7 @@ function mountTts(ctx: WidgetContext): void {
         paint();
       });
     } else if (action === 'rate') {
-      const cur = live?.rate ?? 1;
-      const idx = RATES.indexOf(cur);
-      const next = RATES[(idx + 1) % RATES.length];
+      const next = nextRate(live?.rate ?? 1);
       void act(ctx, 'set-tts-rate', { rate: next }).then(() => {
         live = liveNow() ?? live;
         paint();
@@ -454,7 +456,8 @@ function mountSearch(ctx: WidgetContext): void {
   setHtml(
     root,
     `<div class="bzhm-wb-reader-row">` +
-      `<div class="bzhm-wb-reader-search-box">${ic('search')}<input class="bzhm-wb-reader-input" placeholder="搜书名 / 章节 / 正文"></div>` +
+      `<div class="bzhm-wb-reader-search-box">${ic('search')}<input class="bzhm-wb-reader-input" placeholder="搜摘录 / 章节 / 书名"></div>` +
+      `<button class="bzhm-wb-reader-btn" data-action="full-search">全库</button>` +
       `<span class="bzhm-wb-reader-count bzhm-wb-reader-sub"></span>` +
     `</div>` +
     `<div class="bzhm-wb-reader-scroll bzhm-wb-reader-search-results"></div>`,
@@ -494,9 +497,17 @@ function mountSearch(ctx: WidgetContext): void {
   };
   const onClick = (ev: Event): void => {
     const target = ev.target as Element | null;
+    if (target?.closest('[data-action="full-search"]')) {
+      void act(ctx, 'search');
+      return;
+    }
     const it = target?.closest('.bzhm-wb-reader-item');
     if (!it) return;
-    void act(ctx, 'open-entry');
+    const title = it.getAttribute('data-book') || '';
+    const book = snap.shelf.find((b) => b.title === title || b.short === title);
+    void act(ctx, book ? 'open-book' : 'open-entry', book ? { id: book.id } : undefined).then((res) => {
+      if (res.ok) ctx.svc.openEntry('reader');
+    });
   };
   root.addEventListener('input', onInput);
   root.addEventListener('click', onClick);

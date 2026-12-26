@@ -1233,7 +1233,11 @@ export default class BzHomePlugin extends Plugin {
       },
       openEntry: (entryId) => {
         const entry = this.registry.get(entryId);
-        if (entry) void this.runEntry(entry, copy.id);
+        if (entry) { void this.runEntry(entry, copy.id); return; }
+        /* 首页默认入口被删/隐藏时，工作台快捷入口仍直连对应的插件命令 */
+        void wbService.act('home', 'launch', { key: entryId }).then((res) => {
+          if (!res.ok && res.message) new Notice(res.message);
+        });
       },
       toast: (msg) => new Notice(msg),
       log: (domain, text) => this.workbenchLog(copy.id, domain, text),

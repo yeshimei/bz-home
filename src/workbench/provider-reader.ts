@@ -534,7 +534,7 @@ export async function actReader(
       if (!commandId) return { ok: false, message: `不支持的动作：${action}` };
       const ran = await runCommand(deps, commandId);
       if (!ran) return { ok: false, message: '当前环境无法执行命令' };
-      return { ok: true, message: '已打开 bz Reader' };
+      return { ok: true };
     }
   }
 }
