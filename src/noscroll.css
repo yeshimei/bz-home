@@ -1,0 +1,18 @@
+/* ============================================================================
+   全插件统一隐藏滚动条（聚合顺序最后一位，压过各形态与组件库的局部规则）
+   只作用于 bzhm- 前缀的插件 DOM：视觉上无滚动条，内容仍可正常滚动。
+   不碰 Obsidian 宿主自身的滚动条。
+   ============================================================================ */
+
+body [class*="bzhm-"],
+body [class*="bzhm-"] * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+body [class*="bzhm-"]::-webkit-scrollbar,
+body [class*="bzhm-"] *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}

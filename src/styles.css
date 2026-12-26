@@ -580,7 +580,7 @@ button.bzhm-about-row:focus-visible {
   transition: background var(--bzhm-dur-1), color var(--bzhm-dur-1);
 }
 .bzhm-fmenu-x:hover { background: var(--line2); color: var(--ink); }
-.bzhm-fmenu-list { padding: 4px; overflow: auto; min-height: 0; scrollbar-width: thin; }
+.bzhm-fmenu-list { padding: 4px; overflow: auto; min-height: 0; scrollbar-width: none; }
 .bzhm-panel .bzhm-fmi,
 .bzhm-fmenu .bzhm-fmi {
   display: flex;
@@ -1427,7 +1427,7 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
   gap: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .bzhm-menu--bz[hidden] { display: none; }
 

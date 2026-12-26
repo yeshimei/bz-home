@@ -18,6 +18,7 @@ const SOURCES = [
   "src/workbench/widgets-bill.css",
   "src/workbench/widgets-home.css",
   "src/workbench/widgets-bz.css",
+  "src/noscroll.css",
 ];
 
 const HEADER = [

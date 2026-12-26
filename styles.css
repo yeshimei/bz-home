@@ -588,7 +588,7 @@ button.bzhm-about-row:focus-visible {
   transition: background var(--bzhm-dur-1), color var(--bzhm-dur-1);
 }
 .bzhm-fmenu-x:hover { background: var(--line2); color: var(--ink); }
-.bzhm-fmenu-list { padding: 4px; overflow: auto; min-height: 0; scrollbar-width: thin; }
+.bzhm-fmenu-list { padding: 4px; overflow: auto; min-height: 0; scrollbar-width: none; }
 .bzhm-panel .bzhm-fmi,
 .bzhm-fmenu .bzhm-fmi {
   display: flex;
@@ -1435,7 +1435,7 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
   gap: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .bzhm-menu--bz[hidden] { display: none; }
 
@@ -8408,54 +8408,6 @@ body.theme-dark .bzhm-panel--wb {
   padding: 2px 2px 16px;
 }
 
-/* 工作台 / 放大层 / 组件库统一细滚动条：轨道透明、圆角 thumb、无按钮
-   选择器带上宿主 / 层级前缀，压过 Obsidian 全局 12px 滚动条规则 */
-body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar,
-body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar,
-body .bzhm-wb-expand-layer ::-webkit-scrollbar,
-body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-track,
-body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-track,
-body .bzhm-wb-expand-layer ::-webkit-scrollbar-track,
-body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-thumb,
-body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-thumb,
-body .bzhm-wb-expand-layer ::-webkit-scrollbar-thumb,
-body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--wb-ink) 17%, transparent);
-  border: 0;
-  border-radius: 999px;
-  min-height: 24px;
-}
-
-body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-thumb:hover,
-body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-thumb:hover,
-body .bzhm-wb-expand-layer ::-webkit-scrollbar-thumb:hover,
-body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--wb-ink) 32%, transparent);
-}
-
-body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-button,
-body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-button,
-body .bzhm-wb-expand-layer ::-webkit-scrollbar-button,
-body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-button,
-body .bzhm-wb-host .bzhm-wb::-webkit-scrollbar-corner,
-body .bzhm-wb-host .bzhm-wb ::-webkit-scrollbar-corner,
-body .bzhm-wb-expand-layer ::-webkit-scrollbar-corner,
-body .bzhm-wb-pick-layer .bzhm-wb-pick ::-webkit-scrollbar-corner {
-  display: none;
-  width: 0;
-  height: 0;
-  background: transparent;
-}
-
 .bzhm-wb-fade:not([data-wb-at-end]) {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%);
@@ -14768,4 +14720,24 @@ button.bzhm-wb-home-count-arrow svg {
   .bzhm-wb-bz-memo .bzhm-wb-bz-lab {
     font-size: 10px;
   }
+}
+
+/* ---------- src/noscroll.css ---------- */
+/* ============================================================================
+   全插件统一隐藏滚动条（聚合顺序最后一位，压过各形态与组件库的局部规则）
+   只作用于 bzhm- 前缀的插件 DOM：视觉上无滚动条，内容仍可正常滚动。
+   不碰 Obsidian 宿主自身的滚动条。
+   ============================================================================ */
+
+body [class*="bzhm-"],
+body [class*="bzhm-"] * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+body [class*="bzhm-"]::-webkit-scrollbar,
+body [class*="bzhm-"] *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
