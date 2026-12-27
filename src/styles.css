@@ -19,17 +19,18 @@ body {
 .bzhm-fmenu,
 .bzhm-menu,
 .bzhm-mdl-layer {
-  --bg: #F0EFE9;
-  --bg2: #E9E7DF;
-  --surface: #FBFAF6;
-  --card: #FCFAF3;
+  /* 底色与分割线跟 Obsidian 当前主题走（浅色白底 / 深色深底），文字与品牌色保留纸面手感 */
+  --bg: var(--background-primary);
+  --bg2: var(--background-secondary);
+  --surface: var(--background-primary);
+  --card: var(--background-primary-alt);
   --knob: #fff;
   --ink: #1A1813;
   --ink2: #4E4A41;
   --dim: #8b8778;
-  --line: #E5E1D4;
-  --line2: #EFECE1;
-  --line-strong: #D2CDBC;
+  --line: var(--background-modifier-border);
+  --line2: color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
+  --line-strong: var(--background-modifier-border-hover);
   --accent: #6E56CF;
   --accent-2: #5B45B8;
   --accent-soft: #F1EEFB;
@@ -37,7 +38,11 @@ body {
   --amber: #D98A1F;
   --amber-ink: #96590C;
   --red: #C74A2C;
-  --mini: #F5F3EC;
+  --mini: var(--background-secondary);
+  /* 输入框底色/悬停钉在卡片色上：盖住 Obsidian 原生输入框悬停刷白底的规则，聚焦用强调色描边 */
+  --background-modifier-form-field: var(--card);
+  --background-modifier-form-field-hover: var(--card);
+  --background-modifier-border-focus: var(--accent);
   --sans: "Noto Sans SC", -apple-system, "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
@@ -66,16 +71,9 @@ body {
 .theme-dark .bzhm-fmenu,
 .theme-dark .bzhm-menu,
 .theme-dark .bzhm-mdl-layer {
-  --bg: #131210;
-  --bg2: #191813;
-  --surface: #1D1C18;
-  --card: #242320;
   --ink: #EFECE2;
   --ink2: #C3BFB2;
   --dim: #AAA593;
-  --line: #302E27;
-  --line2: #282620;
-  --line-strong: #403D32;
   --accent: #A28CFF;
   --accent-2: #B9A9FF;
   --accent-soft: #282338;
@@ -83,7 +81,6 @@ body {
   --amber: #E3A44F;
   --amber-ink: #E3A44F;
   --red: #DB6B4E;
-  --mini: #191813;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 26px -14px rgba(0, 0, 0, .5), 0 32px 64px -32px rgba(0, 0, 0, .7);
   --shadow-pop: 0 32px 70px -26px rgba(0, 0, 0, .8), 0 4px 16px -6px rgba(0, 0, 0, .5);
 }
@@ -1087,6 +1084,10 @@ body[data-bzhm-motion="off"] .bzhm-tl-item--in { animation: none; }
 }
 .theme-dark .bzhm-mdl-card { box-shadow: 0 46px 100px -30px rgba(0, 0, 0, .82), 0 10px 30px -14px rgba(0, 0, 0, .5); }
 .bzhm-mdl-card--add { width: 720px; }
+
+/* 移动端键盘弹起：弹层只在键盘上方那块可见区域里居中，卡片高度跟着让出键盘高度 */
+body.is-mobile .bzhm-mdl-layer { bottom: var(--keyboard-height, 0px); }
+body.is-mobile .bzhm-mdl-card { --bzhm-mdl-h: min(640px, calc(100vh - var(--keyboard-height, 0px) - 48px)); }
 
 /* 隐藏滚动条的唯一实现：滚轮 / 触控板仍可滚，只是不画滚动条 */
 .bzhm-noscroll { scrollbar-width: none; -ms-overflow-style: none; }
