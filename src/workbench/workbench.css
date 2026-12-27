@@ -14,18 +14,23 @@
 .bzhm-wb-guide-layer,
 .bzhm-wb-presets-layer,
 .bzhm-panel--wb {
-  --wb-paper: #F0EFE9;
-  --wb-bg: #FBFAF6;
-  --wb-bg2: #EFECE1;
-  --wb-surface: #FBFAF6;
-  --wb-card: #FCFAF3;
-  --wb-mini: #F5F3EC;
+  /* 底色 / 分割线跟 Obsidian 主题走（浅色白底、深色深底）；文字与品牌色保留 */
+  --wb-paper: var(--background-primary);
+  --wb-bg: var(--background-primary);
+  --wb-bg2: var(--background-secondary);
+  --wb-surface: var(--background-primary);
+  --wb-card: var(--background-primary-alt);
+  --wb-mini: var(--background-secondary);
   --wb-ink: #1A1813;
   --wb-ink2: #4E4A41;
   --wb-dim: #8b8778;
-  --wb-line: #E5E1D4;
-  --wb-line2: #EFECE1;
-  --wb-line-strong: #D2CDBC;
+  --wb-line: var(--background-modifier-border);
+  --wb-line2: color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
+  --wb-line-strong: var(--background-modifier-border-hover);
+  /* 输入框底色 / 悬停钉在卡片色上，不被原生输入框规则刷白；聚焦用强调色 */
+  --background-modifier-form-field: var(--wb-card);
+  --background-modifier-form-field-hover: var(--wb-card);
+  --background-modifier-border-focus: var(--wb-accent);
   --wb-accent: #6E56CF;
   --wb-accent2: #5B45B8;
   --wb-accent-soft: #F1EEFB;
@@ -58,18 +63,9 @@ body.theme-dark .bzhm-wb-wset-layer,
 body.theme-dark .bzhm-wb-guide-layer,
 body.theme-dark .bzhm-wb-presets-layer,
 body.theme-dark .bzhm-panel--wb {
-  --wb-paper: #131210;
-  --wb-bg: #1D1C18;
-  --wb-bg2: #2A2823;
-  --wb-surface: #1D1C18;
-  --wb-card: #242320;
-  --wb-mini: #2C2A25;
   --wb-ink: #EFECE2;
   --wb-ink2: #C3BFB2;
   --wb-dim: #948F7E;
-  --wb-line: #302E27;
-  --wb-line2: #282620;
-  --wb-line-strong: #403D32;
   --wb-accent: #A28CFF;
   --wb-accent2: #B9A9FF;
   --wb-accent-soft: #282338;
@@ -2506,6 +2502,36 @@ input.bzhm-wb-inp {
   .bzhm-wb-wset-hd { height: 42px; padding: 0 8px 0 16px; }
   .bzhm-wb-wset-bd { padding: 6px 16px 8px; }
   .bzhm-wb-wset-ft { padding: 10px 16px 12px; }
+}
+
+/* ---------------- 移动端：键盘让位 + 卡片内滚动 ---------------- */
+
+body.is-mobile .bzhm-wb-bd {
+  /* 卡片被缩很小 / 字号放大时内容会超出卡片：能滚到、能点到，不把输入框裁掉 */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+body.is-mobile .bzhm-wb-bd > * {
+  /* 小组件根节点原来固定 height:100% 会被压扁（内部挤在一起互相盖住）：
+     移动端改成跟内容一样高、至少铺满卡片，超出就让卡片体滚动 */
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 100%;
+}
+
+body.is-mobile .bzhm-wb-pick-layer,
+body.is-mobile .bzhm-wb-expand-layer,
+body.is-mobile .bzhm-wb-wset-layer {
+  /* 键盘弹起时弹层只在键盘上方那块可见区域里居中，不被键盘盖掉下半截 */
+  bottom: var(--keyboard-height, 0px);
+}
+
+body.is-mobile .bzhm-wb-pick,
+body.is-mobile .bzhm-wb-expand-card,
+body.is-mobile .bzhm-wb-wset {
+  max-height: calc(100% - 16px);
 }
 
 /* ---------------- 首次方案引导 / 空态方案 / 缺插件与授权引导 ---------------- */
