@@ -565,7 +565,8 @@ button.bzhm-wb-reader-iconbtn {
   height: 32px;
 }
 
-.bzhm-wb-reader-search-box:hover {
+.bzhm-wb-reader-search-box:hover,
+.bzhm-wb-reader-search-box:focus-within {
   border-color: var(--wb-line-strong);
 }
 

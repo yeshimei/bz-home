@@ -23,6 +23,7 @@ import { t } from '../i18n';
 import type { Panel } from '../panel';
 import { brandHtml, entryGlyphHtml, formIconHtml, hasIcon, iconHtml } from '../panel';
 import { IconLinkMenu, IconLinkOverlay } from '../icon-link';
+import { MobileKeyboardKeeper } from '../mobile-keyboard';
 import { TARGET_COLOR } from '../targets';
 import { IslandView } from '../surface/view';
 import { HomeView } from './view';
@@ -149,6 +150,8 @@ export class HostManager {
   private floatSize: { w: number; h: number } | null = null;
   private floatResizeObserver: ResizeObserver | null = null;
   private floatLayer: HTMLElement | null = null;
+  /** 移动端软键盘避让：键盘真的挡住聚焦输入框时才把滚动区往上滚一点 */
+  private keyboardKeeper: MobileKeyboardKeeper | null = null;
   private shelf: HTMLElement | null = null;
   private ghost: HTMLElement | null = null;
   private drag: {
@@ -519,6 +522,8 @@ export class HostManager {
     layer.className = 'bzhm-host-float-layer';
     document.body.appendChild(layer);
     this.floatLayer = layer;
+    this.keyboardKeeper = new MobileKeyboardKeeper(layer);
+    this.keyboardKeeper.start();
     return layer;
   }
 
@@ -3041,6 +3046,8 @@ export class HostManager {
     this.clearDragPaper();
     this.clearZone();
     this.clearPeripheral('bottom', 'island', 'edge', 'ribbon', 'statusbar', 'header');
+    this.keyboardKeeper?.stop();
+    this.keyboardKeeper = null;
     this.floatLayer?.remove();
     this.floatLayer = null;
     this.shelf?.remove();
