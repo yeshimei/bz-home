@@ -456,32 +456,71 @@ describe('设置 · 入口', () => {
     overlay.close();
   });
 
-  it('未安装的 BZ 入口在设置里标未安装，点胶囊与行都走首页同一套安装引导', () => {
+  it('未安装 / 未启用的 BZ 入口在设置里有虚线态与汇总说明，点胶囊与行都走启用或安装引导', () => {
     const { overlay, plugin } = mountSettings('entries', {
       states: { 'bz-reader': 'missing', 'bz-review': 'disabled' },
     });
     const chip = document.querySelector('[data-bz-chip="bz-reader"]') as HTMLElement;
     expect(chip.classList.contains('is-missing')).toBe(true);
     expect(chip.querySelector('.bzhm-bz-st')?.textContent).toBe(t('未安装'));
-    expect(document.querySelector('[data-bz-chip="bz-review"] .bzhm-bz-st')?.textContent).toBe(t('已停用'));
+    expect(document.querySelector('[data-bz-chip="bz-review"] .bzhm-bz-st')?.textContent).toBe(t('未启用'));
     const row = document.querySelector('[data-entry-id="bz-reader"]') as HTMLElement;
     expect(row.textContent).toContain(t('未安装'));
     expect(row.classList.contains('is-missing')).toBe(true);
+    const sum = document.querySelector('[data-bz-summary]')?.textContent || '';
+    expect(sum).toContain('未安装 1');
+    expect(sum).toContain('未启用 1');
+    expect(sum).not.toContain('已就绪');
+    expect(document.querySelector('[data-bz-hint]')?.textContent)
+      .toBe(t('虚线的是还没装或没启用的插件：未安装点一下看怎么装，未启用点一下直接启用并打开。'));
 
-    // 已安装但停用：仍属「已安装」，点胶囊保持切换显隐
+    // 已安装但未启用：点胶囊直接启用并打开，不再切换显隐
     (document.querySelector('[data-bz-chip="bz-review"]') as HTMLElement).click();
-    expect(plugin.setCopyEntryHidden).toHaveBeenCalledWith('main', 'bz-review', true);
-    expect(plugin.runEntry).not.toHaveBeenCalled();
-
-    (document.querySelector('[data-bz-chip="bz-reader"]') as HTMLElement).click();
-    expect(plugin.runEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'bz-reader' }), 'main');
-    expect(plugin.setCopyEntryHidden).not.toHaveBeenCalledWith('main', 'bz-reader', true);
+    expect(plugin.runEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'bz-review' }), 'main');
+    expect(plugin.setCopyEntryHidden).not.toHaveBeenCalled();
     expect(layer()).toBeNull();
 
     const again = mountSettings('entries', { states: { 'bz-reader': 'missing' } });
-    (document.querySelector('[data-entry-id="bz-reader"]') as HTMLElement).click();
+    (document.querySelector('[data-bz-chip="bz-reader"]') as HTMLElement).click();
     expect(again.plugin.runEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'bz-reader' }), 'main');
     again.overlay.close();
+
+    const rowCheck = mountSettings('entries', { states: { 'bz-reader': 'missing' } });
+    (document.querySelector('[data-entry-id="bz-reader"]') as HTMLElement).click();
+    expect(rowCheck.plugin.runEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'bz-reader' }), 'main');
+    rowCheck.overlay.close();
+    overlay.close();
+  });
+
+  it('BZ 专区全就绪时汇总写「全部就绪」、不出现虚线说明；只缺未启用时用对应文案', () => {
+    const { overlay } = mountSettings('entries');
+    expect(document.querySelector('[data-bz-summary]')?.textContent).toBe('全部就绪');
+    expect(document.querySelector('[data-bz-hint]')).toBeNull();
+    overlay.close();
+
+    const onlyDisabled = mountSettings('entries', { states: { 'bz-review': 'disabled' } });
+    expect(document.querySelector('[data-bz-summary]')?.textContent).toContain('已就绪 1');
+    expect(document.querySelector('[data-bz-summary]')?.textContent).toContain('未启用 1');
+    expect(document.querySelector('[data-bz-hint]')?.textContent)
+      .toBe(t('虚线的是已安装但还没启用的插件，点一下直接启用并打开。'));
+    onlyDisabled.overlay.close();
+  });
+
+  it('失效自定义入口：弹修复窗，删掉入口与重新指定都走通', () => {
+    const { overlay, plugin } = mountSettings('entries');
+    overlay.openDeadEntryDialog('user:1');
+    const dlg = document.querySelector('[data-bzhm-mdl="entry-repair"]') as HTMLElement;
+    expect(dlg).toBeTruthy();
+    expect(dlg.textContent).toContain('我的笔记');
+    (dlg.querySelector('[data-ee-repair-del]') as HTMLElement).click();
+    expect(plugin.removeCustomEntry).toHaveBeenCalledWith('user:1');
+    expect(document.querySelector('[data-bzhm-mdl="entry-repair"]')).toBeNull();
+
+    overlay.openDeadEntryDialog('user:1');
+    (document.querySelector('[data-ee-repair-retarget]') as HTMLElement).click();
+    expect(document.querySelector('[data-bzhm-mdl="entry-repair"]')).toBeNull();
+    expect(document.querySelector('[data-bzhm-mdl="entry-edit"]')).toBeTruthy();
+    overlay.close();
   });
 
   it('添加入口按钮从设置返回添加页', () => {

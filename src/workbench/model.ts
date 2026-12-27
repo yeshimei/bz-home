@@ -663,13 +663,27 @@ export interface LayoutPreset {
   name: string;
   desc: string;
   items: readonly LayoutPresetItem[];
+  /** 首次展示时标「新增」（只影响卡片角标，不影响套用） */
+  isNew?: boolean;
 }
 
 /**
- * 8 套默认布局：不再分免费 / 赞助人，谁都能一键套用；
+ * 9 套默认布局：不再分免费 / 赞助人，谁都能一键套用；
  * 含付费插件组件的布局，免费用户套用后由组件自己显示带锁提示。
+ * 第一套「起步」只用 bz home 自带组件，外部插件一个都没装也能开箱可用。
  */
 export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
+  {
+    id: 'starter',
+    name: '起步',
+    desc: '只用 bz home 自带组件，装上就能用',
+    isNew: true,
+    items: [
+      { id: 'home-todo' }, { id: 'home-note' }, { id: 'home-clock' },
+      { id: 'home-pomodoro' }, { id: 'home-countdown' }, { id: 'home-launch' },
+      { id: 'home-overview' },
+    ],
+  },
   {
     id: 'classic',
     name: '经典',
@@ -791,6 +805,15 @@ export function applyPreset(cfg: WorkbenchConfig, presetId: string): WorkbenchCo
 export function skipOnboarding(cfg: WorkbenchConfig): WorkbenchConfig {
   if (cfg.onboarded === true) return cfg;
   const next = cloneWorkbench(cfg);
+  next.onboarded = true;
+  return next;
+}
+
+/** 从零开始自己挑组件：清空组件清单并标记已引导（页面编排与组件设置保留） */
+export function blankWorkbench(cfg: WorkbenchConfig): WorkbenchConfig {
+  if (cfg.onboarded === true && cfg.items.length === 0) return cfg;
+  const next = cloneWorkbench(cfg);
+  next.items = [];
   next.onboarded = true;
   return next;
 }

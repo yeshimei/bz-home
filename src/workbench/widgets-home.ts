@@ -33,6 +33,28 @@ const asBool = (v: unknown, def: boolean): boolean => {
 const asText = (v: unknown, max: number): string =>
   typeof v === 'string' ? v.trim().slice(0, max) : '';
 
+/** 待办 / 速记 / 番茄钟实际要联动 bz：没装或没启用时给一句说明 + 一键处理按钮 */
+function bzLinkBox(ctx: WidgetContext, title: string, tail: string): void {
+  const st = ctx.companionStatus?.('bz') ?? 'ok';
+  const box = createDiv({ cls: 'bzhm-wb-state' });
+  box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: title }));
+  box.appendChild(createDiv({
+    cls: 'bzhm-wb-state-s',
+    text: (st === 'missing' ? '安装 bz 后' : '启用新版 bz 后') + tail,
+  }));
+  if (st !== 'ok') {
+    const btn = createEl('button', {
+      cls: 'bzhm-wb-need-btn bzhm-wb-state-btn',
+      text: st === 'missing' ? '安装 bz' : '启用 bz',
+    });
+    btn.type = 'button';
+    btn.dataset.wbPlug = 'bz';
+    btn.dataset.wbPlugState = st;
+    box.appendChild(btn);
+  }
+  ctx.el.replaceChildren(box);
+}
+
 const COUNTDOWN_PRESETS = [
   { label: '元旦', date: '2027-01-01' },
   { label: '春节', date: '2027-02-06' },
@@ -115,10 +137,7 @@ function mountPomodoro(ctx: WidgetContext): void {
   };
   let live = liveNow() ?? fromData();
   if (!live) {
-    const box = createDiv({ cls: 'bzhm-wb-state' });
-    box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: '番茄钟未接入' }));
-    box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: '启用新版 bz 后与番茄钟联动' }));
-    ctx.el.replaceChildren(box);
+    bzLinkBox(ctx, '番茄钟未接入', '与番茄钟联动');
     return;
   }
 
@@ -198,10 +217,7 @@ function mountPomodoro(ctx: WidgetContext): void {
 
 function mountTodo(ctx: WidgetContext): void {
   if (ctx.data.home.memoLinked === false) {
-    const box = createDiv({ cls: 'bzhm-wb-state' });
-    box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: '待办未接入' }));
-    box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: '启用新版 bz 后与备忘录联动' }));
-    ctx.el.replaceChildren(box);
+    bzLinkBox(ctx, '待办未接入', '与备忘录联动');
     return;
   }
   const root = makeRoot(ctx, 'bzhm-wb-home-todo');
@@ -276,10 +292,7 @@ function mountTodo(ctx: WidgetContext): void {
 
 function mountNote(ctx: WidgetContext): void {
   if (ctx.data.home.memoLinked === false) {
-    const box = createDiv({ cls: 'bzhm-wb-state' });
-    box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: '速记未接入' }));
-    box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: '启用新版 bz 后记进备忘录' }));
-    ctx.el.replaceChildren(box);
+    bzLinkBox(ctx, '速记未接入', '记进备忘录');
     return;
   }
   const root = makeRoot(ctx, 'bzhm-wb-home-note');

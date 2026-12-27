@@ -22,7 +22,7 @@ import {
   isEntryTargetKind,
   normalizeIconLink,
 } from './registry';
-import { Panel, type BadgeKind, type HeadStyle, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
+import { Panel, type BadgeKind, type HeadStyle, type PanelNotice, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
 import { HostManager, KIND_NAME, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
@@ -282,6 +282,8 @@ export default class BzHomePlugin extends Plugin {
   private companionStates = new Map<string, CompanionState>();
   /** bz 本体的落位状态：16 条内置域入口共用这一份 */
   private bzState: CompanionState | null = null;
+  /** 正在走「启用并打开」的入口 id：入口行显示「启用中…」并防连点 */
+  private enabling = new Set<string>();
   private companionRefreshAt = 0;
   private saveTimer: number | null = null;
   /** 启动后延迟跑的几个一次性动作：卸载时要一起撤掉 */
@@ -1271,6 +1273,14 @@ export default class BzHomePlugin extends Plugin {
     };
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
+      notice: () => this.entryNotice(),
+      noticeAction: () => { void this.entryNoticeAction(); },
+      busy: (entry) => this.enabling.has(entry.id),
+      entriesTotal: () => this.orderedEntries().length,
+      resetEntries: () => {
+        this.resetCopyEntries(copy.id);
+        paper.refreshIfOpen();
+      },
       run: (entry) => {
         void this.runEntry(entry, copy.id).catch((err: unknown) => {
           new Notice(t('执行「{name}」失败：{err}', { name: entry.name, err: String((err as Error)?.message || err) }));
@@ -1363,6 +1373,11 @@ export default class BzHomePlugin extends Plugin {
 
   async runEntry(entry: BzHomeEntry, copyId: string): Promise<void> {
     this.setActiveCopy(copyId);
+    // 自定义入口指向的笔记被删 / 改名：不吞成一句 toast，弹纸感窗让用户删掉或重新指定
+    if (this.isCustomEntry(entry.id) && !entry.run && !this.targetAlive(entry)) {
+      this.activeRuntime()?.paper.openDeadEntryDialog(entry.id);
+      return;
+    }
     this.pushRecent(entry.id);
     this.refreshTimeline();
     this.refreshMeta();
@@ -2001,23 +2016,30 @@ export default class BzHomePlugin extends Plugin {
       const state = this.companionStates.get(entry.id);
       if (!state) return t(spec.desc);
       if (!isCompanionHealthy(state)) return t('未安装');
-      if (!state.enabled) return t('已停用');
+      if (!state.enabled) return t('未启用');
       return t(spec.desc);
     }
     if (this.isBzDomainEntry(entry)) {
       if (!this.bzState) return '';
       if (!isCompanionHealthy(this.bzState)) return t('未安装');
-      if (!this.bzState.enabled) return t('已停用');
+      if (!this.bzState.enabled) return t('未启用');
     }
     if (entry.hideDesc) return '';
-    /* 目标没了：先说「失效」，别让人点了才知道 */
-    if (!this.targetAlive(entry)) return t('失效');
+    /* 目标没了：先说「已失效」，别让人点了才知道 */
+    if (!this.targetAlive(entry)) return t('已失效');
     const desc = (entry.desc || '').trim();
     if (desc) return desc;
     return badgeOfTarget(entry);
   }
 
-  /** 徽章状态色：未安装琥珀 / 已停用灰；其余内容入口不着色 */
+  /** 该入口对应的插件是不是半装（目录在、manifest 坏了）：徽章仍是未安装，悬停换成重新安装 */
+  private entryBroken(entry: BzHomeEntry): boolean {
+    if (companionOf(entry.id)) return this.companionStates.get(entry.id)?.broken === true;
+    if (this.isBzDomainEntry(entry)) return this.bzState?.broken === true;
+    return false;
+  }
+
+  /** 徽章状态色：未安装琥珀 / 未启用灰 / 自定义入口失效灰；其余内容入口不着色 */
   private badgeKind(entry: BzHomeEntry): BadgeKind {
     if (companionOf(entry.id)) {
       const state = this.companionStates.get(entry.id);
@@ -2033,14 +2055,17 @@ export default class BzHomePlugin extends Plugin {
       if (!this.bzState.enabled) return 'off';
       return this.targetAlive(entry) ? undefined : 'off';
     }
-    return this.targetAlive(entry) ? undefined : 'off';
+    if (this.targetAlive(entry)) return undefined;
+    // 自定义入口的笔记被删 / 改名：不是「未启用」，点击弹修复窗（删掉 / 重新指定）
+    return this.isCustomEntry(entry.id) ? 'dead' : 'off';
   }
 
   /** hover 行时徽章换成的下一步文案 */
   private badgeAction(entry: BzHomeEntry): string | undefined {
     const kind = this.badgeKind(entry);
-    if (kind === 'warn') return t('点击安装 →');
+    if (kind === 'warn') return this.entryBroken(entry) ? t('点击重新安装 →') : t('点击安装 →');
     if (kind === 'off') return t('点击启用 →');
+    if (kind === 'dead') return t('点击修复 →');
     return undefined;
   }
 
@@ -2475,6 +2500,72 @@ export default class BzHomePlugin extends Plugin {
     }
   }
 
+  /** 入口列顶提示条：bz 本体没装 / 没启用时给一条直达安装或启用的入口（配套三件套缺不触发） */
+  private entryNotice(): PanelNotice | null {
+    const st = this.bzState;
+    if (!st) return null;
+    const n = Object.keys(KNOWN_ENTRIES).length;
+    if (!isCompanionHealthy(st)) {
+      return {
+        kind: 'missing',
+        title: t('bz 还没装'),
+        desc: t('装好 bz 后，{n} 个功能入口会亮起来', { n }),
+        action: t('安装 bz'),
+      };
+    }
+    if (!st.enabled) {
+      return {
+        kind: 'disabled',
+        title: t('bz 未启用'),
+        desc: t('启用后，{n} 个功能入口就能用', { n }),
+        action: t('启用 bz'),
+      };
+    }
+    return null;
+  }
+
+  /** 点提示条：没装 → bz 安装窗（装完留在原地）；未启用 → 启用 bz 并刷新入口 */
+  private async entryNoticeAction(): Promise<void> {
+    if (this.enabling.has('__bz-notice__')) return;
+    this.enabling.add('__bz-notice__');
+    try {
+      const spec = BZ_PLUGIN;
+      let state: CompanionState;
+      try {
+        state = await readCompanionState(this.app, spec);
+        this.bzState = state;
+      } catch {
+        state = this.bzState ?? { id: spec.id, dir: '', installed: false, version: '', enabled: false, broken: false };
+      }
+      if (!isCompanionHealthy(state)) {
+        new CompanionInstallModal({
+          app: this.app,
+          spec,
+          broken: state.broken,
+          stay: true,
+          onInstalled: async () => {
+            this.companionRefreshAt = 0;
+            await this.refreshCompanions();
+            new Notice(t('bz 已装好，{n} 个功能入口已亮起', { n: Object.keys(KNOWN_ENTRIES).length }));
+          },
+        }).open();
+        return;
+      }
+      if (!state.enabled) {
+        const ok = await enableCompanion(this.app, spec);
+        if (!ok) {
+          new Notice(t('{name} 已安装，但没能自动启用：到「设置 → 第三方插件」里启用', { name: spec.name }));
+          return;
+        }
+        this.companionRefreshAt = 0;
+        await this.refreshCompanions();
+        new Notice(t('已启用 bz'));
+      }
+    } finally {
+      this.enabling.delete('__bz-notice__');
+    }
+  }
+
   /** 读三个插件的本机状态（读盘失败保持现状，点入口时会 fresh 重查） */
   private async refreshCompanions(): Promise<void> {
     await Promise.all(COMPANIONS.map(async (spec) => {
@@ -2574,11 +2665,21 @@ export default class BzHomePlugin extends Plugin {
     const loaded = !!(this.app as unknown as { plugins?: { plugins?: Record<string, unknown> } })
       .plugins?.plugins?.[spec.id];
     if (!state.enabled || !loaded) {
-      const ok = await enableCompanion(this.app, spec);
+      if (this.enabling.has(spec.id)) return;
+      this.enabling.add(spec.id);
+      this.refreshEntries();
+      let ok = false;
+      try {
+        ok = await enableCompanion(this.app, spec);
+      } finally {
+        this.enabling.delete(spec.id);
+        this.refreshEntries();
+      }
       if (!ok) {
         new Notice(t('{name} 已安装，但没能自动启用：到「设置 → 第三方插件」里启用', { name: spec.name }));
         return;
       }
+      new Notice(t('已启用「{name}」，正在打开…', { name: t(spec.entryName) }));
       void this.refreshCompanions();
     }
     await this.launchCompanion(spec);
@@ -2630,11 +2731,21 @@ export default class BzHomePlugin extends Plugin {
     const loaded = !!(this.app as unknown as { plugins?: { plugins?: Record<string, unknown> } })
       .plugins?.plugins?.[BZ_PLUGIN.id];
     if (!state.enabled || !loaded) {
-      const ok = await enableCompanion(this.app, BZ_PLUGIN);
+      if (this.enabling.has(entry.id)) return;
+      this.enabling.add(entry.id);
+      this.refreshEntries();
+      let ok = false;
+      try {
+        ok = await enableCompanion(this.app, BZ_PLUGIN);
+      } finally {
+        this.enabling.delete(entry.id);
+        this.refreshEntries();
+      }
       if (!ok) {
         new Notice(t('{name} 已安装，但没能自动启用：到「设置 → 第三方插件」里启用', { name: BZ_PLUGIN.name }));
         return;
       }
+      new Notice(t('已启用「{name}」，正在打开…', { name: entry.name }));
       void this.refreshCompanions();
       await this.launchBzDomain(entry);
       return;

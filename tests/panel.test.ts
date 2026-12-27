@@ -415,3 +415,118 @@ describe('头行形态与销毁', () => {
     expect(panel.get()).toBeNull();
   });
 });
+
+describe('入口面板空态与边界态', () => {
+  it('bz 没装 / 未启用时列顶出现提示条，点按钮走 noticeAction；就绪后收起', () => {
+    let notice: { kind: 'missing' | 'disabled'; title: string; desc: string; action: string } | null = {
+      kind: 'missing',
+      title: t('bz 还没装'),
+      desc: t('装好 bz 后，{n} 个功能入口会亮起来', { n: 16 }),
+      action: t('安装 bz'),
+    };
+    const noticeAction = vi.fn();
+    const { panel, root } = mount({ notice: () => notice, noticeAction });
+    const box = root.querySelector<HTMLElement>('[data-entry-notice]')!;
+    expect(box.hidden).toBe(false);
+    expect(box.querySelector('.bzhm-notice-main b')?.textContent).toBe('bz 还没装');
+    expect(box.querySelector('.bzhm-notice-main span')?.textContent).toContain('16 个功能入口会亮起来');
+    (box.querySelector('[data-notice-action]') as HTMLElement).click();
+    expect(noticeAction).toHaveBeenCalledTimes(1);
+
+    notice = { kind: 'disabled', title: t('bz 未启用'), desc: t('启用后，{n} 个功能入口就能用', { n: 16 }), action: t('启用 bz') };
+    panel.renderEntries();
+    expect(box.hidden).toBe(false);
+    expect(box.dataset.kind).toBe('disabled');
+    expect(box.querySelector('[data-notice-action]')?.textContent).toBe('启用 bz');
+
+    notice = null;
+    panel.renderEntries();
+    expect(box.hidden).toBe(true);
+    expect(box.textContent).toBe('');
+  });
+
+  it('入口全被副本隐藏时给「入口都被收起来了」，可一键恢复显示或添加入口', () => {
+    let hidden = true;
+    const resetEntries = vi.fn(() => { hidden = false; });
+    const add = vi.fn();
+    const { panel, root } = mount({
+      entries: () => (hidden ? [] : [entry('bz-reader', '读书')]),
+      entriesTotal: () => 19,
+      resetEntries,
+      add,
+    });
+    const empty = root.querySelector<HTMLElement>('.bzhm-empty--hidden')!;
+    expect(empty).toBeTruthy();
+    expect(empty.querySelector('.bzhm-empty-t')?.textContent).toBe('入口都被收起来了');
+    expect(empty.querySelector('.bzhm-empty-s')?.textContent).toBe('这个副本隐藏了全部 19 个入口');
+    const reset = empty.querySelector<HTMLElement>('[data-reset-entries]')!;
+    expect(reset.textContent).toBe('恢复显示 19 个入口');
+    reset.click();
+    expect(resetEntries).toHaveBeenCalledTimes(1);
+
+    const gridIcon = root.querySelector('.bzhm-empty--hidden .bzhm-empty-ic svg');
+    expect(gridIcon).toBeTruthy();
+
+    panel.renderEntries();
+    expect(root.querySelector('.bzhm-empty--hidden')).toBeNull();
+    expect(root.querySelectorAll('.bzhm-erow')).toHaveLength(1);
+
+    hidden = true;
+    panel.renderEntries();
+    (root.querySelector('.bzhm-empty--hidden [data-add]') as HTMLElement).click();
+    expect(add).toHaveBeenCalledWith(root.querySelector('.bzhm-panel'));
+  });
+
+  it('真正一个入口都没有（总数为 0）时仍显示「还没有入口」', () => {
+    const { root } = mount({ entries: () => [], entriesTotal: () => 0 });
+    expect(root.querySelector('.bzhm-empty--hidden')).toBeNull();
+    expect(root.querySelector('.bzhm-empty-t')?.textContent).toBe(t('还没有入口'));
+    expect(root.querySelector('[data-reset-entries]')).toBeNull();
+  });
+
+  it('启用过渡：行尾换「启用中…」并防连点，结束后恢复原徽章', () => {
+    let busy = false;
+    const run = vi.fn();
+    const { panel, root } = mount({
+      run,
+      busy: () => busy,
+      badge: () => '未启用',
+      badgeKind: () => 'off',
+      badgeAction: () => '点击启用 →',
+    });
+    const row = root.querySelector<HTMLElement>('.bzhm-erow')!;
+    expect(row.querySelector('.bzhm-ect-badge')?.textContent).toBe('未启用');
+
+    busy = true;
+    panel.renderEntries();
+    expect(row.classList.contains('bzhm-erow--busy')).toBe(true);
+    expect(row.getAttribute('aria-busy')).toBe('true');
+    expect(row.querySelector('.bzhm-ect-busy')?.textContent).toBe('启用中…');
+    expect(row.querySelector('.bzhm-ect-badge')).toBeNull();
+    row.click();
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(run).not.toHaveBeenCalled();
+
+    busy = false;
+    panel.renderEntries();
+    expect(row.classList.contains('bzhm-erow--busy')).toBe(false);
+    expect(row.hasAttribute('aria-busy')).toBe(false);
+    expect(row.querySelector('.bzhm-ect-badge')?.textContent).toBe('未启用');
+    row.click();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('失效的自定义入口：徽章标「已失效」、悬停「点击修复 →」，行带 dead 状态类', () => {
+    const e = entry('user:1', '周报模板', { owner: 'user' });
+    const { root } = mount({
+      entries: () => [e],
+      badge: () => '已失效',
+      badgeKind: () => 'dead',
+      badgeAction: () => '点击修复 →',
+    });
+    const row = root.querySelector<HTMLElement>('.bzhm-erow')!;
+    expect(row.querySelector('.bzhm-ect-badge')?.textContent).toBe('已失效');
+    expect(row.querySelector('.bzhm-ect-act')?.textContent).toBe('点击修复 →');
+    expect(row.querySelector('.bzhm-ect')?.classList.contains('bzhm-ect--dead')).toBe(true);
+  });
+});

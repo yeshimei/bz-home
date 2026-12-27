@@ -392,6 +392,8 @@ button.bzhm-wb-preset-card {
   overflow-wrap: anywhere;
 }
 
+.bzhm-wb-state-btn { margin-top: 2px; }
+
 .bzhm-wb-empty {
   grid-column: 1 / -1;
   display: flex;
@@ -399,8 +401,8 @@ button.bzhm-wb-preset-card {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 36px 16px;
+  gap: 8px;
+  padding: 20px 16px 18px;
   border: 1px dashed var(--wb-line-strong);
   border-radius: 14px;
   text-align: center;
@@ -1114,15 +1116,39 @@ button.bzhm-wb-pick-add {
   white-space: nowrap;
 }
 
+.bzhm-wb-pick-tab .bzhm-wb-pick-st { margin-left: 1px; }
+.bzhm-wb-pick-st {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--wb-sans);
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.bzhm-wb-pick-st.is-missing { color: var(--wb-amber); background: color-mix(in srgb, var(--wb-amber) 14%, transparent); }
+.bzhm-wb-pick-st.is-disabled { color: var(--wb-dim); background: var(--wb-bg2); }
+
 .bzhm-wb-pick-empty {
   grid-column: 1 / -1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 48px 0;
+  gap: 6px;
+  padding: 48px 12px;
   color: var(--wb-dim);
+  font-family: var(--wb-sans);
   font-size: 12.5px;
+  text-align: center;
 }
+
+.bzhm-wb-pick-empty-ic { display: flex; color: var(--wb-dim); }
+.bzhm-wb-pick-empty-t { font-size: 13px; font-weight: 600; color: var(--wb-ink); }
+.bzhm-wb-pick-empty-s { font-size: 11.5px; color: var(--wb-dim); }
+.bzhm-wb-pick-empty button.bzhm-wb-btn { margin-top: 4px; }
 
 /* ---------------- 放大查看 ---------------- */
 
@@ -2514,8 +2540,8 @@ input.bzhm-wb-inp {
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 22px 20px 24px;
+  gap: 12px;
+  padding: 16px 18px 16px;
   border: 1px solid var(--wb-line);
   border-radius: 14px;
   background: var(--wb-card);
@@ -2524,15 +2550,15 @@ input.bzhm-wb-inp {
 .bzhm-wb-onboard-h { display: flex; flex-direction: column; gap: 5px; }
 .bzhm-wb-onboard-t { font-family: var(--wb-sans); font-size: 18px; font-weight: 600; color: var(--wb-ink); }
 .bzhm-wb-onboard-s { font-size: 12.5px; color: var(--wb-dim); }
-.bzhm-wb-preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.bzhm-wb-preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
 
 button.bzhm-wb-preset-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  min-height: 106px;
-  padding: 12px 13px;
+  gap: 5px;
+  min-height: 98px;
+  padding: 10px 12px;
   border: 1px solid var(--wb-line);
   border-radius: 10px;
   background: var(--wb-bg);
@@ -2545,15 +2571,119 @@ button.bzhm-wb-preset-card {
 
 button.bzhm-wb-preset-card:hover { background: var(--wb-bg2); border-color: var(--wb-line-strong); }
 button.bzhm-wb-preset-card.is-on { border-color: var(--wb-accent); background: var(--wb-accent-soft); }
-.bzhm-wb-preset-t { font-size: 13.5px; font-weight: 600; color: var(--wb-ink); }
+.bzhm-wb-preset-t { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--wb-ink); }
+.bzhm-wb-preset-new { padding: 1px 5px; border-radius: 4px; font-size: 9.5px; font-weight: 500; line-height: 1.4; color: var(--wb-accent2); background: var(--wb-accent-soft); }
 .bzhm-wb-preset-d { flex: 1 1 auto; font-size: 11.5px; line-height: 1.45; color: var(--wb-dim); white-space: normal; }
-.bzhm-wb-preset-ft { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px; flex-wrap: nowrap; font-size: 10.5px; }
+.bzhm-wb-preset-ft { display: flex; align-items: flex-start; justify-content: space-between; width: 100%; gap: 8px; flex-wrap: nowrap; font-size: 10.5px; }
 .bzhm-wb-preset-n { flex: none; white-space: nowrap; color: var(--wb-dim); font-variant-numeric: tabular-nums; }
 .bzhm-wb-preset-ready { color: var(--wb-green); white-space: nowrap; }
-.bzhm-wb-preset-need { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wb-amber); }
-.bzhm-wb-onboard-ft { display: flex; justify-content: flex-end; }
+.bzhm-wb-preset-need { min-width: 0; white-space: normal; line-height: 1.4; color: var(--wb-amber); }
+.bzhm-wb-onboard-ft { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .bzhm-wb-empty-s { font-size: 12px; color: var(--wb-dim); }
+.bzhm-wb-empty-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--wb-accent-soft); color: var(--wb-accent2); margin-bottom: 2px; }
 .bzhm-wb-empty-presets { width: 100%; max-width: 880px; }
+.bzhm-wb-empty-ft { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 2px; }
+
+/* 插件状态条 / 汇总条：首次进入与空工作台里是中性纸面卡，有卡时置顶并带琥珀底 */
+.bzhm-wb-plugstrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: 10px;
+  background: var(--wb-bg);
+  font-family: var(--wb-sans);
+  font-size: 11.5px;
+}
+
+.bzhm-wb-plugstrip[hidden] { display: none; }
+.bzhm-wb > .bzhm-wb-plugstrip {
+  flex: none;
+  margin: 0 2px 10px;
+  border-color: color-mix(in srgb, var(--wb-amber) 30%, var(--wb-line));
+  background: color-mix(in srgb, var(--wb-amber) 10%, var(--wb-card));
+}
+.bzhm-wb-onboard .bzhm-wb-plugstrip,
+.bzhm-wb-empty .bzhm-wb-plugstrip { width: 100%; margin: 0; }
+.bzhm-wb-plugstrip-lead,
+.bzhm-wb-strip-t { color: var(--wb-ink2); margin-right: 2px; }
+.bzhm-wb-strip-t { font-weight: 500; }
+.bzhm-wb-strip-ic { display: inline-flex; flex: none; color: var(--wb-amber); }
+.bzhm-wb-strip-ic svg { width: 14px; height: 14px; }
+
+button.bzhm-wb-plug {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--wb-line);
+  border-radius: 999px;
+  background: var(--wb-card);
+  color: var(--wb-ink);
+  font-family: var(--wb-sans);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+button.bzhm-wb-plug:hover { border-color: var(--wb-line-strong); background: var(--wb-bg2); }
+.bzhm-wb-plug em { font-style: normal; color: var(--wb-dim); }
+.bzhm-wb-plug.is-missing em { color: var(--wb-amber); }
+.bzhm-wb-pdot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--wb-dim); }
+.bzhm-wb-pdot.is-missing { background: transparent; border: 1px dashed var(--wb-amber); }
+.bzhm-wb-pdot.is-off { background: color-mix(in srgb, var(--wb-dim) 55%, transparent); }
+
+/* 整套卡都被缺插件 / 未启用挡住 */
+.bzhm-wb-blocked {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 18px 22px;
+  border: 1px solid var(--wb-line);
+  border-radius: 14px;
+  background: var(--wb-card);
+  text-align: center;
+}
+
+.bzhm-wb-blocked .bzhm-wb-need-ic { width: 38px; height: 38px; }
+.bzhm-wb-blocked-t { font-family: var(--wb-serif); font-size: 16px; font-weight: 600; color: var(--wb-ink); }
+.bzhm-wb-blocked-s { max-width: 460px; font-family: var(--wb-sans); font-size: 12px; line-height: 1.55; color: var(--wb-dim); }
+.bzhm-wb-blocked-list { display: flex; flex-direction: column; gap: 5px; width: 100%; max-width: 380px; margin: 8px 0 2px; text-align: left; }
+.bzhm-wb-blocked-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--wb-line2);
+  border-radius: 8px;
+  background: var(--wb-bg);
+  font-family: var(--wb-sans);
+  font-size: 12px;
+}
+.bzhm-wb-blocked-row b { font-weight: 500; color: var(--wb-ink); }
+.bzhm-wb-blocked-row em { font-style: normal; font-size: 11px; color: var(--wb-dim); }
+.bzhm-wb-blocked-row button.bzhm-wb-need-btn { margin: 0 0 0 auto; height: 22px; padding: 0 9px; }
+.bzhm-wb-blocked-ft { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+
+/* 读取失败（插件在、数据坏了）：红色提示 + 重试 */
+.bzhm-wb-err .bzhm-wb-need-ic { background: color-mix(in srgb, var(--wb-red) 14%, transparent); color: var(--wb-red); }
+.bzhm-wb-err .bzhm-wb-need-s {
+  max-width: 90%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bzhm-wb-err button.bzhm-wb-need-btn { display: inline-flex; align-items: center; gap: 4px; }
 
 /* 缺插件 / 已装未启用 */
 .bzhm-wb-need {

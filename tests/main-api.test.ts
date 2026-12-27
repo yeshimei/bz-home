@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __notices } from 'obsidian';
 import BzHomePlugin from '../src/main';
 
 function makeApp() {
@@ -33,7 +34,12 @@ function makeApp() {
       executeCommandById: vi.fn(),
       removeCommand: vi.fn(),
     },
-    plugins: { enabledPlugins: new Set<string>(), manifests: {} },
+    plugins: {
+      enabledPlugins: new Set<string>(),
+      manifests: {} as Record<string, { version?: string; dir?: string }>,
+      plugins: {} as Record<string, unknown>,
+      enablePluginAndSave: undefined as ((id: string) => Promise<void>) | undefined,
+    },
   };
 }
 
@@ -53,6 +59,8 @@ async function boot(over: Record<string, unknown> = {}) {
   plugins.push(plugin);
   return { app, plugin };
 }
+
+beforeEach(() => { __notices.length = 0; });
 
 afterEach(() => {
   while (plugins.length) {
@@ -252,5 +260,71 @@ describe('自定义入口', () => {
     expect(plugin.orderedEntries().filter((e) => ids.includes(e.id)).map((e) => e.id)).toEqual(ids);
     plugin.reorderEntries([ids[1], ids[0]]);
     expect(plugin.getData().entryOrder?.slice(0, 2)).toEqual([ids[1], ids[0]]);
+  });
+});
+
+describe('入口提示条（bz 没装 / 未启用）', () => {
+  type Priv = {
+    refreshCompanions(): Promise<void>;
+    entryNotice(): { kind: string; title: string; desc: string; action: string } | null;
+    entryNoticeAction(): Promise<void>;
+  };
+
+  it('bz 没装时提示安装，点提示条弹出 bz 安装窗', async () => {
+    const { plugin } = await boot();
+    const p = plugin as unknown as Priv;
+    expect(p.entryNotice()).toBeNull();
+    await p.refreshCompanions();
+    const notice = p.entryNotice()!;
+    expect(notice.kind).toBe('missing');
+    expect(notice.title).toBe('bz 还没装');
+    expect(notice.desc).toBe('装好 bz 后，16 个功能入口会亮起来');
+    expect(notice.action).toBe('安装 bz');
+    await p.entryNoticeAction();
+    await vi.waitFor(() => expect(document.querySelector('.bzhm-host-ext')).not.toBeNull());
+    expect(document.querySelector('.bzhm-host-ext-title')?.textContent).toBe('bz');
+  });
+
+  it('bz 装了没启用时提示启用，点一下启用并刷新入口', async () => {
+    const { app, plugin } = await boot();
+    const p = plugin as unknown as Priv;
+    app.plugins.manifests['bz'] = { version: '1.44.11' };
+    app.vault.adapter.read.mockImplementation(async (path: string) =>
+      path.endsWith('/bz/manifest.json') ? JSON.stringify({ id: 'bz', version: '1.44.11' }) : '');
+    app.plugins.enablePluginAndSave = vi.fn(async (id: string) => {
+      app.plugins.plugins[id] = {};
+      app.plugins.enabledPlugins.add(id);
+    });
+    await p.refreshCompanions();
+    const notice = p.entryNotice()!;
+    expect(notice.kind).toBe('disabled');
+    expect(notice.title).toBe('bz 未启用');
+    expect(notice.desc).toBe('启用后，16 个功能入口就能用');
+    expect(notice.action).toBe('启用 bz');
+    await p.entryNoticeAction();
+    expect(app.plugins.enablePluginAndSave).toHaveBeenCalledWith('bz');
+    expect(__notices.some((n) => n.message === '已启用 bz')).toBe(true);
+    expect(p.entryNotice()).toBeNull();
+  });
+
+  it('bz 已启用后不再有提示条；启用失败给出到设置里启用的提示', async () => {
+    const { app, plugin } = await boot();
+    const p = plugin as unknown as Priv;
+    app.plugins.manifests['bz'] = { version: '1.44.11' };
+    app.plugins.enabledPlugins.add('bz');
+    app.plugins.plugins['bz'] = {};
+    app.vault.adapter.read.mockImplementation(async (path: string) =>
+      path.endsWith('/bz/manifest.json') ? JSON.stringify({ id: 'bz', version: '1.44.11' }) : '');
+    await p.refreshCompanions();
+    expect(p.entryNotice()).toBeNull();
+
+    const second = await boot();
+    second.app.plugins.manifests['bz'] = { version: '1.44.11' };
+    second.app.vault.adapter.read.mockImplementation(async (path: string) =>
+      path.endsWith('/bz/manifest.json') ? JSON.stringify({ id: 'bz', version: '1.44.11' }) : '');
+    second.app.plugins.enablePluginAndSave = vi.fn(async () => {});
+    await (second.plugin as unknown as Priv).refreshCompanions();
+    await (second.plugin as unknown as Priv).entryNoticeAction();
+    expect(__notices.some((n) => n.message.includes('没能自动启用'))).toBe(true);
   });
 });

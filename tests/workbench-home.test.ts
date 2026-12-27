@@ -558,6 +558,28 @@ describe('home-pomodoro', () => {
     ...patch,
   });
 
+  it('bz 未装 / 未启用时降级态带一键安装 / 启用按钮', () => {
+    const h = harness(defOf('home-todo'), makeData());
+    h.ctx.companionStatus = () => 'missing';
+    defOf('home-todo').mount(h.ctx);
+    expect(h.el.textContent).toContain('待办未接入');
+    expect(h.el.textContent).toContain('安装 bz 后与备忘录联动');
+    const installBtn = h.el.querySelector<HTMLElement>('[data-wb-plug="bz"]')!;
+    expect(installBtn.textContent).toBe('安装 bz');
+    expect(installBtn.dataset.wbPlugState).toBe('missing');
+
+    h.ctx.companionStatus = () => 'disabled';
+    defOf('home-pomodoro').mount(h.ctx);
+    expect(h.el.textContent).toContain('启用新版 bz 后与番茄钟联动');
+    const enableBtn = h.el.querySelector<HTMLElement>('[data-wb-plug="bz"]')!;
+    expect(enableBtn.textContent).toBe('启用 bz');
+    expect(enableBtn.dataset.wbPlugState).toBe('disabled');
+
+    defOf('home-note').mount(h.ctx);
+    expect(h.el.textContent).toContain('速记未接入');
+    expect(h.el.querySelector<HTMLElement>('[data-wb-plug="bz"]')?.textContent).toBe('启用 bz');
+  });
+
   it('bz 未接入时显示降级态，不提供假计时器', () => {
     const h = harness(defOf('home-pomodoro'), makeData());
     h.pomodoroLive.mockReturnValue(null);

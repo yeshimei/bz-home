@@ -132,17 +132,41 @@ describe('BZ 入口常驻', () => {
     expect(priv(plugin).badgeOf(reader)).toBe('未安装');
   });
 
-  it('装了 bz 但没启用时，标「已停用」、不灰、悬停提示点击启用', async () => {
+  it('装了 bz 但没启用时，标「未启用」、不灰、悬停提示点击启用', async () => {
     const { app, plugin } = await boot();
     app.plugins.manifests['bz'] = { version: '1.44.11' };
     app.vault.adapter.read.mockImplementation(async (p: string) =>
       p.endsWith('/bz/manifest.json') ? JSON.stringify({ id: 'bz', version: '1.44.11' }) : '');
     await priv(plugin).refreshCompanions();
     const diary = plugin.orderedEntries().find((e) => e.id === 'bz-diary-open')!;
-    expect(priv(plugin).badgeOf(diary)).toBe('已停用');
+    expect(priv(plugin).badgeOf(diary)).toBe('未启用');
     expect(priv(plugin).badgeKind(diary)).toBe('off');
     expect(priv(plugin).badgeAction(diary)).toBe('点击启用 →');
     expect(priv(plugin).isDim(diary)).toBe(false);
+  });
+
+  it('半装 bz（目录在、清单坏了）仍标「未安装」，悬停换成「点击重新安装 →」', async () => {
+    const { app, plugin } = await boot();
+    app.vault.adapter.exists.mockImplementation(async (p: string) => p === '.obsidian/plugins/bz');
+    await priv(plugin).refreshCompanions();
+    const diary = plugin.orderedEntries().find((e) => e.id === 'bz-diary-open')!;
+    expect(priv(plugin).badgeOf(diary)).toBe('未安装');
+    expect(priv(plugin).badgeKind(diary)).toBe('warn');
+    expect(priv(plugin).badgeAction(diary)).toBe('点击重新安装 →');
+  });
+
+  it('指向已删笔记的自定义入口：标「已失效」、悬停「点击修复 →」，点它弹修复窗不执行', async () => {
+    const { app, plugin } = await boot();
+    expect(plugin.addEntryFromForm({ name: '周报模板', kind: 'file', path: '已删除.md' })).toBe(true);
+    const entry = plugin.getCustomEntries()[0];
+    expect(priv(plugin).badgeOf(entry)).toBe('已失效');
+    expect(priv(plugin).badgeKind(entry)).toBe('dead');
+    expect(priv(plugin).badgeAction(entry)).toBe('点击修复 →');
+    const openDead = vi.fn();
+    (plugin as unknown as { activeRuntime: () => unknown }).activeRuntime = () => ({ paper: { openDeadEntryDialog: openDead } });
+    await plugin.runEntry(entry, 'main');
+    expect(openDead).toHaveBeenCalledWith(entry.id);
+    expect(app.commands.executeCommandById).not.toHaveBeenCalled();
   });
 
   it('bz 已启用且命令在时，入口恢复正常（无状态字、不灰、日记本亮彩点）', async () => {

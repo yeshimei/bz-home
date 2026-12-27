@@ -34,6 +34,7 @@ import {
   layoutPreset,
   presetItems,
   applyPreset,
+  blankWorkbench,
   widgetSettingsOf,
   setWidgetSetting,
   resetWidgetSettings,
@@ -829,10 +830,10 @@ describe('组件设置（widgetSettings）', () => {
 });
 
 describe('默认布局预设（LAYOUT_PRESETS）', () => {
-  it('8 套预设：id 唯一、名称/说明齐全、每条组件都在 WIDGET_IDS 里且不重复', () => {
-    expect(LAYOUT_PRESETS).toHaveLength(8);
-    expect(new Set(LAYOUT_PRESETS.map((p) => p.id)).size).toBe(8);
-    expect(LAYOUT_PRESETS.map((p) => p.id)).toEqual(['classic', 'light', 'record', 'focus', 'allday', 'exam', 'ledger', 'bz-tools']);
+  it('9 套预设：id 唯一、名称/说明齐全、每条组件都在 WIDGET_IDS 里且不重复', () => {
+    expect(LAYOUT_PRESETS).toHaveLength(9);
+    expect(new Set(LAYOUT_PRESETS.map((p) => p.id)).size).toBe(9);
+    expect(LAYOUT_PRESETS.map((p) => p.id)).toEqual(['starter', 'classic', 'light', 'record', 'focus', 'allday', 'exam', 'ledger', 'bz-tools']);
     for (const p of LAYOUT_PRESETS) {
       expect(p.name, p.id).toBeTruthy();
       expect(p.desc, p.id).toBeTruthy();
@@ -881,6 +882,24 @@ describe('默认布局预设（LAYOUT_PRESETS）', () => {
     expect(applyPreset(cfg, 'nope')).toBe(cfg);
   });
 
+  it('starter 预设只用 bz home 自带组件，是唯一标「新增」的整套方案', () => {
+    const p = layoutPreset('starter')!;
+    expect(p.name).toBe('起步');
+    expect(p.isNew).toBe(true);
+    expect(p.items.every((x) => x.id.startsWith('home-'))).toBe(true);
+    expect(LAYOUT_PRESETS.filter((x) => x.isNew).map((x) => x.id)).toEqual(['starter']);
+  });
+
+  it('blankWorkbench：清空卡片并标记已过首次进入，其它编排不动', () => {
+    let cfg = defaultWorkbench();
+    cfg = setTrigger(cfg, 'ribbon', { mode: 'page' });
+    const next = blankWorkbench(cfg);
+    expect(next.items).toEqual([]);
+    expect(next.onboarded).toBe(true);
+    expect(next.triggers).toEqual(cfg.triggers);
+    expect(normalizeWorkbench(next)).toEqual(next);
+  });
+
   it('每套预设的组件至少覆盖一个新组件或 bz 组件（不是空壳换皮）', () => {
     const fresh = new Set([
       'reader-progress', 'reader-milestone', 'review-forecast', 'review-today', 'review-ratings',
@@ -888,8 +907,8 @@ describe('默认布局预设（LAYOUT_PRESETS）', () => {
       'bz-belongings', 'bz-cinema', 'bz-knowledge',
     ]);
     for (const p of LAYOUT_PRESETS) {
-      // classic 保留缺省，light 沿用原型轻装布局，其余至少含一个新组件
-      if (p.id === 'classic' || p.id === 'light') continue;
+      // classic 保留缺省，light 沿用原型轻装布局，starter 是纯自带组件的开箱方案，其余至少含一个新组件
+      if (p.id === 'classic' || p.id === 'light' || p.id === 'starter') continue;
       expect(p.items.some((x) => fresh.has(x.id)), p.id).toBe(true);
     }
   });

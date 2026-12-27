@@ -187,6 +187,82 @@ export class EntryDeleteDialog {
   };
 }
 
+/* ==================== 失效入口修复 ==================== */
+
+/** 自定义入口指向的笔记被删 / 改名：点击入口时弹窗，选「重新指定」或「删掉入口」 */
+export class EntryRepairDialog {
+  private layer: HTMLElement | null = null;
+  private onRetarget: (() => void) | null = null;
+  private onDelete: (() => void) | null = null;
+  private unbindMask: (() => void) | null = null;
+
+  open(name: string, opts: { onRetarget: () => void; onDelete: () => void }): void {
+    this.close();
+    this.onRetarget = opts.onRetarget;
+    this.onDelete = opts.onDelete;
+    const layer = createDiv({ cls: 'bzhm-mdl-layer' });
+    layer.setAttribute('data-bzhm-mdl', 'entry-repair');
+    setHtml(layer, `<div class="bzhm-mdl-card bzhm-mdl-card--entry-repair" role="dialog" aria-modal="true" aria-label="${t('这个入口打不开了')}">
+      <h3 class="bzhm-ee-repair-title">${t('这个入口打不开了')}</h3>
+      <p class="bzhm-ee-repair-desc">${t('「{name}」指向的笔记已经被删除或改名。可以重新指定一个目标，或者删掉它。', { name: esc(name) })}</p>
+      <div class="bzhm-ee-confirm-actions">
+        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--danger bzhm-ee-repair-del" data-ee-repair-del>${t('删掉入口')}</button>
+        <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-ee-repair-retarget>${t('重新指定')}</button>
+      </div>
+    </div>`);
+    document.body.appendChild(layer);
+    this.layer = layer;
+    layer.addEventListener('click', this.onClick);
+    this.unbindMask = bindMaskDismiss(layer, () => this.close());
+    document.addEventListener('keydown', this.onKey, true);
+    layer.querySelector<HTMLElement>('[data-ee-repair-retarget]')?.focus();
+  }
+
+  close(): void {
+    if (!this.layer) return;
+    this.layer.removeEventListener('click', this.onClick);
+    this.unbindMask?.();
+    this.unbindMask = null;
+    document.removeEventListener('keydown', this.onKey, true);
+    this.layer.remove();
+    this.layer = null;
+    this.onRetarget = null;
+    this.onDelete = null;
+  }
+
+  private onClick = (evt: MouseEvent): void => {
+    const target = evt.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('[data-ee-repair-retarget]')) {
+      const run = this.onRetarget;
+      this.close();
+      run?.();
+      return;
+    }
+    if (target.closest('[data-ee-repair-del]')) {
+      const run = this.onDelete;
+      this.close();
+      run?.();
+    }
+  };
+
+  private onKey = (evt: KeyboardEvent): void => {
+    if (evt.key === 'Escape') {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.close();
+      return;
+    }
+    if (evt.key !== 'Tab' || !this.layer) return;
+    const items = Array.from(this.layer.querySelectorAll<HTMLElement>('[data-ee-repair-del], [data-ee-repair-retarget]'));
+    if (!items.length) return;
+    evt.preventDefault();
+    const idx = items.indexOf(document.activeElement as HTMLElement);
+    const step = evt.shiftKey ? -1 : 1;
+    items[(idx + step + items.length) % items.length]?.focus();
+  };
+}
+
 /* ==================== 编辑入口 ==================== */
 
 export class EntryEditOverlay {

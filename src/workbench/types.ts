@@ -528,6 +528,8 @@ export interface WidgetContext {
   rerender(): void;
   /** 本组件当前生效的设置（声明里的 default 与用户保存值合并后的结果） */
   settings: WidgetSettings;
+  /** 配套插件落位状态（home 自带但联动 bz 的组件用来区分未安装 / 未启用） */
+  companionStatus?(domain: Domain): 'ok' | 'disabled' | 'missing';
 }
 
 export interface WorkbenchWidgetDef {

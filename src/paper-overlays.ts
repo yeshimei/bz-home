@@ -8,7 +8,7 @@ import { App, Notice, setIcon } from 'obsidian';
 import type BzHomePlugin from './main';
 import { entryGlyphHtml, hasIcon, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
-import { EntryDeleteDialog, EntryEditOverlay, EntryRowMenu } from './entry-edit-overlay';
+import { EntryDeleteDialog, EntryEditOverlay, EntryRepairDialog, EntryRowMenu } from './entry-edit-overlay';
 import { aboutPageHTML, type AboutState, type AboutView, type PageLinks } from './pages';
 import { t } from './i18n';
 import { REPO_URL, RELEASES_URL, VIDEO_URL } from './data/plugin-update';
@@ -197,6 +197,7 @@ export class PaperOverlay {
   private entryMenu = new EntryRowMenu();
   private entryEdit: EntryEditOverlay | null = null;
   private entryDelete = new EntryDeleteDialog();
+  private entryRepair = new EntryRepairDialog();
   private copyMenu = new CopyRowMenu();
   private copyEdit: CopyEditOverlay | null = null;
   private longPressTimer = 0;
@@ -280,6 +281,7 @@ export class PaperOverlay {
     this.triggerEl = null;
     this.copyMenu.close();
     this.copyEdit?.close();
+    this.entryRepair.close();
     this.destroyLayer();
   }
 
@@ -335,6 +337,7 @@ export class PaperOverlay {
     this.cancelEntryLongPress();
     this.entryMenu.close();
     this.entryDelete.close();
+    this.entryRepair.close();
     this.entryEdit?.close();
     this.entryEdit = null;
     if (!this.layer) return;
@@ -528,6 +531,19 @@ export class PaperOverlay {
     this.entryDelete.open(name, () => {
       this.plugin.removeCustomEntry(entryId);
       this.renderSettings(true);
+    });
+  }
+
+  /** 入口面板点到失效的自定义入口：弹修复窗（删掉入口 / 重新指定） */
+  openDeadEntryDialog(entryId: string): void {
+    const entry = this.plugin.getEntry(entryId);
+    if (!entry || !this.plugin.isCustomEntry(entryId)) return;
+    this.entryRepair.open(entry.name, {
+      onRetarget: () => this.openEntryEdit(entryId),
+      onDelete: () => {
+        this.plugin.removeCustomEntry(entryId);
+        if (this.layer && this.mode === 'settings') this.renderSettings(true);
+      },
     });
   }
 
@@ -1403,7 +1419,7 @@ export class PaperOverlay {
     const rows = all.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const st = this.plugin.bzEntryStatus?.(e) ?? null;
-      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('已停用') : '';
+      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('未启用') : '';
       const sub = stateText || entrySubText(e);
       const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : '';
       const custom = e.owner === 'user';
@@ -1419,17 +1435,41 @@ export class PaperOverlay {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const color = e.color || '#6E56CF';
       const st = this.plugin.bzEntryStatus?.(e) ?? null;
-      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('已停用') : '';
+      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('未启用') : '';
       const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : '';
-      const tip = st === 'missing' ? t('未安装 · 点击安装') : st === 'disabled' ? t('已停用 · 点击启用并打开') : hidden ? t('点一下加回入口') : t('点一下从入口列收起');
+      const tip = st === 'missing' ? t('未安装 · 点击安装') : st === 'disabled' ? t('未启用 · 点击启用并打开') : hidden ? t('点一下加回入口') : t('点一下从入口列收起');
       return `<button type="button" class="bzhm-bz-chip${hidden ? ' is-off' : ''}${stateCls}" data-bz-chip="${escapeHtml(e.id)}" aria-pressed="${!hidden}" title="${escapeHtml(tip)}">`
         + `<span class="bzhm-bz-ic" style="color:${escapeHtml(color)};background:color-mix(in srgb, ${escapeHtml(color)} 11%, transparent)">${entryGlyphHtml(e, 15)}</span>`
         + `<span class="bzhm-bz-main"><span class="bzhm-bz-n">${escapeHtml(e.name)}</span>${stateText ? `<span class="bzhm-bz-st">${stateText}</span>` : ''}</span></button>`;
     }).join('');
+    // 专区标题右侧的状态汇总 + 虚线说明：只列非零项，全就绪时汇总写「全部就绪」、说明不出现
+    const bzCount = { ready: 0, missing: 0, disabled: 0 };
+    for (const e of bz) {
+      const st = this.plugin.bzEntryStatus?.(e) ?? 'ready';
+      if (st === 'missing') bzCount.missing += 1;
+      else if (st === 'disabled') bzCount.disabled += 1;
+      else bzCount.ready += 1;
+    }
+    const bzAllOk = bzCount.missing === 0 && bzCount.disabled === 0;
+    const bzSummary = bzAllOk
+      ? `<span class="bzhm-bz-sum-ok">${t('全部就绪')}</span>`
+      : [
+        bzCount.ready ? `<span>${t('已就绪 {n}', { n: bzCount.ready })}</span>` : '',
+        bzCount.missing ? `<span class="is-missing">${t('未安装 {n}', { n: bzCount.missing })}</span>` : '',
+        bzCount.disabled ? `<span class="is-disabled">${t('未启用 {n}', { n: bzCount.disabled })}</span>` : '',
+      ].filter(Boolean).join('<span class="bzhm-bz-sep">·</span>');
+    const bzHint = bzAllOk
+      ? ''
+      : bzCount.missing && bzCount.disabled
+        ? t('虚线的是还没装或没启用的插件：未安装点一下看怎么装，未启用点一下直接启用并打开。')
+        : bzCount.missing
+          ? t('虚线的是还没安装的插件，点一下看怎么装；装好后入口自己亮起来。')
+          : t('虚线的是已安装但还没启用的插件，点一下直接启用并打开。');
     return `<div class="bzhm-set-pane-head"><h4>${t('入口')}</h4></div>
       <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}${t('添加入口')}</button>
-      <div class="bzhm-set-group"><h5>${t('BZ 专区')} <span class="bzhm-set-h5cnt">${bz.length}</span></h5>
+      <div class="bzhm-set-group"><h5>${t('BZ 专区')} <span class="bzhm-set-h5cnt">${bz.length}</span>${bz.length ? `<span class="bzhm-bz-sum" data-bz-summary>${bzSummary}</span>` : ''}</h5>
         ${bz.length ? `<div class="bzhm-bz-grid">${bzChips}</div>` : `<p class="bzhm-set-note">${t('还没有装 BZ 系列插件。装好后它们的主入口会收在这里。')}</p>`}
+        ${bzHint ? `<p class="bzhm-bz-hint" data-bz-hint>${escapeHtml(bzHint)}</p>` : ''}
       </div>
       <div class="bzhm-set-sub"><h5>${t('全部入口')}</h5></div>
       <div class="bzhm-set-entries bzhm-noscroll">${rows || `<p class="bzhm-set-note">${t('还没有入口')}</p>`}</div>`;
@@ -2222,7 +2262,7 @@ export class PaperOverlay {
       const id = setRow.dataset.entryId || '';
       const entry = id ? this.plugin.getEntry(id) : undefined;
       const st = entry ? this.plugin.bzEntryStatus?.(entry) ?? null : null;
-      if (entry && st === 'missing') {
+      if (entry && (st === 'missing' || st === 'disabled')) {
         this.close();
         void this.plugin.runEntry(entry, this.copyId);
       }
@@ -2234,7 +2274,7 @@ export class PaperOverlay {
       if (id) {
         const entry = this.plugin.getEntry(id);
         const st = entry ? this.plugin.bzEntryStatus?.(entry) ?? null : null;
-        if (entry && st === 'missing') {
+        if (entry && (st === 'missing' || st === 'disabled')) {
           this.close();
           void this.plugin.runEntry(entry, this.copyId);
           return;

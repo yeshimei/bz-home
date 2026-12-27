@@ -42,17 +42,35 @@ export type QuickKind = 'new' | 'search' | 'settings';
 /** 头行形态：周历（按天筛时间线）/ 日期牌 / 无头（并进入口标题行） */
 export type HeadStyle = 'week' | 'plate' | 'none';
 
-/** 行尾徽章的状态色：warn = 未安装（琥珀），off = 已停用（灰） */
-export type BadgeKind = 'warn' | 'off' | undefined;
+/** 行尾徽章的状态色：warn = 未安装（琥珀），off = 未启用（灰），dead = 目标已失效（灰） */
+export type BadgeKind = 'warn' | 'off' | 'dead' | undefined;
+
+/** 入口列顶提示条：bz 本体没装 / 没启用时，16 个功能入口不用逐条点 */
+export interface PanelNotice {
+  kind: 'missing' | 'disabled';
+  title: string;
+  desc: string;
+  action: string;
+}
 
 export interface PanelApi {
   entries(): BzHomeEntry[];
   run(entry: BzHomeEntry): void;
+  /** 入口列顶提示条；不需要时返回 null */
+  notice?(): PanelNotice | null;
+  /** 点提示条按钮（安装 bz / 启用 bz） */
+  noticeAction?(): void;
+  /** 该入口是否正在启用中：行尾显示「启用中…」并防连点 */
+  busy?(entry: BzHomeEntry): boolean;
+  /** 入口总数（含本副本隐藏的）：空列时区分「全被收起」与「真的没有入口」 */
+  entriesTotal?(): number;
+  /** 一键恢复本副本被隐藏的全部入口 */
+  resetEntries?(): void;
   /** 行尾灰字：外部插件的安装状态优先于副题 */
   badge?(entry: BzHomeEntry): string;
   /** 该行是否灰化（外部插件没装好） */
   dim?(entry: BzHomeEntry): boolean;
-  /** 徽章状态色：未安装 / 已停用 */
+  /** 徽章状态色：未安装 / 未启用 / 已失效 */
   badgeKind?(entry: BzHomeEntry): BadgeKind;
   /** hover 行时徽章换成的下一步文案 */
   badgeAction?(entry: BzHomeEntry): string | undefined;
@@ -625,10 +643,12 @@ export class Panel {
     const prevScroll = list.scrollTop;
     const all = this.api.entries();
     const visible = all;
+    this.renderEntryNotice(root);
 
     if (!visible.length) {
       list.replaceChildren();
-      setHtml(list, this.emptyHtml());
+      const total = this.api.entriesTotal?.() ?? 0;
+      setHtml(list, total > 0 ? this.hiddenEntriesHtml(total) : this.emptyHtml());
       list.scrollTop = 0;
     } else {
       // 按 id keyed diff：已有的行原地更新，缺的补，多余的删，不再整段 innerHTML
@@ -665,6 +685,26 @@ export class Panel {
     const tabCnt = root.querySelector<HTMLElement>('[data-wb-tab-count="entries"]');
     if (tabCnt) tabCnt.textContent = pad2(visible.length);
     this.refreshScrollHint(list);
+  }
+
+  /** 入口列顶提示条：bz 本体没装 / 没启用时给一条直达安装或启用的入口；就绪时收起不占位 */
+  private renderEntryNotice(root: HTMLElement): void {
+    const box = root.querySelector<HTMLElement>('[data-entry-notice]');
+    if (!box) return;
+    const notice = this.api.notice?.() ?? null;
+    if (!notice) {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    box.hidden = false;
+    const ic = notice.kind === 'missing'
+      ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'
+      : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg>';
+    setHtml(box, `<span class="bzhm-notice-ic" aria-hidden="true">${ic}</span>`
+      + `<span class="bzhm-notice-main"><b>${escapeHtml(notice.title)}</b><span>${escapeHtml(notice.desc)}</span></span>`
+      + `<button type="button" class="bzhm-notice-btn" data-notice-action>${escapeHtml(notice.action)}</button>`);
+    box.dataset.kind = notice.kind;
   }
 
   /** 只重画时间线（后台按域汇入 / 打开记录 / 周历筛选变化） */
@@ -933,13 +973,17 @@ export class Panel {
 
   private updateRow(row: HTMLElement, e: BzHomeEntry): void {
     const dim = this.api.dim?.(e) === true;
+    const busy = this.api.busy?.(e) === true;
     const badge = this.api.badge?.(e) || '';
     const kind = this.api.badgeKind?.(e);
     const action = this.api.badgeAction?.(e);
-    const hot = this.api.hot?.(e) === true;
+    const hot = this.api.hot?.(e) === true && !busy;
     const color = e.color || 'var(--accent)';
 
     row.classList.toggle('bzhm-erow--dim', dim);
+    row.classList.toggle('bzhm-erow--busy', busy);
+    if (busy) row.setAttribute('aria-busy', 'true');
+    else row.removeAttribute('aria-busy');
     row.removeAttribute('title');
 
     const dot = row.querySelector<HTMLElement>('.bzhm-dot');
@@ -956,10 +1000,16 @@ export class Panel {
     if (ect) {
       ect.className = 'bzhm-ect'
         + (kind === 'warn' ? ' bzhm-ect--warn' : '')
-        + (kind === 'off' ? ' bzhm-ect--off' : '');
-      const badgeHtml = badge ? `<span class="bzhm-ect-badge">${escapeHtml(badge)}</span>` : '';
-      const actHtml = action ? `<span class="bzhm-ect-act">${escapeHtml(action)}</span>` : '';
-      setHtml(ect, badgeHtml + actHtml);
+        + (kind === 'off' ? ' bzhm-ect--off' : '')
+        + (kind === 'dead' ? ' bzhm-ect--dead' : '');
+      // 启用过渡：行尾换成「启用中…」，不显示徽章与悬停动作，防连点
+      if (busy) {
+        setHtml(ect, `<span class="bzhm-ect-busy">${t('启用中…')}</span>`);
+      } else {
+        const badgeHtml = badge ? `<span class="bzhm-ect-badge">${escapeHtml(badge)}</span>` : '';
+        const actHtml = action ? `<span class="bzhm-ect-act">${escapeHtml(action)}</span>` : '';
+        setHtml(ect, badgeHtml + actHtml);
+      }
     }
   }
 
@@ -974,6 +1024,20 @@ export class Panel {
       <span class="bzhm-empty-ic">${brand(20)}</span>
       <span class="bzhm-empty-t">${t('还没有入口')}</span>
       <button type="button" class="bzhm-empty-add" data-add>${t('添加第一个入口')}</button>
+    </div>`;
+  }
+
+  /** 入口全被本副本隐藏：说清收起了多少，给一键恢复 + 添加入口 */
+  private hiddenEntriesHtml(total: number): string {
+    const grid = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+    return `<div class="bzhm-empty bzhm-empty--hidden">
+      <span class="bzhm-empty-ic">${grid}</span>
+      <span class="bzhm-empty-t">${t('入口都被收起来了')}</span>
+      <span class="bzhm-empty-s">${t('这个副本隐藏了全部 {n} 个入口', { n: total })}</span>
+      <div class="bzhm-empty-acts">
+        <button type="button" class="bzhm-empty-add bzhm-empty-add--pri" data-reset-entries>${t('恢复显示 {n} 个入口', { n: total })}</button>
+        <button type="button" class="bzhm-empty-add" data-add>${t('添加入口')}</button>
+      </div>
     </div>`;
   }
 
@@ -1061,6 +1125,7 @@ export class Panel {
                 <button type="button" class="bzhm-icb bzhm-icb-sm" data-add aria-haspopup="dialog" aria-label="${t('添加入口')}">${icon('plus', 13)}</button>
               </div>
             </div>
+            <div class="bzhm-notice" data-entry-notice hidden></div>
             <div class="bzhm-entries bzhm-noscroll"></div>
             <div class="bzhm-meta">
               <span class="bzhm-live bzhm-live--off" data-meta-dot aria-hidden="true"></span>
@@ -1208,6 +1273,14 @@ export class Panel {
         if (panel) this.api.add?.(panel);
         return;
       }
+      if (target.closest('[data-reset-entries]')) {
+        this.api.resetEntries?.();
+        return;
+      }
+      if (target.closest('[data-notice-action]')) {
+        this.api.noticeAction?.();
+        return;
+      }
       if (target.closest('[data-wb-presets]')) {
         this.wbView?.openPresets();
         return;
@@ -1243,7 +1316,10 @@ export class Panel {
       if (!row) return;
       const id = row.dataset.entryId || '';
       const entry = this.api.entries().find((x) => x.id === id);
-      if (entry) this.api.run(entry);
+      if (!entry) return;
+      // 启用过渡中：忽略重复点击，避免连点重复走启用
+      if (this.api.busy?.(entry)) return;
+      this.api.run(entry);
     });
   }
 

@@ -351,7 +351,9 @@ describe('WorkbenchView 组件库（真实预览）', () => {
 
     input.value = '不存在的组件名xyz';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(layer().querySelector('.bzhm-wb-pick-empty')?.textContent).toContain('没有匹配的组件');
+    expect(layer().querySelector('.bzhm-wb-pick-empty')?.textContent).toContain('没有找到「不存在的组件名xyz」');
+    expect(layer().querySelector('.bzhm-wb-pick-empty')?.textContent).toContain('换个词试试，或看全部分类');
+    expect(layer().querySelector('[data-pick-clear]')).toBeTruthy();
   });
 
   it('点击添加：回写配置、磁贴变已添加、筛选与搜索状态保留', () => {
