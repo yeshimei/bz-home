@@ -670,7 +670,9 @@ export default class BzHomePlugin extends Plugin {
       '.bzhm-host-drop-zone', '.bzhm-host-drop-hint', '.bzhm-host-drop-wash', '.bzhm-host-motion-ghost',
       '.bzhm-host-host',
     ];
-    for (const sel of junk) document.querySelectorAll(sel).forEach((el) => el.remove());
+    /* 启动期整页扫描很贵：这批选择器合并成一条查询只走一遍 DOM，
+       以前逐个 querySelectorAll 要扫五十多遍。 */
+    document.querySelectorAll(junk.join(',')).forEach((el) => el.remove());
     const classes = ['bz-home-spot', 'bz-home-tab-glow', 'bz-home-view-content--tab',
       'bz-home-view-content--side', 'bz-home-host--drag-ghost', 'bz-home-host--dragging',
       'bz-home-trigger-enter--bottom', 'bz-home-trigger-enter--island',
@@ -683,7 +685,8 @@ export default class BzHomePlugin extends Plugin {
       'bzhm-host-trigger-enter--edge-left', 'bzhm-host-trigger-enter--edge-right',
       'bzhm-host-trigger-enter--ribbon', 'bzhm-host-trigger-enter--statusbar',
       'bzhm-host-trigger-enter--header'];
-    for (const cls of classes) document.querySelectorAll(`.${cls}`).forEach((el) => el.classList.remove(cls));
+    document.querySelectorAll(classes.map((cls) => `.${cls}`).join(','))
+      .forEach((el) => el.classList.remove(...classes));
     document.querySelectorAll('.workspace-leaf-content[data-type^="bz-home-view"]').forEach((el) => el.removeAttribute('data-type'));
   }
 
