@@ -102,7 +102,7 @@ describe('浮窗生命周期', () => {
     expect(host.isShown()).toBe(true);
   });
 
-  it('旧窄浮窗 + 工作台：显示时自动放宽到三栏规格 1320×820（托底旧记忆尺寸）', () => {
+  it('用户拖窄过的浮窗尺寸原样保留，不再抬回宽规格', () => {
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(900);
     const wbCfg = { pages: { float: { order: ['entries', 'timeline', 'workspace'], hidden: [] } } };
@@ -111,8 +111,8 @@ describe('浮窗生命周期', () => {
       getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: { w: 976, h: 728 } })),
     });
     host.showFloat();
-    expect(panel.panel.style.width).toBe('1320px');
-    expect(panel.panel.style.height).toBe('820px');
+    expect(panel.panel.style.width).toBe('976px');
+    expect(panel.panel.style.height).toBe('728px');
   });
 
   it('含工作台且没有记忆尺寸：首次浮窗也按三栏规格 1320×820', () => {
@@ -128,7 +128,7 @@ describe('浮窗生命周期', () => {
     expect(panel.panel.style.height).toBe('820px');
   });
 
-  it('阈值按外框减边框算：1181 仍不够三栏内容宽，1182 才保留', () => {
+  it('用户记忆的三栏阈值附近尺寸都按原值显示', () => {
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1600);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1000);
     const wbCfg = { pages: { float: { order: ['entries', 'timeline', 'workspace'], hidden: [] } } };
@@ -137,13 +137,7 @@ describe('浮窗生命周期', () => {
       getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: { w: 1181, h: 700 } })),
     });
     host.showFloat();
-    expect(panel.panel.style.width).toBe('1320px');
-    const second = makeHost({
-      workbenchConfig: vi.fn(() => wbCfg),
-      getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: { w: 1182, h: 700 } })),
-    });
-    second.host.showFloat();
-    expect(second.panel.panel.style.width).toBe('1182px');
+    expect(panel.panel.style.width).toBe('1181px');
   });
 
   it('已够三栏宽的记忆尺寸保持用户拖过的大小', () => {

@@ -433,9 +433,9 @@ export function resetItems(cfg: WorkbenchConfig): WorkbenchConfig {
 
 /* ---------------- 栅格几何 ---------------- */
 
-/** 工作台可用宽度 → 栅格列数（12 / 8 / 6 / 2 四档） */
+/** 工作台可用宽度 → 栅格列数（12 / 8 / 6 / 2 四档；8 列需 ≥600 才不至于把 3 栏卡挤到截字，更窄直接竖列满宽） */
 export function effCols(gridWidth: number): number {
-  return gridWidth >= 720 ? 12 : gridWidth >= 460 ? 8 : gridWidth >= 360 ? 6 : 2;
+  return gridWidth >= 720 ? 12 : gridWidth >= 600 ? 8 : gridWidth >= 360 ? 6 : 2;
 }
 
 /** 12 列下的 w 在 cols 列栅格里占几列；≤6 列时每张卡满宽，不截断 */

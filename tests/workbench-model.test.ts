@@ -562,11 +562,11 @@ describe('resetItems', () => {
 });
 
 describe('effCols', () => {
-  it('按宽度分四档：边界 359/360、459/460、719/720 与 ∞', () => {
+  it('按宽度分四档：边界 359/360、599/600、719/720 与 ∞', () => {
     expect(effCols(359)).toBe(2);
     expect(effCols(360)).toBe(6);
-    expect(effCols(459)).toBe(6);
-    expect(effCols(460)).toBe(8);
+    expect(effCols(599)).toBe(6);
+    expect(effCols(600)).toBe(8);
     expect(effCols(719)).toBe(8);
     expect(effCols(720)).toBe(12);
     expect(effCols(Number.POSITIVE_INFINITY)).toBe(12);

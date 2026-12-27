@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'obsidian';
-import { Panel, readPanelTab, writePanelTab, type PanelApi } from '../src/panel';
+import { Panel, readPanelTab, writePanelTab, resolvePanelNarrow, type PanelApi } from '../src/panel';
+import type { PageId } from '../src/workbench/types';
 import { t } from '../src/i18n';
 
 function entry(id: string, name: string, over: Record<string, unknown> = {}) {
@@ -371,6 +372,59 @@ describe('工作台页签记忆', () => {
     expect(readPanelTab()).toBe('workspace');
     writePanelTab('entries');
     expect(readPanelTab()).toBe('entries');
+  });
+});
+
+describe('浮窗宽度策略：桌面逐级降级 / 移动端标签切换', () => {
+  const three: PageId[] = ['entries', 'timeline', 'workspace'];
+
+  it('桌面宽屏与中宽（≥900）都保留右侧工作台三栏，不切标签也不把工作台移到底部', () => {
+    expect(resolvePanelNarrow(1180, three, false)).toEqual({
+      tabs: false, narrow: false, pages: three,
+    });
+    expect(resolvePanelNarrow(1100, three, false)).toEqual({
+      tabs: false, narrow: false, pages: three,
+    });
+    expect(resolvePanelNarrow(900, three, false)).toEqual({
+      tabs: false, narrow: false, pages: three,
+    });
+  });
+
+  it('再缩（<900）隐藏工作台，只剩入口 + 时间线', () => {
+    expect(resolvePanelNarrow(899, three, false)).toEqual({
+      tabs: false, narrow: false, pages: ['entries', 'timeline'],
+    });
+    expect(resolvePanelNarrow(760, three, false).pages).toEqual(['entries', 'timeline']);
+    expect(resolvePanelNarrow(759, three, false).narrow).toBe(true);
+  });
+
+  it('再缩到 560 以下隐藏时间线，只留入口', () => {
+    expect(resolvePanelNarrow(560, three, false).pages).toEqual(['entries', 'timeline']);
+    const s = resolvePanelNarrow(559, three, false);
+    expect(s.pages).toEqual(['entries']);
+    expect(s.narrow).toBe(true);
+  });
+
+  it('移动端三页始终用顶部标签切换，不按宽度走逐级降级', () => {
+    expect(resolvePanelNarrow(390, three, true)).toEqual({
+      tabs: true, narrow: false, pages: three,
+    });
+    expect(resolvePanelNarrow(1200, three, true)).toMatchObject({
+      tabs: true, pages: three,
+    });
+  });
+
+  it('没有工作台时保持两栏堆叠；隐藏入口时不会把时间线也藏掉', () => {
+    expect(resolvePanelNarrow(700, ['entries', 'timeline'], false)).toMatchObject({
+      tabs: false, narrow: true, pages: ['entries', 'timeline'],
+    });
+    expect(resolvePanelNarrow(500, ['workspace', 'timeline'], false).pages).toEqual(['timeline']);
+  });
+
+  it('宽度未测量（0）不切换任何模式，默认保留全部可见页', () => {
+    expect(resolvePanelNarrow(0, three, false)).toEqual({
+      tabs: false, narrow: false, pages: three,
+    });
   });
 });
 

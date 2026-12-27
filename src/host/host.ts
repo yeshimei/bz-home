@@ -28,7 +28,7 @@ import { TARGET_COLOR } from '../targets';
 import { IslandView } from '../surface/view';
 import { HomeView } from './view';
 import { setHtml } from '../ui/dom';
-import { THREE_COL_WIDTH, visiblePages } from '../workbench/model';
+import { visiblePages } from '../workbench/model';
 
 /**
  * 标签头拖拽守卫：模块级只装一次 window 捕获监听，多份副本共用一套；
@@ -541,21 +541,17 @@ export class HostManager {
     panel.style.removeProperty('height');
   }
 
-  /** 浮窗尺寸按视口收一下：桌面默认 840×600；含工作台时按三栏原型 1320×820（旧记忆尺寸
-      不足三栏宽时抬到这个规格，否则打开会退回标签切页而不是左中右三栏）。 */
+  /** 浮窗尺寸按视口收一下：桌面默认 840×600；首次使用且含工作台时按三栏原型 1320×820。
+      用户拖窄过的尺寸原样保留（窄宽由正文逐级降级接管，不再抬回宽规格）。 */
   private displayFloatSize(): { w: number; h: number } {
     // 移动端浮窗就是整屏：别把桌面存的 840×600 或内联尺寸带进来
     if (Platform.isMobile) return { w: window.innerWidth, h: window.innerHeight };
     const preset = this.plugin.sizePreset;
     const floatCfg = typeof this.plugin.workbenchConfig === 'function' ? this.plugin.workbenchConfig(this.copyId) : null;
     const withWb = floatCfg ? visiblePages(floatCfg, 'float').includes('workspace') : false;
-    // 三栏并排的最小内容宽来自模型常量；浮窗外框比内容左右各多 1px 边框
     const WB_FLOAT = { w: 1320, h: 820 };
     const stored = this.floatSize;
-    const fitsThreeCol = stored !== null && stored.w - 2 >= THREE_COL_WIDTH;
-    const base = withWb
-      ? (fitsThreeCol ? stored : WB_FLOAT)
-      : stored ?? (preset === '720' ? { w: 720, h: 520 } : { w: 840, h: 600 });
+    const base = stored ?? (withWb ? WB_FLOAT : (preset === '720' ? { w: 720, h: 520 } : { w: 840, h: 600 }));
     // 留出关闭/设置钮与右下 resize 把手的余量：左右各 24，上下 72
     const maxW = Math.max(300, window.innerWidth - 48);
     const maxH = Math.max(260, window.innerHeight - 72);

@@ -15,7 +15,7 @@ import { t, tn, locale } from './i18n';
 import { setHtml, replaceHtml } from './ui/dom';
 import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
 import type { PageId } from './workbench/types';
-import { PAGE_NAME, THREE_COL_WIDTH, singlePageFor, visiblePages } from './workbench/model';
+import { PAGE_NAME, singlePageFor, visiblePages } from './workbench/model';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -229,6 +229,44 @@ const TAB_KEY = 'bzhm-host-panel-tab';
 const DEFAULT_SPLIT = 0.46;
 /** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
 const NARROW_WIDTH = 760;
+/** 桌面浮窗含工作台：右侧工作台栏一直保留到再窄于此处才隐藏（宽度期间网格自己收成竖列） */
+const WB_HIDE_WIDTH = 900;
+/** 只剩入口 + 时间线后再窄到此处隐藏时间线（与样式表 559px 容器查询对齐） */
+const ENTRIES_ONLY_WIDTH = 560;
+
+export interface PanelNarrowState {
+  tabs: boolean;
+  narrow: boolean;
+  pages: PageId[];
+}
+
+/**
+ * 浮窗正文宽度策略（纯函数，方便单测）：
+ * - 移动端含工作台且不止一页：不按宽度切布局，始终三页标签切换；
+ * - 桌面端含工作台且不止一页：右侧工作台栏常驻，随面板变窄由工作台网格自然收成竖列；
+ *   正文窄于 900 才隐藏工作台；
+ *   只剩入口 + 时间线后再窄于 560 隐藏时间线，只留入口；
+ * - 其余（入口 + 时间线）：<760 纵向堆叠。
+ */
+export function resolvePanelNarrow(width: number, pages: readonly PageId[], mobile: boolean): PanelNarrowState {
+  const all = [...pages];
+  const three = all.includes('workspace') && all.length > 1;
+  if (width <= 0) return { tabs: false, narrow: false, pages: all };
+  if (mobile) {
+    const tabs = three;
+    return { tabs, narrow: !tabs && width < NARROW_WIDTH, pages: all };
+  }
+  let effective = all;
+  if (three && width < WB_HIDE_WIDTH) {
+    const rest = all.filter((p) => p !== 'workspace');
+    if (rest.length) effective = rest;
+  }
+  if (width < ENTRIES_ONLY_WIDTH && effective.includes('entries') && effective.includes('timeline')) {
+    effective = effective.filter((p) => p !== 'timeline');
+  }
+  const narrow = width < NARROW_WIDTH;
+  return { tabs: false, narrow, pages: effective };
+}
 
 function initialSplit(): number {
   try {
@@ -366,7 +404,7 @@ export class Panel {
     return root;
   }
 
-  /** 观察面板正文宽度：驱动窄宽三页切换条 / 两栏堆叠 */
+  /** 观察面板正文宽度：驱动桌面逐级降级（藏工作台 → 藏时间线）/ 移动端三页切换条 / 两栏堆叠 */
   private observeBody(): void {
     this.bodyRO?.disconnect();
     this.bodyRO = null;
@@ -378,23 +416,24 @@ export class Panel {
   }
 
   /**
-   * 宽度策略：
-   * - 浮窗含工作台且不止一页：内容宽 < TRI_WIDTH → 顶部三页切换条 + 单页全宽（默认工作台）；够宽才三栏
-   * - 其余（浮窗只有入口 + 时间线）：内宽 < NARROW_WIDTH 纵向堆叠
-   * - 标签页（全宽画布）与左右栏页 / 贴边：不参与
+   * 宽度策略见 resolvePanelNarrow：
+   * - 移动端含工作台且不止一页：顶部三页切换条 + 单页全宽（默认工作台）；
+   * - 桌面端含工作台且不止一页：右侧工作台栏随面板变窄自然收成竖列 → 隐藏工作台 → 隐藏时间线只留入口，不切标签页；
+   * - 其余（浮窗只有入口 + 时间线）：内宽 < NARROW_WIDTH 纵向堆叠。
    */
   private syncNarrow(): void {
     const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
     if (!body) return;
     const w = body.clientWidth;
-    const pages = this.pages;
-    const three = pages.includes('workspace') && pages.length > 1;
-    const tabsMode = three && w > 0 && w < THREE_COL_WIDTH;
-    body.classList.toggle('bzhm-p-body--tabs', tabsMode);
-    body.classList.toggle('bzhm-p-body--narrow', !three && w > 0 && w < NARROW_WIDTH);
-    if (tabsMode) {
-      if (!pages.includes(this.activeTab)) {
-        this.activeTab = pages.includes('workspace') ? 'workspace' : pages[0];
+    const prevPages = body.dataset.pages ?? '';
+    const state = resolvePanelNarrow(w, this.pages, Platform.isMobile);
+    body.classList.toggle('bzhm-p-body--tabs', state.tabs);
+    body.classList.toggle('bzhm-p-body--narrow', state.narrow);
+    const nextPages = state.pages.join(' ');
+    if (nextPages !== prevPages) body.dataset.pages = nextPages;
+    if (state.tabs) {
+      if (!this.pages.includes(this.activeTab)) {
+        this.activeTab = this.pages.includes('workspace') ? 'workspace' : this.pages[0];
       }
       body.dataset.active = this.activeTab;
     } else {
