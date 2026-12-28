@@ -266,6 +266,11 @@ function normOrder(raw: unknown, fallback: PageOrder, allowed: readonly PageId[]
   return { order, hidden };
 }
 
+/** 全新首次进入：与经典缺省同一套卡，但先让用户从内置方案里选一套 */
+export function freshWorkbench(): WorkbenchConfig {
+  return { ...defaultWorkbench(), onboarded: false };
+}
+
 /**
  * 归一化任意输入（旧 data.json 没有这个字段 / 手改坏了 / 新版多了未知 id）。
  *
@@ -273,11 +278,6 @@ function normOrder(raw: unknown, fallback: PageOrder, allowed: readonly PageId[]
  * 但把每项尺寸重置为对应组件的新默认尺寸——旧版的 7×5 之类的存值是 ROW_H=76 时代的，
  * 放到新行高下会把整块板面撑爆。pages.tab 的历史值一律忽略。
  */
-/** 全新首次进入：与经典缺省同一套卡，但先让用户从内置方案里选一套 */
-export function freshWorkbench(): WorkbenchConfig {
-  return { ...defaultWorkbench(), onboarded: false };
-}
-
 export function normalizeWorkbench(raw: unknown, knownIds: ReadonlySet<string> = new Set(WIDGET_IDS)): WorkbenchConfig {
   const base = defaultWorkbench();
   if (!raw || typeof raw !== 'object') return base;

@@ -23,9 +23,9 @@ const SOURCES = [
 
 const HEADER = [
   "/* ============================================================",
-  " * bz home — 内容首页的独立宿主版",
+  " * bz home — 样式聚合产物",
   " * 本文件是构建聚合产物，请勿手改：",
-  " *   基座 → src/core/*；内容 → src/home/styles.css；宿主形态 → src/host.css",
+  " *   src/styles.css 与 src/host.css 按脚本内 SOURCES 顺序合并",
   " * 重新生成：node scripts/build-css.mjs",
   " * ============================================================ */",
   "",

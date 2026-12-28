@@ -35,8 +35,9 @@
 - **11 种形态。** 浮窗、左栏页、右栏页、标签页、底栏、灵动岛、左贴边、右贴边、图标区、状态栏、页眉图标。拖动面板顶部横杠，松手时的落点决定形态；同一份 DOM 只搬不重建，滚动位置与状态都在。
 - **多份副本。** 每份副本各自保存形态、浮窗位置与尺寸、入口显隐。侧栏放一份，手上再留一个浮窗。
 - **时间线。** 只读地记下最近打开或运行的东西，支持 7 / 30 / 90 天范围与 JSON 导出，不复制笔记正文。
-- **配套入口。** 内置 [bz reader](https://github.com/yeshimei/bz-reader)、[bz review](https://github.com/yeshimei/bz-review)、[bz bill](https://github.com/yeshimei/bz-bill) 三条入口；缺了哪个，点一下就能装（GitHub 优先，码云备用）。
-- **自己的设置层。** 常规 / 入口 / 时间线 / 关于，纸感样式与另外几个 bz 插件一致；原生设置页里只有一个「打开 bz home 设置」按钮。
+- **工作台。** 副本里的第三页，52 个小组件分属读书、复习、记账、首页与 BZ 工具五个域，可拖拽编排、调大小、隐藏，每张卡片单独设置；番茄钟、听书、待办与闪卡评级直接联动原插件。
+- **配套入口。** 内置 [bz reader](https://github.com/yeshimei/bz-reader)、[bz review](https://github.com/yeshimei/bz-review)、[bz bill](https://github.com/yeshimei/bz-bill) 三条入口，以及 bz 的 16 个主功能入口；缺了哪个，点一下就能装或启用（GitHub 优先，码云备用）。
+- **自己的设置层。** 常规 / 入口 / 时间线 / 工作台 / 关于，纸感样式与另外几个 bz 插件一致；原生设置页里只有一个「打开 bz home 设置」按钮。
 - **关于 / 更新日志 / 路线图 / 反馈 / 支持者。** 版本检查、发布说明、路线图、功能建议、问题反馈和感谢名单都在设置层里。更新检查最多每 24 小时一次；有新版本时，入口列表上方出现一条可关掉的提示。
 
 ## 11 种形态
@@ -197,12 +198,15 @@ wherever you want it. Free and open source (GPL-3.0); interface languages: **Eng
 - **Multiple copies.** Each copy keeps its own form, float position/size and hidden entries.
 - **Timeline.** A read-only timeline of what you opened or ran recently, with 7/30/90-day
   ranges and JSON export. It never copies note bodies.
+- **Workbench.** The third page of a copy: 52 widgets across reading, review, bookkeeping,
+  home and bz tools, with drag-and-drop layout, resizing, hiding and per-card settings.
+  Pomodoro, listening, to-dos and flashcard ratings link straight to the source plugins.
 - **Companion entries.** Built-in entries for
   [bz reader](https://github.com/yeshimei/bz-reader),
   [bz review](https://github.com/yeshimei/bz-review) and
-  [bz bill](https://github.com/yeshimei/bz-bill); a missing companion can be installed after
-  an explicit click (GitHub first, Gitee mirror as fallback).
-- **Own settings layer.** General, Entries, Timeline and About pages; the native Obsidian
+  [bz bill](https://github.com/yeshimei/bz-bill), plus 16 main bz entries; click a missing
+  one to install or enable it (GitHub first, Gitee mirror as fallback).
+- **Own settings layer.** General, Entries, Timeline, Workbench and About pages; the native Obsidian
   settings tab holds a single “Open bz home settings” button. Version checks run at most once
   every 24 hours, and a new version shows a dismissible bar above the entry list.
 

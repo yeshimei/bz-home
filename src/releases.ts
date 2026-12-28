@@ -29,6 +29,84 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '0.3.0',
+    date: '2026-12-28',
+    add: [
+      {
+        k: { zh: '工作台', en: 'Workbench' },
+        t: {
+          zh: '副本新增第三页工作台，52 个小组件把读书、复习、记账、首页与 BZ 工具收进一页。',
+          en: 'A copy gains a third Workbench page where 52 widgets bring reading, review, bookkeeping, home and bz tools onto one board.',
+        },
+      },
+      {
+        k: { zh: '三页切换', en: 'Three pages' },
+        t: {
+          zh: '入口、时间线、工作台三页共存，副本可隐藏不需要的页并记住顺序。',
+          en: 'Entries, Timeline and Workbench live side by side; a copy can hide the pages it does not need and remembers their order.',
+        },
+      },
+      {
+        k: { zh: '组件库', en: 'Widget library' },
+        t: {
+          zh: '按五个域浏览与搜索 52 个组件，添加、拖拽排序、调整大小、隐藏或移除都在工作台里完成。',
+          en: 'Browse and search 52 widgets across five domains; add, drag to reorder, resize, hide or remove right on the Workbench.',
+        },
+      },
+      {
+        k: { zh: '组件设置', en: 'Per-card settings' },
+        t: {
+          zh: '每张卡片可单独调参数，如排序方式、范围、天数、显示数量与是否显示秒。',
+          en: 'Each card has its own settings, such as sort order, range, days, item count and whether to show seconds.',
+        },
+      },
+      {
+        k: { zh: '默认布局', en: 'Layout presets' },
+        t: {
+          zh: '内置 9 套方案，首次进入先挑一套；套用默认布局前会再确认一次。',
+          en: 'Nine built-in presets greet you on first open; applying the default layout asks for confirmation first.',
+        },
+      },
+      {
+        k: { zh: '实时联动', en: 'Live linkage' },
+        t: {
+          zh: '番茄钟与 bz 共用同一计时器，待办与速记写进 bz 备忘录，听书进度和闪卡评级直接读写原插件。',
+          en: 'Pomodoro shares one timer with bz, to-dos and notes go into bz memos, and listening progress and flashcard ratings read and write the source plugins.',
+        },
+      },
+      {
+        k: { zh: '空态与引导', en: 'Empty states and guides' },
+        t: {
+          zh: '插件未安装、未启用、数据为空或搜索无结果时都有对应提示与直达按钮。',
+          en: 'Missing or disabled plugins, empty data and empty search results each get a clear message and a direct action button.',
+        },
+      },
+      {
+        k: { zh: '全量入口', en: 'All bz entries' },
+        t: {
+          zh: 'bz 的 16 个主功能常驻入口列表，未安装时占位显示，点开即可安装或启用。',
+          en: 'All 16 main bz features stay in the entry list; when missing, they show a placeholder that opens install or enable in one click.',
+        },
+      },
+      {
+        k: { zh: '页面编排', en: 'Page arrangement' },
+        t: {
+          zh: '设置层新增工作台页签，可按 11 种形态可视化编排入口、时间线与工作台的页序与显隐。',
+          en: 'The settings layer adds a Workbench tab with a visual arrangement of the three pages across all 11 forms, including order and visibility.',
+        },
+      },
+      ],
+    fix: [
+      {
+        k: { zh: '幽灵入口', en: 'Phantom entries' },
+        t: {
+          zh: '第三方插件不再仅凭命令名带 open 就自动进入入口列表。',
+          en: 'Third-party plugins no longer enter the entry list just because a command name contains open.',
+        },
+      },
+    ],
+  },
+  {
     version: '0.2.1',
     date: '2026-12-14',
     add: [
