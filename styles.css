@@ -10862,7 +10862,6 @@ button.bzhm-wb-sw {
 }
 
 input.bzhm-wb-inp {
-  box-shadow: none;
   flex: 1 1 auto;
   min-width: 0;
   max-width: 220px;
