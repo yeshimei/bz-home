@@ -7,6 +7,7 @@
  * 数据目录：插件 data.json 的 storagePath → bz/storage → CONFIG/STORAGE；
  * 日记为 vault 内 markdown，目录取 data.json 的 diaryDirectory（空回落「我的/日记」）。
  * ============================================================ */
+import { bzLink, invokeDomainApi } from './links';
 import type {
   ActionResult,
   BzBelongingCategory,
@@ -25,12 +26,14 @@ import type {
 const PLUGIN_ID = 'bz';
 const DAY_MS = 86_400_000;
 const DEFAULT_DIARY_DIR = '我的/日记';
+const DEFAULT_CINEMA_DIR = '我的/影视';
 
 /* ---------------- 真实入口（命令 id 与 bz main.ts 同源） ---------------- */
 
 const KEY_COMMAND: Record<string, string> = {
   memo: 'bz-memo-open',
   diary: 'bz-diary-open',
+  'diary-write': 'bz-diary-write',
   favorites: 'bz-favorites-open',
   clipbook: 'bz-clipbook-open',
   belongings: 'bz-belongings-open',
@@ -48,6 +51,7 @@ interface Adapter {
 
 interface MdFile {
   path: string;
+  basename?: string;
   stat?: { mtime?: number; ctime?: number };
 }
 
@@ -355,7 +359,100 @@ export function parseCinema(root: unknown): BzSnap['cinema'] {
   }
 
   recent.sort((a, b) => b.at.localeCompare(a.at));
-  return { want, doing, done, recent: recent.slice(0, 5) };
+  return { want, doing, done, recent: recent.slice(0, 40) };
+}
+
+interface CinemaNote {
+  name: string;
+  status: string;
+  rating: number;
+  at: string;
+}
+
+/** 极简 frontmatter 解析：影视笔记是 key: value 单行字段，不引入 YAML 依赖 */
+function simpleFrontmatter(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec((text || '').replace(/\r\n/g, '\n'));
+  if (!m) return out;
+  for (const line of m[1].split('\n')) {
+    const kv = /^\s*([^:#][^:]*?)\s*:\s*(.*?)\s*$/.exec(line);
+    if (!kv) continue;
+    out[kv[1].trim()] = kv[2].replace(/^['"]|['"]$/g, '').trim();
+  }
+  return out;
+}
+
+function cinemaGroupOf(status: string): 'want' | 'doing' | 'done' | null {
+  const s = status.trim();
+  if (!s) return null;
+  if (s === '想看' || s === 'want' || s === 'wish') return 'want';
+  if (s === '在看' || s === 'doing' || s === 'watching') return 'doing';
+  if (s === '已看' || s === '看过' || s === 'watched' || s === 'done') return 'done';
+  return null;
+}
+
+export function parseCinemaNotes(notes: CinemaNote[]): BzSnap['cinema'] {
+  let want = 0;
+  let doing = 0;
+  let done = 0;
+  const recent: BzCinemaItem[] = [];
+  for (const n of notes) {
+    const group = cinemaGroupOf(n.status);
+    if (!group) continue;
+    if (group === 'want') want += 1;
+    else if (group === 'doing') doing += 1;
+    else done += 1;
+    const rating = n.rating > 0 ? Math.max(0, Math.min(10, n.rating)) : 0;
+    recent.push({
+      name: n.name,
+      group,
+      stars: rating > 0 ? Math.max(1, Math.round(rating / 2)) : 0,
+      at: n.at,
+    });
+  }
+  recent.sort((a, b) => b.at.localeCompare(a.at));
+  return { want, doing, done, recent: recent.slice(0, 40) };
+}
+
+function movieNameFromFile(file: MdFile): string {
+  const raw = file.basename ? String(file.basename) : String(file.path || '').split('/').pop()?.replace(/\.md$/i, '') || '';
+  return raw.replace(/^《|》$/g, '').trim();
+}
+
+async function readCinema(app: AppLike, cfgObj: Record<string, unknown>, now: number): Promise<BzSnap['cinema']> {
+  const vault = app.vault;
+  const dir = cleanDir(cfgObj.cinemaFolderPath) || DEFAULT_CINEMA_DIR;
+  const files = typeof vault?.getMarkdownFiles === 'function' ? vault.getMarkdownFiles() : [];
+  const prefix = dir ? `${dir}/` : '';
+  const notes: CinemaNote[] = [];
+  for (const file of files) {
+    const rel = String(file.path || '').replace(/^\/+/, '');
+    if (prefix && !rel.startsWith(prefix)) continue;
+    let text = '';
+    try {
+      if (typeof vault?.cachedRead === 'function') text = await vault.cachedRead(file);
+      else if (typeof vault?.adapter?.read === 'function') {
+        const raw = await vault.adapter.read(file.path);
+        text = typeof raw === 'string' ? raw : '';
+      }
+    } catch {
+      text = '';
+    }
+    if (!text) continue;
+    const fm = simpleFrontmatter(text);
+    const status = str(fm['状态']) || str(fm.status);
+    if (!cinemaGroupOf(status)) continue;
+    const ratingRaw = str(fm['评分']) || str(fm.rating) || str(fm['我的评分']);
+    const rating = Number.parseFloat(ratingRaw);
+    const at = str(fm['观影日期']) || str(fm['已看日期']) || str(fm['在看日期']) || str(fm['想看日期'])
+      || str(fm['标记日期']) || str(fm['加入日期']) || str(fm['更新时间'])
+      || (file.stat?.mtime ? dayKeyOf(num(file.stat.mtime)) : '');
+    const name = movieNameFromFile(file);
+    if (!name) continue;
+    notes.push({ name, status, rating: Number.isFinite(rating) ? rating : 0, at });
+  }
+  void now;
+  return parseCinemaNotes(notes);
 }
 
 /* ---------------- 知识盒 ---------------- */
@@ -427,7 +524,7 @@ interface DiaryDayAcc {
   title: string;
 }
 
-export function buildDiary(days: Map<string, DiaryDayAcc>, now: number): BzSnap['diary'] {
+export function buildDiary(days: Map<string, DiaryDayAcc>, now: number, presentDates?: Set<string>): BzSnap['diary'] {
   const todayKey = dayKeyOf(now);
   const week: BzDiaryDay[] = [];
   for (let i = 6; i >= 0; i -= 1) {
@@ -438,10 +535,12 @@ export function buildDiary(days: Map<string, DiaryDayAcc>, now: number): BzSnap[
   const today = days.get(todayKey);
   const written = !!today && today.words > 0;
 
+  /* 连续天数按「有日记文件的日期」算；近 7 天之外的旧文件只用于补足连续天数 */
+  const have = (key: string): boolean => (presentDates ? presentDates.has(key) : days.has(key));
   let streak = 0;
   const cursor = new Date(now);
-  if (!days.has(dayKeyOf(cursor.getTime()))) cursor.setDate(cursor.getDate() - 1);
-  while (days.has(dayKeyOf(cursor.getTime()))) {
+  if (!have(dayKeyOf(cursor.getTime()))) cursor.setDate(cursor.getDate() - 1);
+  while (have(dayKeyOf(cursor.getTime()))) {
     streak += 1;
     cursor.setDate(cursor.getDate() - 1);
   }
@@ -457,6 +556,7 @@ async function readDiary(app: AppLike, cfgObj: Record<string, unknown>, now: num
   const prefix = diaryDir ? `${diaryDir}/` : '';
   const recentFrom = now - 6 * DAY_MS;
   const days = new Map<string, DiaryDayAcc>();
+  const presentDates = new Set<string>();
 
   for (const file of files) {
     const rel = String(file.path || '').replace(/^\/+/, '');
@@ -466,7 +566,8 @@ async function readDiary(app: AppLike, cfgObj: Record<string, unknown>, now: num
     if (!dateKey) continue;
 
     const fileKey = dayKeyOf(new Date(`${dateKey}T00:00:00`).getTime());
-    if (fileKey < dayKeyOf(recentFrom)) continue; // 只读近 7 天 + 今天的正文
+    presentDates.add(fileKey);
+    if (fileKey < dayKeyOf(recentFrom)) continue; // 只读近 7 天 + 今天的正文，旧日期只记连续天数
 
     let text = '';
     try {
@@ -480,7 +581,10 @@ async function readDiary(app: AppLike, cfgObj: Record<string, unknown>, now: num
       text = '';
     }
     const fmDate = frontmatterDate(text);
-    if (fmDate) dateKey = fmDate;
+    if (fmDate) {
+      dateKey = fmDate;
+      presentDates.add(fmDate);
+    }
     const body = bodyOf(text);
     const acc = days.get(dateKey) ?? { words: 0, title: '' };
     acc.words += wordsOf(body);
@@ -488,7 +592,7 @@ async function readDiary(app: AppLike, cfgObj: Record<string, unknown>, now: num
     days.set(dateKey, acc);
   }
 
-  return buildDiary(days, now);
+  return buildDiary(days, now, presentDates);
 }
 
 /* ---------------- 缺省快照 ---------------- */
@@ -544,8 +648,17 @@ export async function loadBz(deps: ProviderDeps): Promise<BzSnap> {
       readStorageJson(app, dirs, 'knowledge.json'),
     ]);
 
+    let cinema: BzSnap['cinema'] = { want: 0, doing: 0, done: 0, recent: [] };
+    try {
+      cinema = await readCinema(app, cfg, now);
+    } catch {
+      cinema = { want: 0, doing: 0, done: 0, recent: [] };
+    }
+    if (cinema.recent.length === 0) cinema = parseCinema(cinemaRaw);
+
     if (memoRaw === undefined && favoritesRaw === undefined && clipRaw === undefined
-      && belongRaw === undefined && cinemaRaw === undefined && knowledgeRaw === undefined) {
+      && belongRaw === undefined && cinemaRaw === undefined && knowledgeRaw === undefined
+      && cinema.recent.length === 0) {
       return emptyBzSnap('empty', '还没有 bz 数据');
     }
 
@@ -553,7 +666,6 @@ export async function loadBz(deps: ProviderDeps): Promise<BzSnap> {
     const favorites = parseFavorites(asArray(favoritesRaw));
     const clipbook = parseClipbook(clipRaw, now);
     const belongings = parseBelongings(belongRaw);
-    const cinema = parseCinema(cinemaRaw);
     const knowledge = parseKnowledge(asArray(knowledgeRaw));
 
     let diary: BzSnap['diary'] = { written: false, words: 0, streak: 0, days: [] };
@@ -592,5 +704,16 @@ export async function actBz(
     if (!deps.runCommand) return { ok: false, message: '未配置命令执行' };
     return deps.runCommand(cmd) ? { ok: true } : { ok: false, message: '命令未找到' };
   }
-  return { ok: false, message: `未知动作 ${action}` };
+  /* 备忘录行内勾选：走 bz 备忘录门面（与 bz 面板同一套落盘） */
+  if (action === 'memo-toggle') {
+    const id = str(payload.id);
+    const done = payload.done !== false;
+    if (!id) return { ok: false, message: '条目不存在' };
+    const memo = bzLink(deps.app)?.memo;
+    if (!memo?.toggle) return { ok: false, message: 'bz 未启用或版本过旧' };
+    const ok = await memo.toggle(id, done);
+    return ok ? { ok: true, message: done ? '已完成' : '已恢复' } : { ok: false, message: '条目不存在' };
+  }
+  const res = await invokeDomainApi(bzLink(deps.app), action, payload);
+  return res ?? { ok: false, message: `未知动作 ${action}` };
 }

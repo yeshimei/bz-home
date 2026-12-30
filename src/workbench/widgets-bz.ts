@@ -35,7 +35,10 @@ function stateBox(ctx: WidgetContext, title: string, sub?: string, openKeyName?:
   const box = createDiv({ cls: openKeyName ? 'bzhm-wb-state is-action' : 'bzhm-wb-state' });
   box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: title }));
   if (sub) box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: sub }));
-  if (openKeyName) box.addEventListener('click', () => { void openKey(ctx, openKeyName); });
+  if (openKeyName) {
+    const btn = box.createEl('button', { cls: 'bzhm-wb-bz-openbtn', text: '去打开' });
+    btn.addEventListener('click', () => { void openKey(ctx, openKeyName); });
+  }
   ctx.el.replaceChildren(box);
 }
 
@@ -83,7 +86,7 @@ function makeRoot(ctx: WidgetContext, cls: string): HTMLElement {
   return root;
 }
 
-/* ---------------- 1. 备忘录 ---------------- */
+/* ---------------- 1. 备忘录（行内勾选完成 / 逾期标色 / 点标题进备忘录） ---------------- */
 
 function mountMemo(ctx: WidgetContext): void {
   if (renderStatus(ctx, '还没有备忘录', 'memo')) return;
@@ -92,8 +95,11 @@ function mountMemo(ctx: WidgetContext): void {
   const count = Math.max(3, Math.min(12, Math.round(Number(ctx.settings.count) || 5)));
 
   let list = snap.items;
-  if (scope === 'today') list = list.filter((x) => !x.overdue && x.due);
-  else if (scope === 'overdue') list = list.filter((x) => x.overdue);
+  if (scope === 'today') {
+    const d = new Date(ctx.data.loadedAt || Date.now());
+    const todayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    list = list.filter((x) => !x.overdue && x.due === todayKey);
+  } else if (scope === 'overdue') list = list.filter((x) => x.overdue);
   list = list.slice(0, count);
 
   if (!list.length) {
@@ -113,24 +119,34 @@ function mountMemo(ctx: WidgetContext): void {
 
   const listEl = root.querySelector('.bzhm-wb-bz-list') as HTMLElement;
   for (const it of list) {
-    const row = createDiv({ cls: 'bzhm-wb-bz-item' });
+    const row = createDiv({ cls: 'bzhm-wb-bz-item bzhm-wb-bz-memo-row' + (it.overdue ? ' is-overdue' : '') });
     row.dataset.key = 'memo';
     setHtml(row,
-      `<span class="bzhm-wb-bz-dot${it.overdue ? ' is-warn' : ''}"></span>` +
+      `<button type="button" class="bzhm-wb-bz-check" data-act="toggle" data-id="${ctx.esc(it.id)}" title="标为完成">` +
+        '<svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5 8.5 14 15 6.5"/></svg>' +
+      '</button>' +
       `<div class="bzhm-wb-bz-main">` +
         `<div class="bzhm-wb-bz-title">${ctx.esc(it.title)}</div>` +
-        `<div class="bzhm-wb-bz-sub">${ctx.esc(it.scene) || '备忘录'}</div>` +
+        `<div class="bzhm-wb-bz-sub">${ctx.esc(it.scene) || '备忘录'}${it.due ? ` · 截止 ${ctx.esc(it.due)}` : ''}</div>` +
       `</div>` +
-      `<span class="bzhm-wb-bz-meta${it.overdue ? ' is-warn' : ''}">${ctx.esc(it.due)}</span>`);
+      `<span class="bzhm-wb-bz-meta${it.overdue ? ' is-warn' : ''}">${it.overdue ? '逾期' : ctx.esc(it.due || '')}</span>`);
     listEl.appendChild(row);
   }
 
-  root.addEventListener('click', () => {
+  root.addEventListener('click', (e: MouseEvent) => {
+    const btn = (e.target as HTMLElement).closest('[data-act="toggle"]');
+    if (btn) {
+      e.stopPropagation();
+      const id = btn.getAttribute('data-id') || '';
+      if (!id) return;
+      void ctx.svc.act('bz', 'memo-toggle', { id, done: true });
+      return;
+    }
     void openKey(ctx, 'memo');
   });
 }
 
-/* ---------------- 2. 日记本 ---------------- */
+/* ---------------- 2. 日记本（点今天柱打开日记） ---------------- */
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -140,13 +156,14 @@ function mountDiary(ctx: WidgetContext): void {
 
   const root = makeRoot(ctx, 'bzhm-wb-bz-diary');
   const maxWords = Math.max(1, ...snap.days.map((d) => d.words));
-  const bars = snap.days.map((d) => {
+  const bars = snap.days.map((d, i) => {
     const date = new Date(`${d.date}T00:00:00`);
     const h = Math.round((d.words / maxWords) * 100);
-    return `<div class="bzhm-wb-bz-day">` +
+    const isToday = i === snap.days.length - 1;
+    return `<button type="button" class="bzhm-wb-bz-day${isToday ? ' is-today' : ''}" data-day="${ctx.esc(d.date)}" title="${ctx.esc(d.date)} · ${d.words} 字${isToday ? ' · 写今天的日记' : ''}">` +
       `<span class="bzhm-wb-bz-bar" style="height:${d.words > 0 ? Math.max(10, h) : 4}%"></span>` +
-      `<span class="bzhm-wb-bz-day-lab">${WEEK[date.getDay()]}</span>` +
-    `</div>`;
+      `<span class="bzhm-wb-bz-day-lab">${isToday ? '今' : WEEK[date.getDay()]}</span>` +
+    `</button>`;
   }).join('');
 
   setHtml(root,
@@ -160,14 +177,22 @@ function mountDiary(ctx: WidgetContext): void {
         `<span class="bzhm-wb-bz-chip">连续 ${snap.streak} 天</span>` +
       `</div>` +
     `</div>` +
-    `<div class="bzhm-wb-bz-days">${bars}</div>`);
+    `<div class="bzhm-wb-bz-days">${bars}</div>` +
+    `<div class="bzhm-wb-bz-foot">点今天这一柱写日记</div>`);
 
-  root.addEventListener('click', () => {
+  root.addEventListener('click', (e: MouseEvent) => {
+    const day = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-bz-day');
+    const todayDate = snap.days.length ? snap.days[snap.days.length - 1].date : '';
+    if (day) {
+      if ((day.dataset.day || '') === todayDate) void openKey(ctx, 'diary-write');
+      else void openKey(ctx, 'diary');
+      return;
+    }
     void openKey(ctx, 'diary');
   });
 }
 
-/* ---------------- 3. 收藏本 ---------------- */
+/* ---------------- 3. 收藏本（点条目打开链接；另有全部收藏） ---------------- */
 
 function mountFavorites(ctx: WidgetContext): void {
   if (renderStatus(ctx, '还没有收藏', 'favorites')) return;
@@ -183,28 +208,38 @@ function mountFavorites(ctx: WidgetContext): void {
       statHtml(String(snap.total), '收藏总数') +
       statHtml(String(snap.pinned), '置顶') +
     `</div>` +
-    `<div class="bzhm-wb-bz-list"></div>`);
+    `<div class="bzhm-wb-bz-list"></div>` +
+    `<div class="bzhm-wb-bz-foot-row"><button type="button" class="bzhm-wb-bz-allbtn" data-act="all">全部收藏 →</button></div>`);
 
   const listEl = root.querySelector('.bzhm-wb-bz-list') as HTMLElement;
   for (const it of snap.recent) {
-    const row = createDiv({ cls: 'bzhm-wb-bz-item' });
+    const row = createDiv({ cls: 'bzhm-wb-bz-item bzhm-wb-bz-click' });
     row.dataset.key = 'favorites';
+    if (it.url) row.dataset.url = it.url;
     setHtml(row,
       `<span class="bzhm-wb-bz-ic">${ic('fav')}</span>` +
       `<div class="bzhm-wb-bz-main">` +
         `<div class="bzhm-wb-bz-title">${ctx.esc(it.title)}</div>` +
-        `<div class="bzhm-wb-bz-sub">${ctx.esc(it.type) || '收藏'}</div>` +
+        `<div class="bzhm-wb-bz-sub">${ctx.esc(it.type) || '收藏'}${it.url ? ' · 点击打开链接' : ''}</div>` +
       `</div>` +
       `<span class="bzhm-wb-bz-meta">${ctx.esc(it.created.slice(5, 10))}</span>`);
     listEl.appendChild(row);
   }
 
-  root.addEventListener('click', () => {
-    void openKey(ctx, 'favorites');
+  root.addEventListener('click', (e: MouseEvent) => {
+    if ((e.target as HTMLElement).closest('[data-act="all"]')) {
+      void openKey(ctx, 'favorites');
+      return;
+    }
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-bz-item');
+    if (!row) return;
+    const url = row.dataset.url || '';
+    if (url && ctx.svc.openUrl) ctx.svc.openUrl(url);
+    else void openKey(ctx, 'favorites');
   });
 }
 
-/* ---------------- 4. 剪藏本 ---------------- */
+/* ---------------- 4. 剪藏本（列最近 3 条，点条目进剪藏本） ---------------- */
 
 function mountClipbook(ctx: WidgetContext): void {
   if (renderStatus(ctx, '还没有剪藏', 'clipbook')) return;
@@ -224,23 +259,24 @@ function mountClipbook(ctx: WidgetContext): void {
     `<div class="bzhm-wb-bz-list"></div>`);
 
   const listEl = root.querySelector('.bzhm-wb-bz-list') as HTMLElement;
-  const it = snap.recent[0];
-  const row = createDiv({ cls: 'bzhm-wb-bz-item' });
-  row.dataset.key = 'clipbook';
-  setHtml(row,
-    `<span class="bzhm-wb-bz-ic">${ic('clip')}</span>` +
-    `<div class="bzhm-wb-bz-main">` +
-      `<div class="bzhm-wb-bz-title">${ctx.esc(it.title)}</div>` +
-    `</div>` +
-    `<span class="bzhm-wb-bz-meta">${ctx.esc(it.at)}</span>`);
-  listEl.appendChild(row);
+  for (const it of snap.recent.slice(0, 3)) {
+    const row = createDiv({ cls: 'bzhm-wb-bz-item bzhm-wb-bz-click' });
+    row.dataset.key = 'clipbook';
+    setHtml(row,
+      `<span class="bzhm-wb-bz-ic">${ic('clip')}</span>` +
+      `<div class="bzhm-wb-bz-main">` +
+        `<div class="bzhm-wb-bz-title">${ctx.esc(it.title)}</div>` +
+      `</div>` +
+      `<span class="bzhm-wb-bz-meta">${ctx.esc(it.at)}</span>`);
+    listEl.appendChild(row);
+  }
 
   root.addEventListener('click', () => {
     void openKey(ctx, 'clipbook');
   });
 }
 
-/* ---------------- 5. 归物本 ---------------- */
+/* ---------------- 5. 归物本（分类占比条，点物品进详情） ---------------- */
 
 function mountBelongings(ctx: WidgetContext): void {
   if (renderStatus(ctx, '还没有登记物品', 'belongings')) return;
@@ -251,9 +287,15 @@ function mountBelongings(ctx: WidgetContext): void {
   }
 
   const root = makeRoot(ctx, 'bzhm-wb-bz-bag');
-  const cats = snap.categories.map((c) =>
-    `<div class="bzhm-wb-bz-cat"><span class="bzhm-wb-bz-cat-name">${ctx.esc(c.name)}</span>` +
-    `<span class="bzhm-wb-bz-cat-meta">${c.count} 件 · ${fmtPrice(c.value)}</span></div>`).join('');
+  const total = Math.max(1, snap.total);
+  const cats = snap.categories.map((c) => {
+    const pct = Math.max(2, Math.round((c.count / total) * 100));
+    return `<div class="bzhm-wb-bz-cat">` +
+      `<div class="bzhm-wb-bz-cat-top"><span class="bzhm-wb-bz-cat-name">${ctx.esc(c.name)}</span>` +
+      `<span class="bzhm-wb-bz-cat-meta">${c.count} 件 · ${fmtPrice(c.value)}</span></div>` +
+      `<div class="bzhm-wb-bz-cat-bar"><i style="width:${pct}%"></i></div>` +
+    `</div>`;
+  }).join('');
 
   setHtml(root,
     `<div class="bzhm-wb-bz-stats">` +
@@ -265,7 +307,7 @@ function mountBelongings(ctx: WidgetContext): void {
 
   const listEl = root.querySelector('.bzhm-wb-bz-list') as HTMLElement;
   for (const it of snap.recent) {
-    const row = createDiv({ cls: 'bzhm-wb-bz-item' });
+    const row = createDiv({ cls: 'bzhm-wb-bz-item bzhm-wb-bz-click' });
     row.dataset.key = 'belongings';
     setHtml(row,
       `<span class="bzhm-wb-bz-ic">${ic('bag')}</span>` +
@@ -282,50 +324,72 @@ function mountBelongings(ctx: WidgetContext): void {
   });
 }
 
-/* ---------------- 6. 影院 ---------------- */
+/* ---------------- 6. 影院（星级可视化 + 分组切换 想看 / 在看 / 看过） ---------------- */
 
 const CINEMA_LABEL: Record<string, string> = { want: '想看', doing: '在看', done: '看过' };
+const CINEMA_STATES = ['want', 'doing', 'done'];
+
+function starsHtml(stars: number): string {
+  const n = Math.max(0, Math.min(5, Math.round(stars)));
+  if (!n) return '';
+  let out = '<span class="bzhm-wb-bz-stars" aria-label="' + n + ' 星">';
+  for (let i = 1; i <= 5; i += 1) out += `<i class="${i <= n ? 'on' : ''}">★</i>`;
+  return out + '</span>';
+}
 
 function mountCinema(ctx: WidgetContext): void {
   if (renderStatus(ctx, '还没有影片记录', 'cinema')) return;
   const snap = bzSnap(ctx).cinema;
-  const group = String(ctx.settings.group ?? 'want');
-  const list = snap.recent.filter((x) => x.group === group);
-
-  if (!list.length) {
-    stateBox(ctx, `${CINEMA_LABEL[group] || ''}还没有影片`, '', 'cinema');
+  if (!snap.recent.length) {
+    stateBox(ctx, '还没有影片记录', '', 'cinema');
     return;
   }
+  let group = String(ctx.settings.group ?? 'want');
+  if (!CINEMA_STATES.includes(group)) group = 'want';
 
   const root = makeRoot(ctx, 'bzhm-wb-bz-film');
   setHtml(root,
-    `<div class="bzhm-wb-bz-stats">` +
-      statHtml(String(snap.want), '想看') +
-      statHtml(String(snap.doing), '在看') +
-      statHtml(String(snap.done), '看过') +
+    `<div class="bzhm-wb-bz-tabs">` +
+      CINEMA_STATES.map((g) => {
+        const n = g === 'want' ? snap.want : g === 'doing' ? snap.doing : snap.done;
+        return `<button type="button" class="bzhm-wb-bz-tab${g === group ? ' is-on' : ''}" data-group="${g}">${CINEMA_LABEL[g]} <b>${n}</b></button>`;
+      }).join('') +
     `</div>` +
     `<div class="bzhm-wb-bz-list"></div>`);
 
   const listEl = root.querySelector('.bzhm-wb-bz-list') as HTMLElement;
-  for (const it of list) {
-    const row = createDiv({ cls: 'bzhm-wb-bz-item' });
-    row.dataset.key = 'cinema';
-    const star = it.stars > 0 ? `★${it.stars}` : '';
-    setHtml(row,
-      `<span class="bzhm-wb-bz-ic">${ic('film')}</span>` +
-      `<div class="bzhm-wb-bz-main">` +
-        `<div class="bzhm-wb-bz-title">${ctx.esc(it.name)}</div>` +
-      `</div>` +
-      `<span class="bzhm-wb-bz-meta">${ctx.esc(star) || ctx.esc(it.at)}</span>`);
-    listEl.appendChild(row);
-  }
+  const paint = (): void => {
+    for (const tab of Array.from(root.querySelectorAll<HTMLElement>('.bzhm-wb-bz-tab'))) {
+      tab.classList.toggle('is-on', tab.dataset.group === group);
+    }
+    const rows = snap.recent.filter((x) => x.group === group).slice(0, 5);
+    if (!rows.length) {
+      setHtml(listEl, `<div class="bzhm-wb-bz-empty">${CINEMA_LABEL[group] || ''}里还没有影片</div>`);
+      return;
+    }
+    setHtml(listEl, rows.map((it) =>
+      `<div class="bzhm-wb-bz-item bzhm-wb-bz-click" data-key="cinema">` +
+        `<span class="bzhm-wb-bz-ic">${ic('film')}</span>` +
+        `<div class="bzhm-wb-bz-main">` +
+          `<div class="bzhm-wb-bz-title">${ctx.esc(it.name)}</div>` +
+        `</div>` +
+        `<span class="bzhm-wb-bz-meta">${it.stars > 0 ? starsHtml(it.stars) : ctx.esc(it.at)}</span>` +
+      `</div>`).join(''));
+  };
+  paint();
 
-  root.addEventListener('click', () => {
+  root.addEventListener('click', (e: MouseEvent) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-bz-tab');
+    if (tab) {
+      group = tab.dataset.group || 'want';
+      paint();
+      return;
+    }
     void openKey(ctx, 'cinema');
   });
 }
 
-/* ---------------- 7. 知识盒 ---------------- */
+/* ---------------- 7. 知识盒（点「待整理 n」进知识盒） ---------------- */
 
 function mountKnowledge(ctx: WidgetContext): void {
   if (renderStatus(ctx, '知识盒是空的', 'knowledge')) return;
@@ -338,7 +402,9 @@ function mountKnowledge(ctx: WidgetContext): void {
   const root = makeRoot(ctx, 'bzhm-wb-bz-know');
   setHtml(root,
     `<div class="bzhm-wb-bz-stats">` +
-      statHtml(String(snap.pending), '待整理') +
+      `<button type="button" class="bzhm-wb-bz-stat bzhm-wb-bz-pending${snap.pending > 0 ? ' is-pending' : ''}" data-act="pending" title="去知识盒整理">` +
+        `<span class="bzhm-wb-bz-num">${snap.pending}</span><span class="bzhm-wb-bz-lab">待整理</span>` +
+      `</button>` +
       statHtml(String(snap.done), '已归档') +
       statHtml(String(snap.total), '总数') +
     `</div>` +
@@ -346,13 +412,13 @@ function mountKnowledge(ctx: WidgetContext): void {
 
   const listEl = root.querySelector('.bzhm-wb-bz-list') as HTMLElement;
   for (const it of snap.recent) {
-    const row = createDiv({ cls: 'bzhm-wb-bz-item' });
+    const row = createDiv({ cls: 'bzhm-wb-bz-item bzhm-wb-bz-click' });
     row.dataset.key = 'knowledge';
     setHtml(row,
       `<span class="bzhm-wb-bz-ic">${ic('knowledge')}</span>` +
       `<div class="bzhm-wb-bz-main">` +
         `<div class="bzhm-wb-bz-title">${ctx.esc(it.title)}</div>` +
-        `<div class="bzhm-wb-bz-sub">${ctx.esc(it.uploader)}</div>` +
+        `<div class="bzhm-wb-bz-sub">${ctx.esc(it.uploader)}${it.status === 'pending' ? ' · 待整理' : ''}</div>` +
       `</div>` +
       `<span class="bzhm-wb-bz-meta">${ctx.esc(it.created.slice(5, 10))}</span>`);
     listEl.appendChild(row);
@@ -367,8 +433,8 @@ function mountKnowledge(ctx: WidgetContext): void {
 
 export const BZ_WIDGETS: WorkbenchWidgetDef[] = [
   {
-    id: 'bz-memo', domain: 'bz', name: '备忘录', desc: '待办概览与条目',
-    w: 4, h: 3, minW: 3, minH: 2,
+    id: 'bz-memo', domain: 'bz', name: '备忘录', desc: '行内勾选完成，逾期标色，点标题进备忘录',
+    w: 4, h: 3, minW: 3, minH: 3,
     settings: [
       { key: 'count', label: '显示条数', type: 'number', default: 5, min: 3, max: 12, step: 1 },
       { key: 'scope', label: '范围', type: 'select', default: 'open', options: [
@@ -379,15 +445,15 @@ export const BZ_WIDGETS: WorkbenchWidgetDef[] = [
     ],
     mount: mountMemo,
   },
-  { id: 'bz-diary', domain: 'bz', name: '日记本', desc: '今日字数与连续天数', w: 4, h: 3, minW: 3, minH: 2, mount: mountDiary },
-  { id: 'bz-favorites', domain: 'bz', name: '收藏本', desc: '最近收藏', w: 4, h: 3, minW: 3, minH: 2, mount: mountFavorites },
-  { id: 'bz-clipbook', domain: 'bz', name: '剪藏本', desc: '本周阅读与累计', w: 4, h: 2, minW: 3, minH: 2, mount: mountClipbook },
-  { id: 'bz-belongings', domain: 'bz', name: '归物本', desc: '件数估值与分类', w: 4, h: 3, minW: 3, minH: 2, mount: mountBelongings },
+  { id: 'bz-diary', domain: 'bz', name: '日记本', desc: '今日字数与连续天数，点今天柱写日记', w: 4, h: 3, minW: 3, minH: 3, mount: mountDiary },
+  { id: 'bz-favorites', domain: 'bz', name: '收藏本', desc: '最近收藏，点条目开链接，全部收藏入口', w: 4, h: 3, minW: 3, minH: 3, mount: mountFavorites },
+  { id: 'bz-clipbook', domain: 'bz', name: '剪藏本', desc: '本周阅读与累计，最近 3 条', w: 4, h: 3, minW: 3, minH: 3, mount: mountClipbook },
+  { id: 'bz-belongings', domain: 'bz', name: '归物本', desc: '件数估值、分类占比条与物品列表', w: 4, h: 3, minW: 3, minH: 3, mount: mountBelongings },
   {
-    id: 'bz-cinema', domain: 'bz', name: '影院', desc: '想看在看看过',
-    w: 4, h: 3, minW: 3, minH: 2,
+    id: 'bz-cinema', domain: 'bz', name: '影院', desc: '想看 / 在看 / 看过切换，星级可视化',
+    w: 4, h: 3, minW: 3, minH: 3,
     settings: [
-      { key: 'group', label: '分组', type: 'select', default: 'want', options: [
+      { key: 'group', label: '默认分组', type: 'select', default: 'want', options: [
         { value: 'want', label: '想看' },
         { value: 'doing', label: '在看' },
         { value: 'done', label: '看过' },
@@ -395,5 +461,5 @@ export const BZ_WIDGETS: WorkbenchWidgetDef[] = [
     ],
     mount: mountCinema,
   },
-  { id: 'bz-knowledge', domain: 'bz', name: '知识盒', desc: '待整理与已归档', w: 4, h: 2, minW: 3, minH: 2, mount: mountKnowledge },
+  { id: 'bz-knowledge', domain: 'bz', name: '知识盒', desc: '待整理、已归档与总数，点待整理进知识盒', w: 4, h: 3, minW: 3, minH: 3, mount: mountKnowledge },
 ];

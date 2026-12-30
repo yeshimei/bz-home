@@ -247,6 +247,27 @@ body.theme-dark .bzhm-panel--wb {
   text-overflow: ellipsis;
 }
 
+.bzhm-wb-hd-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  font-family: var(--wb-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--wb-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  letter-spacing: 0.01em;
+}
+
+.bzhm-wb-hd-status[hidden] { display: none; }
+.bzhm-wb-hd-status[data-tone="warn"] { color: var(--wb-red); font-weight: 600; }
+.bzhm-wb-hd-status[data-tone="ok"] { color: var(--wb-green); }
+.bzhm-wb-expand-hd .bzhm-wb-hd-status { margin-right: 4px; }
+
 button.bzhm-wb-more {
   flex: none;
   display: grid;

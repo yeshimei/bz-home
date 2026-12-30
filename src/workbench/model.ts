@@ -62,21 +62,20 @@ export const TRIGGER_NAME: Record<TriggerKey, string> = {
 /** 组件 id（顺序即画廊里的顺序：读书 → 复习 → 记账 → 首页 → BZ 工具） */
 export const WIDGET_IDS: readonly string[] = [
   'reader-continue', 'reader-goal', 'reader-shelf', 'reader-highlight', 'reader-heat',
-  'reader-stats', 'reader-tts', 'reader-search', 'reader-bookmarks', 'reader-ai',
-  'reader-progress', 'reader-milestone',
-  'review-due', 'review-plan', 'review-decks', 'review-flash', 'review-cloze',
-  'review-quiz', 'review-streak', 'review-heat', 'review-newcard', 'review-retention',
+  'reader-stats', 'reader-tts', 'reader-search', 'reader-bookmarks', 'reader-milestone',
+  'review-plan', 'review-decks', 'review-flash', 'review-cloze',
+  'review-quiz', 'review-streak', 'review-heat', 'review-newcard',
   'review-forecast', 'review-today', 'review-ratings',
   'bill-month', 'bill-quick-add', 'bill-donut', 'bill-trend', 'bill-budget',
   'bill-pending', 'bill-recent', 'bill-today', 'bill-top', 'bill-import',
-  'bill-cashflow', 'bill-pace',
-  'home-clock', 'home-pomodoro', 'home-todo', 'home-note', 'home-launch',
+  'bill-pace',
+  'home-clock', 'home-pomodoro', 'home-todo', 'home-note',
   'home-overview', 'home-countdown', 'home-today',
   'bz-memo', 'bz-diary', 'bz-favorites', 'bz-clipbook', 'bz-belongings',
   'bz-cinema', 'bz-knowledge',
 ];
 
-export const MAX_ITEMS = 40;
+export const MAX_ITEMS = 64;
 export const MAX_W = 12;
 export const MAX_H = 8;
 
@@ -95,28 +94,24 @@ export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
   'reader-continue': { w: 6, h: 3, minW: 4, minH: 3 },
   'reader-goal': { w: 4, h: 3, minW: 3, minH: 3 },
   'reader-shelf': { w: 4, h: 3, minW: 3, minH: 3 },
-  'reader-highlight': { w: 4, h: 3, minW: 3, minH: 2 },
-  'reader-heat': { w: 4, h: 3, minW: 3, minH: 2 },
-  'reader-stats': { w: 4, h: 2, minW: 4, minH: 2 },
-  'reader-tts': { w: 4, h: 2, minW: 3, minH: 2 },
+  'reader-highlight': { w: 4, h: 3, minW: 3, minH: 3 },
+  'reader-heat': { w: 4, h: 3, minW: 3, minH: 3 },
+  'reader-stats': { w: 4, h: 3, minW: 4, minH: 3 },
+  'reader-tts': { w: 4, h: 3, minW: 3, minH: 3 },
   'reader-search': { w: 4, h: 3, minW: 3, minH: 2 },
-  'reader-bookmarks': { w: 4, h: 3, minW: 3, minH: 2 },
-  'reader-ai': { w: 4, h: 3, minW: 3, minH: 2 },
-  'reader-progress': { w: 6, h: 3, minW: 4, minH: 2 },
-  'reader-milestone': { w: 4, h: 2, minW: 3, minH: 2 },
-  'review-due': { w: 3, h: 2, minW: 3, minH: 2 },
-  'review-plan': { w: 4, h: 3, minW: 4, minH: 2 },
-  'review-decks': { w: 4, h: 3, minW: 4, minH: 2 },
+  'reader-bookmarks': { w: 4, h: 3, minW: 3, minH: 3 },
+  'reader-milestone': { w: 4, h: 3, minW: 3, minH: 3 },
+  'review-plan': { w: 4, h: 3, minW: 4, minH: 3 },
+  'review-decks': { w: 4, h: 3, minW: 4, minH: 3 },
   'review-flash': { w: 6, h: 3, minW: 4, minH: 3 },
   'review-cloze': { w: 4, h: 3, minW: 4, minH: 3 },
-  'review-quiz': { w: 6, h: 4, minW: 4, minH: 4 },
+  'review-quiz': { w: 6, h: 4, minW: 4, minH: 3 },
   'review-streak': { w: 3, h: 2, minW: 3, minH: 2 },
-  'review-heat': { w: 4, h: 3, minW: 3, minH: 2 },
+  'review-heat': { w: 4, h: 3, minW: 3, minH: 3 },
   'review-newcard': { w: 4, h: 3, minW: 3, minH: 3 },
-  'review-retention': { w: 4, h: 3, minW: 3, minH: 2 },
-  'review-forecast': { w: 4, h: 3, minW: 3, minH: 2 },
+  'review-forecast': { w: 4, h: 3, minW: 3, minH: 3 },
   'review-today': { w: 3, h: 2, minW: 3, minH: 2 },
-  'review-ratings': { w: 4, h: 3, minW: 3, minH: 2 },
+  'review-ratings': { w: 4, h: 3, minW: 3, minH: 3 },
   'bill-month': { w: 6, h: 2, minW: 4, minH: 2 },
   'bill-quick-add': { w: 4, h: 3, minW: 4, minH: 3 },
   'bill-donut': { w: 4, h: 3, minW: 4, minH: 3 },
@@ -127,23 +122,21 @@ export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
   'bill-today': { w: 3, h: 2, minW: 3, minH: 2 },
   'bill-top': { w: 3, h: 3, minW: 3, minH: 3 },
   'bill-import': { w: 4, h: 3, minW: 4, minH: 3 },
-  'bill-cashflow': { w: 4, h: 2, minW: 3, minH: 2 },
-  'bill-pace': { w: 4, h: 3, minW: 3, minH: 2 },
+  'bill-pace': { w: 4, h: 3, minW: 3, minH: 3 },
   'home-clock': { w: 3, h: 2, minW: 3, minH: 2 },
   'home-pomodoro': { w: 4, h: 3, minW: 3, minH: 3 },
   'home-todo': { w: 4, h: 3, minW: 3, minH: 3 },
-  'home-note': { w: 4, h: 3, minW: 3, minH: 2 },
-  'home-launch': { w: 3, h: 2, minW: 3, minH: 2 },
-  'home-overview': { w: 6, h: 2, minW: 4, minH: 2 },
-  'home-countdown': { w: 3, h: 2, minW: 3, minH: 2 },
-  'home-today': { w: 4, h: 3, minW: 4, minH: 2 },
-  'bz-memo': { w: 4, h: 3, minW: 3, minH: 2 },
-  'bz-diary': { w: 4, h: 3, minW: 3, minH: 2 },
-  'bz-favorites': { w: 4, h: 3, minW: 3, minH: 2 },
-  'bz-clipbook': { w: 4, h: 2, minW: 3, minH: 2 },
-  'bz-belongings': { w: 4, h: 3, minW: 3, minH: 2 },
-  'bz-cinema': { w: 4, h: 3, minW: 3, minH: 2 },
-  'bz-knowledge': { w: 4, h: 2, minW: 3, minH: 2 },
+  'home-note': { w: 4, h: 3, minW: 3, minH: 3 },
+  'home-overview': { w: 6, h: 3, minW: 4, minH: 3 },
+  'home-countdown': { w: 4, h: 3, minW: 3, minH: 3 },
+  'home-today': { w: 4, h: 3, minW: 4, minH: 3 },
+  'bz-memo': { w: 4, h: 3, minW: 3, minH: 3 },
+  'bz-diary': { w: 4, h: 3, minW: 3, minH: 3 },
+  'bz-favorites': { w: 4, h: 3, minW: 3, minH: 3 },
+  'bz-clipbook': { w: 4, h: 3, minW: 3, minH: 3 },
+  'bz-belongings': { w: 4, h: 3, minW: 3, minH: 3 },
+  'bz-cinema': { w: 4, h: 3, minW: 3, minH: 3 },
+  'bz-knowledge': { w: 4, h: 3, minW: 3, minH: 3 },
 };
 
 /**
@@ -153,7 +146,7 @@ export const WIDGET_SIZES: Readonly<Record<string, WidgetSizeSpec>> = {
  */
 const DEFAULT_ITEMS: readonly string[] = [
   'reader-continue', 'review-flash',
-  'home-clock', 'review-due', 'bill-month',
+  'home-clock', 'review-today', 'bill-month',
   'bill-quick-add', 'bill-donut', 'home-todo',
   'home-today', 'home-note', 'reader-goal',
 ];
@@ -677,7 +670,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     isNew: true,
     items: [
       { id: 'home-todo' }, { id: 'home-note' }, { id: 'home-clock' },
-      { id: 'home-pomodoro' }, { id: 'home-countdown' }, { id: 'home-launch' },
+      { id: 'home-pomodoro' }, { id: 'home-countdown' },
       { id: 'home-overview' },
     ],
   },
@@ -687,7 +680,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     desc: '读书、复习、记账与日常工具各就各位',
     items: [
       { id: 'reader-continue' }, { id: 'review-flash' },
-      { id: 'home-clock' }, { id: 'review-due' }, { id: 'bill-month' },
+      { id: 'home-clock' }, { id: 'review-today' }, { id: 'bill-month' },
       { id: 'bill-quick-add' }, { id: 'bill-donut' }, { id: 'home-todo' },
       { id: 'home-today' }, { id: 'home-note' }, { id: 'reader-goal' },
     ],
@@ -698,7 +691,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     desc: '待办、速记、番茄钟打头，时钟与倒计时压阵',
     items: [
       { id: 'home-todo' }, { id: 'home-pomodoro' }, { id: 'home-note' },
-      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'home-launch' }, { id: 'review-due' },
+      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'review-today' },
     ],
   },
   {
@@ -707,7 +700,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     desc: '速记与待办当主角，日记和今日花费各留一格',
     items: [
       { id: 'home-note' }, { id: 'home-todo' }, { id: 'bz-diary' },
-      { id: 'home-clock' }, { id: 'home-launch' }, { id: 'home-countdown' }, { id: 'bill-today' },
+      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'bill-today' },
     ],
   },
   {
@@ -715,7 +708,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     name: '专注模式',
     desc: '工具区全在上面，下面两张是读写主线',
     items: [
-      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'home-launch' }, { id: 'review-today' },
+      { id: 'home-clock' }, { id: 'home-countdown' }, { id: 'review-today' },
       { id: 'home-pomodoro' }, { id: 'home-todo' }, { id: 'home-note' },
       { id: 'reader-continue' }, { id: 'review-flash' },
     ],
@@ -727,7 +720,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     items: [
       { id: 'home-todo' }, { id: 'home-pomodoro' }, { id: 'bz-diary' },
       { id: 'reader-continue' }, { id: 'review-flash' },
-      { id: 'home-clock' }, { id: 'review-due' }, { id: 'home-launch' }, { id: 'home-countdown' },
+      { id: 'home-clock' }, { id: 'review-today' }, { id: 'home-countdown' },
       { id: 'bill-month' }, { id: 'home-overview' },
     ],
   },
@@ -737,7 +730,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     desc: '计划、到期预测、做题连成一条线，阅读目标在旁边盯着',
     items: [
       { id: 'review-plan' }, { id: 'review-forecast' }, { id: 'reader-goal' },
-      { id: 'review-quiz' }, { id: 'review-due' }, { id: 'home-clock' },
+      { id: 'review-quiz' }, { id: 'review-heat' }, { id: 'home-clock' },
       { id: 'review-today' }, { id: 'home-countdown' },
       { id: 'reader-continue' }, { id: 'review-flash' },
     ],
@@ -747,10 +740,10 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = [
     name: '读写与账',
     desc: '阅读进度、记账、日记同屏，一天的花销和想法都在这儿',
     items: [
-      { id: 'reader-progress' }, { id: 'bill-trend' },
+      { id: 'reader-shelf' }, { id: 'bill-trend' },
       { id: 'bill-month' }, { id: 'home-overview' },
       { id: 'bill-quick-add' }, { id: 'bz-diary' }, { id: 'home-note' },
-      { id: 'home-clock' }, { id: 'bill-budget' }, { id: 'home-countdown' }, { id: 'home-launch' },
+      { id: 'home-clock' }, { id: 'bill-budget' }, { id: 'home-countdown' },
     ],
   },
   {

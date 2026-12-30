@@ -10,7 +10,7 @@
  *  - 插件读不到 → missing；插件在但没有书 / 没有数据文件 → empty
  *  - JSON 解析失败 / 结构损坏 → error + message；字段拿不到给零值 / 空数组，不编造
  * ============================================================ */
-import { readerLink } from './links';
+import { invokeDomainApi, readerLink } from './links';
 import type {
   ActionResult,
   ProviderDeps,
@@ -168,6 +168,7 @@ interface MappedBook extends ReaderBook {
   _lastRead: number;
   _highlights: ReaderHighlight[];
   _bookmarks: ReaderBookmark[];
+  chapter?: string;
 }
 
 function mapBook(raw: unknown, todayKey: string, days: Record<string, number>, app: AppInternals): MappedBook | null {
@@ -187,6 +188,8 @@ function mapBook(raw: unknown, todayKey: string, days: Record<string, number>, a
   const cover = coverUrlOf(app, meta?.coverPath);
   const percent = num(position?.percent);
   const progress = Math.min(100, Math.max(0, Math.round(percent * 100)));
+  const chapter = str(position?.chapterTitle) || str(position?.chapter) || str(reading?.chapterTitle) || '';
+  const id = str(b.id) || vaultPath || title;
 
   const sessions = Array.isArray(reading?.sessions)
     ? (reading.sessions as unknown[]).filter((s): s is Record<string, unknown> => !!obj(s))
@@ -210,8 +213,10 @@ function mapBook(raw: unknown, todayKey: string, days: Record<string, number>, a
     const text = str(hh.text) || str(hh.comment);
     if (!text) continue;
     highlights.push({
+      id: str(hh.id) || undefined,
       text,
       book: title,
+      bookId: id,
       chapter: str(hh.chapterTitle),
       pct: 0,
       at: num(hh.createdAt) || undefined,
@@ -224,6 +229,9 @@ function mapBook(raw: unknown, todayKey: string, days: Record<string, number>, a
     const bb = obj(bm);
     if (!bb) continue;
     bookmarks.push({
+      id: str(bb.id) || undefined,
+      book: title,
+      bookId: id,
       chapter: str(bb.chapterTitle) || str(bb.label) || '书签',
       note: str(bb.label),
       pct: Math.min(100, Math.max(0, Math.round(num(bb.percent) * 100))),
@@ -231,13 +239,13 @@ function mapBook(raw: unknown, todayKey: string, days: Record<string, number>, a
     });
   }
 
-  const id = str(b.id) || vaultPath || title;
   return {
     id,
     title,
     short: clip(title, 12),
     author,
     progress,
+    chapter,
     cover,
     minutesToday: Math.round(secondsToday / 60),
     lastReadAt: lastRead || undefined,
@@ -398,10 +406,27 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
       short: b.short,
       author: b.author,
       progress: b.progress,
+      chapter: b.chapter,
       cover: b.cover,
       minutesToday: b.minutesToday,
       lastReadAt: b.lastReadAt,
     }));
+
+    /* 朗读实时状态（bz-reader ttsState）对齐到书：正在读哪本、哪一章 */
+    let ttsSpeaking = false;
+    let ttsBookTitle = '';
+    let ttsChapter = '';
+    try {
+      const tts = readerLink(deps.app)?.ttsState?.();
+      if (tts && typeof tts === 'object') {
+        ttsSpeaking = tts.speaking === true;
+        const tb = tts.bookId ? books.find((x) => x.id === tts.bookId) : undefined;
+        if (tb) {
+          ttsBookTitle = tb.title;
+          ttsChapter = str(tts.chapterTitle) || tb.chapter || '';
+        }
+      }
+    } catch { /* 朗读状态拿不到不影响读数 */ }
 
     return {
       status: 'ok',
@@ -411,6 +436,7 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
         short: current.short,
         author: current.author,
         progress: current.progress,
+        chapter: current.chapter,
         cover: current.cover,
         minutesToday: current.minutesToday,
         lastReadAt: current.lastReadAt,
@@ -428,6 +454,9 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
       heat: windowMinutes(days, now, 28),
       highlights,
       bookmarks,
+      ttsSpeaking,
+      ttsBookTitle,
+      ttsChapter,
     };
   } catch (e: unknown) {
     const message = e instanceof Error && e.message ? e.message : 'bz Reader 数据解析失败';
@@ -437,25 +466,7 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
 
 /* ---------------- 动作 ---------------- */
 
-/** 书架 / 阅读命令 → bz-reader 注册命令 id（与 plugin-commands.ts 同表） */
-const COMMAND_BY_ACTION: Record<string, string> = {
-  'open-book': 'bz-reader:continue',
-  'open-entry': 'bz-reader:open',
-  open: 'bz-reader:open',
-  continue: 'bz-reader:continue',
-  'prev-chapter': 'bz-reader:page-prev',
-  'next-chapter': 'bz-reader:page-next',
-  search: 'bz-reader:search',
-  'tts-toggle': 'bz-reader:tts',
-};
-
-async function runCommand(deps: ProviderDeps, id: string): Promise<boolean> {
-  if (typeof deps.runCommand === 'function') return Boolean(deps.runCommand(id));
-  const app = internals(deps.app);
-  const runner = app.commands?.executeCommandById;
-  if (typeof runner === 'function') return Boolean(runner(id));
-  return false;
-}
+const NEED_READER = '请启用新版 bz Reader';
 
 export async function actReader(
   deps: ProviderDeps,
@@ -476,59 +487,84 @@ export async function actReader(
 
     case 'open-book': {
       const id = typeof p.id === 'string' ? p.id.trim() : '';
-      if (id && api?.openBookById) {
-        try {
-          const ok = await api.openBookById(id);
-          return ok ? { ok: true } : { ok: false, message: '书架上没有这本书' };
-        } catch {
-          return { ok: false, message: '打开书籍失败' };
-        }
+      if (!api?.openBookById) return { ok: false, message: NEED_READER };
+      if (!id) return { ok: false, message: '缺少书号' };
+      try {
+        const ok = await api.openBookById(id);
+        return ok ? { ok: true } : { ok: false, message: '书架上没有这本书' };
+      } catch {
+        return { ok: false, message: '打开书籍失败' };
       }
-      const ran = await runCommand(deps, 'bz-reader:continue');
-      if (!ran) return { ok: false, message: 'bz Reader 未启用' };
-      return { ok: true };
+    }
+
+    case 'open-highlight': {
+      const bookId = typeof p.bookId === 'string' ? p.bookId.trim() : '';
+      const id = typeof p.id === 'string' ? p.id.trim() : '';
+      if (!api?.openHighlight) return { ok: false, message: NEED_READER };
+      if (!bookId || !id) return { ok: false, message: '缺少划线位置' };
+      try {
+        const ok = await api.openHighlight(bookId, id);
+        return ok ? { ok: true, message: '已定位到原文' } : { ok: false, message: '没有找到这条划线，可能原书已更新' };
+      } catch {
+        return { ok: false, message: '定位原文失败' };
+      }
+    }
+
+    case 'open-bookmark': {
+      const bookId = typeof p.bookId === 'string' ? p.bookId.trim() : '';
+      const id = typeof p.id === 'string' ? p.id.trim() : '';
+      if (!api?.openBookmark) return { ok: false, message: NEED_READER };
+      if (!bookId || !id) return { ok: false, message: '缺少书签位置' };
+      try {
+        const ok = await api.openBookmark(bookId, id);
+        return ok ? { ok: true, message: '已跳到书签位置' } : { ok: false, message: '没有找到这个书签，可能原书已更新' };
+      } catch {
+        return { ok: false, message: '跳转书签失败' };
+      }
     }
 
     case 'continue': {
-      if (api?.continueReader) {
-        await api.continueReader();
-        return { ok: true };
-      }
-      const ran = await runCommand(deps, 'bz-reader:continue');
-      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
+      if (!api?.continueReader) return { ok: false, message: NEED_READER };
+      await api.continueReader();
+      return { ok: true };
     }
 
     case 'open-entry': {
-      if (api?.openShelf) {
-        api.openShelf();
-        return { ok: true };
-      }
-      const ran = await runCommand(deps, 'bz-reader:open');
-      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
+      if (!api?.openShelf) return { ok: false, message: NEED_READER };
+      api.openShelf();
+      return { ok: true };
     }
 
     case 'search': {
-      if (api?.openSearchPanel) {
-        api.openSearchPanel();
-        return { ok: true };
-      }
-      const ran = await runCommand(deps, 'bz-reader:search');
-      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
+      if (!api?.openSearchPanel) return { ok: false, message: NEED_READER };
+      api.openSearchPanel();
+      return { ok: true };
     }
 
     case 'tts-toggle': {
-      if (api?.ttsToggle) {
-        api.ttsToggle();
-        return { ok: true };
+      if (!api?.ttsToggle) return { ok: false, message: NEED_READER };
+      api.ttsToggle();
+      return { ok: true };
+    }
+
+    case 'prev-chapter':
+    case 'next-chapter': {
+      const dir = action === 'prev-chapter' ? 'prev' : 'next';
+      if (!api?.ttsChapter) return { ok: false, message: NEED_READER };
+      try {
+        const ok = await api.ttsChapter(dir);
+        return ok
+          ? { ok: true, message: dir === 'prev' ? '已切到上一章' : '已切到下一章' }
+          : { ok: false, message: !api.ttsState?.()?.bookId ? '请先打开一本书' : (dir === 'prev' ? '已经是第一章' : '已经是最后一章') };
+      } catch {
+        return { ok: false, message: '切换章节失败' };
       }
-      const ran = await runCommand(deps, 'bz-reader:tts');
-      return ran ? { ok: true } : { ok: false, message: 'bz Reader 未启用' };
     }
 
     case 'set-tts-rate': {
       const rate = Number(p.rate);
       if (!Number.isFinite(rate) || rate <= 0) return { ok: false, message: '语速无效' };
-      if (!api?.setTtsRate) return { ok: false, message: '需要启用新版 bz Reader 才能调语速' };
+      if (!api?.setTtsRate) return { ok: false, message: NEED_READER };
       try {
         const next = api.setTtsRate(rate);
         return { ok: true, message: `语速 ${next}×` };
@@ -543,15 +579,9 @@ export async function actReader(
     case 'ai-explain':
       return { ok: false, message: 'AI 伴读请在阅读器内使用' };
 
-    case 'open-bookmark':
-      return { ok: false, message: '请在阅读器内跳转到书签' };
-
     default: {
-      const commandId = COMMAND_BY_ACTION[action];
-      if (!commandId) return { ok: false, message: `不支持的动作：${action}` };
-      const ran = await runCommand(deps, commandId);
-      if (!ran) return { ok: false, message: '当前环境无法执行命令' };
-      return { ok: true };
+      const res = await invokeDomainApi(api, action, p);
+      return res ?? { ok: false, message: `不支持的动作：${action}` };
     }
   }
 }

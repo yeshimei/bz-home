@@ -7,6 +7,7 @@ import {
   loadBz,
   parseBelongings,
   parseCinema,
+  parseCinemaNotes,
   parseClipbook,
   parseFavorites,
   parseKnowledge,
@@ -236,6 +237,35 @@ describe('日记解析', () => {
     expect(snap.written).toBe(false);
     expect(snap.streak).toBe(2);
   });
+
+  it('近 7 天之外仍有日记文件时连续天数继续累加', () => {
+    const days = new Map<string, { words: number; title: string }>();
+    const present = new Set<string>();
+    const d = (offset: number): string => {
+      const t = new Date(NOW);
+      t.setDate(t.getDate() - offset);
+      return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    };
+    // 近 7 天只读今天正文；更早的日期只进 present 集合
+    days.set(d(0), { words: 20, title: '今天' });
+    for (let i = 0; i <= 9; i += 1) present.add(d(i));
+    const snap = buildDiary(days, NOW, present);
+    expect(snap.streak).toBe(10);
+    expect(snap.days).toHaveLength(7);
+  });
+});
+
+describe('parseCinemaNotes', () => {
+  it('按状态分组统计想看 / 在看 / 看过并按日期倒序', () => {
+    const snap = parseCinemaNotes([
+      { name: '甲', status: '想看', rating: 0, at: '2026-12-01' },
+      { name: '乙', status: '在看', rating: 0, at: '2026-12-03' },
+      { name: '丙', status: '看过', rating: 9, at: '2026-12-02' },
+    ]);
+    expect(snap).toMatchObject({ want: 1, doing: 1, done: 1 });
+    expect(snap.recent.map((x) => x.name)).toEqual(['乙', '丙', '甲']);
+    expect(snap.recent[1].stars).toBe(5);
+  });
 });
 
 /* ---------------- loadBz 状态分支 ---------------- */
@@ -403,13 +433,13 @@ function mount(id: string, snap: BzSnap, settings: Record<string, unknown> = {})
 describe('bz 组件挂载', () => {
   it('七个组件都在注册表且尺寸与 model 一致', () => {
     const sizes: Record<string, [number, number, number, number]> = {
-      'bz-memo': [4, 3, 3, 2],
-      'bz-diary': [4, 3, 3, 2],
-      'bz-favorites': [4, 3, 3, 2],
-      'bz-clipbook': [4, 2, 3, 2],
-      'bz-belongings': [4, 3, 3, 2],
-      'bz-cinema': [4, 3, 3, 2],
-      'bz-knowledge': [4, 2, 3, 2],
+      'bz-memo': [4, 3, 3, 3],
+      'bz-diary': [4, 3, 3, 3],
+      'bz-favorites': [4, 3, 3, 3],
+      'bz-clipbook': [4, 3, 3, 3],
+      'bz-belongings': [4, 3, 3, 3],
+      'bz-cinema': [4, 3, 3, 3],
+      'bz-knowledge': [4, 3, 3, 3],
     };
     for (const [id, [w, h, minW, minH]] of Object.entries(sizes)) {
       const def = BZ_WIDGETS.find((d) => d.id === id);
@@ -433,7 +463,7 @@ describe('bz 组件挂载', () => {
     const root = el.querySelector('.bzhm-wb-bz-root');
     expect(root).toBeTruthy();
     expect(el.textContent?.length).toBeGreaterThan(0);
-    root?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    (id === 'bz-favorites' ? el.querySelector('.bzhm-wb-bz-allbtn') : root)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(svc.act).toHaveBeenCalledWith('bz', 'open', { key });
   });
 
@@ -497,11 +527,11 @@ describe('bz 组件挂载', () => {
     const empty = okSnap();
     empty.favorites.recent = [];
     const a = mount('bz-favorites', empty);
-    a.el.querySelector('.bzhm-wb-state.is-action')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    a.el.querySelector('.bzhm-wb-bz-openbtn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(a.svc.act).toHaveBeenCalledWith('bz', 'open', { key: 'favorites' });
 
     const b = mount('bz-clipbook', emptyBzSnap('empty'));
-    b.el.querySelector('.bzhm-wb-state.is-action')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    b.el.querySelector('.bzhm-wb-bz-openbtn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(b.svc.act).toHaveBeenCalledWith('bz', 'open', { key: 'clipbook' });
   });
 

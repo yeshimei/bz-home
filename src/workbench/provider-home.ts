@@ -83,6 +83,8 @@ interface HomeMem {
   todos: HomeTodo[];
   note: string;
   countdown: { label: string; date: string; days: number };
+  /** 多目标倒计时（含主目标，去重按日期） */
+  countdowns: Array<{ label: string; date: string }>;
   pomo: PomoSnap | null;
 }
 
@@ -90,6 +92,7 @@ const mem: HomeMem = {
   todos: [],
   note: '',
   countdown: { label: '', date: '', days: 0 },
+  countdowns: [],
   pomo: null,
 };
 
@@ -284,18 +287,23 @@ function buildToday(
  * 组件与 provider 共用，便于单测。
  */
 export function daysLeftBetween(dateStr: string, now: number): number {
+  return Math.max(0, daysSignedBetween(dateStr, now));
+}
+
+/** 距离目标日期的带符号天数：正数=还有几天，0=今天，负数=已过几天 */
+export function daysSignedBetween(dateStr: string, now: number): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
   if (!m) return 0;
   const today = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate());
   const target = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Math.max(0, Math.ceil((target.getTime() - today.getTime()) / DAY_MS));
+  return Math.round((target.getTime() - today.getTime()) / DAY_MS);
 }
 
 /** 待办 / 速记 / 倒计时 / 番茄钟状态的落盘形状（挂在副本 data.home 下） */
 export interface HomePersist {
   todos: HomeTodo[];
   note: string;
-  countdown: { label: string; date: string };
+  countdown: { label: string; date: string; targets?: Array<{ label: string; date: string }> };
   pomo: PomoSnap | null;
 }
 
@@ -316,9 +324,17 @@ export function normalizeHomePersist(state: unknown): HomePersist | undefined {
   const note = typeof s.note === 'string' ? s.note : '';
   const cd = s.countdown && typeof s.countdown === 'object' ? (s.countdown as Record<string, unknown>) : null;
   const cdDate = cd ? str(cd.date) : '';
-  const countdown = /^\d{4}-\d{2}-\d{2}$/.test(cdDate)
+  const countdown: HomePersist['countdown'] = /^\d{4}-\d{2}-\d{2}$/.test(cdDate)
     ? { label: (cd && str(cd.label)) || '目标', date: cdDate }
     : { label: '', date: '' };
+  const rawTargets = cd && Array.isArray((cd as { targets?: unknown }).targets) ? (cd as { targets: unknown[] }).targets : [];
+  const targets = rawTargets
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x) => ({ label: str(x.label) || '目标', date: str(x.date) }))
+    .filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date))
+    .slice(0, 8);
+  if (countdown.date && !targets.some((x) => x.date === countdown.date)) targets.unshift({ label: countdown.label, date: countdown.date });
+  countdown.targets = targets;
   const pm = s.pomo && typeof s.pomo === 'object' ? (s.pomo as Record<string, unknown>) : null;
   const pomo: PomoSnap | null = pm && typeof pm.left === 'number' && Number.isFinite(pm.left)
     ? {
@@ -339,12 +355,14 @@ export function hydrateHomeMem(state: unknown): void {
   mem.todos = [];
   mem.note = '';
   mem.countdown = { label: '', date: '', days: 0 };
+  mem.countdowns = [];
   mem.pomo = null;
   const norm = normalizeHomePersist(state);
   if (!norm) return;
   mem.todos = norm.todos.map((t) => ({ ...t }));
   mem.note = norm.note;
-  mem.countdown = { ...norm.countdown, days: 0 };
+  mem.countdown = { label: norm.countdown.label, date: norm.countdown.date, days: 0 };
+  mem.countdowns = (norm.countdown.targets ?? []).map((x) => ({ ...x }));
   mem.pomo = norm.pomo ? { ...norm.pomo } : null;
 }
 
@@ -353,7 +371,11 @@ export function snapshotHomeMem(): HomePersist {
   return {
     todos: mem.todos.map((t) => ({ ...t })),
     note: mem.note,
-    countdown: { label: mem.countdown.label, date: mem.countdown.date },
+    countdown: {
+      label: mem.countdown.label,
+      date: mem.countdown.date,
+      targets: mem.countdowns.map((x) => ({ ...x })),
+    },
     pomo: mem.pomo ? { ...mem.pomo } : null,
   };
 }
@@ -363,6 +385,7 @@ export function _resetHomeMemoryForTest(): void {
   mem.todos = [];
   mem.note = '';
   mem.countdown = { label: '', date: '', days: 0 };
+  mem.countdowns = [];
   mem.pomo = null;
 }
 
@@ -493,8 +516,24 @@ export async function loadHome(
     }
   }
 
-  const countDate = mem.countdown.date;
-  const countdown = { ...mem.countdown, days: countDate ? daysLeftBetween(countDate, now) : 0 };
+  const countTargets = (mem.countdowns.length
+    ? mem.countdowns
+    : (mem.countdown.date ? [{ label: mem.countdown.label, date: mem.countdown.date }] : []))
+    .map((t) => {
+      const diff = daysSignedBetween(t.date, now);
+      return { label: t.label || '目标', date: t.date, days: Math.abs(diff), overdue: diff < 0 };
+    })
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const primaryTarget = countTargets[0];
+  const countdown = primaryTarget
+    ? {
+      label: primaryTarget.label,
+      date: primaryTarget.date,
+      days: primaryTarget.days,
+      overdue: primaryTarget.overdue,
+      targets: countTargets,
+    }
+    : { ...mem.countdown, days: 0, targets: [] };
 
   return {
     status: 'ok',
@@ -505,7 +544,7 @@ export async function loadHome(
     quick: DEFAULT_QUICK.map((q) => ({ ...q })),
     overview: {
       minutes: num(reader.minutesToday),
-      due: num(review.due),
+      due: num(review.due) + num(review.overdue) + num(review.todayNew),
       spent: num(bill.todaySpent),
       focus: live ? Math.max(0, Math.round(num(live.todayCount))) : pomo.todayCount,
     },
@@ -549,7 +588,9 @@ export async function actHome(
       if (!text) return { ok: false, message: '内容为空' };
       const memo = bz?.memo;
       if (!memo?.add) return noBz();
-      const item = await memo.add(clip(text, 120));
+      const due = str(p.due);
+      const dueOk = /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : undefined;
+      const item = dueOk ? await memo.add(clip(text, 120), undefined, dueOk) : await memo.add(clip(text, 120));
       if (!item) return { ok: false, message: '未保存' };
       return { ok: true, message: action === 'add-memo' ? '已记入备忘录' : '已添加到备忘录' };
     }
@@ -600,8 +641,25 @@ export async function actHome(
       const label = str(p.label);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: '日期格式不正确' };
       const now = deps.now ? deps.now() : Date.now();
-      mem.countdown = { label: label || '目标', date, days: daysLeftBetween(date, now) };
+      const list = (mem.countdowns.length ? mem.countdowns : (mem.countdown.date ? [{ label: mem.countdown.label, date: mem.countdown.date }] : []))
+        .filter((x) => x.date !== date);
+      list.push({ label: label || '目标', date });
+      list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      mem.countdowns = list.slice(0, 8);
+      const first = mem.countdowns[0];
+      mem.countdown = first ? { label: first.label, date: first.date, days: daysLeftBetween(first.date, now) } : { label: '', date: '', days: 0 };
       return { ok: true, message: '已设置' };
+    }
+
+    case 'remove-countdown': {
+      const date = str(p.date);
+      if (!date) return { ok: false, message: '目标不存在' };
+      const now = deps.now ? deps.now() : Date.now();
+      mem.countdowns = (mem.countdowns.length ? mem.countdowns : (mem.countdown.date ? [{ label: mem.countdown.label, date: mem.countdown.date }] : []))
+        .filter((x) => x.date !== date);
+      const first = mem.countdowns[0];
+      mem.countdown = first ? { label: first.label, date: first.date, days: daysLeftBetween(first.date, now) } : { label: '', date: '', days: 0 };
+      return { ok: true, message: '已移除' };
     }
 
     default:

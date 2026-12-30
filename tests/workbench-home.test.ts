@@ -430,7 +430,8 @@ describe('actHome', () => {
   it('倒计时落盘：快照 → hydrate 往返保留，脏数据回空态', async () => {
     await actHome(depsOf({}), 'set-countdown', { label: '元旦', date: '2027-01-01' });
     const saved = snapshotHomeMem();
-    expect(saved.countdown).toEqual({ label: '元旦', date: '2027-01-01' });
+    expect(saved.countdown).toMatchObject({ label: '元旦', date: '2027-01-01' });
+    expect(saved.countdown.targets).toEqual([{ label: '元旦', date: '2027-01-01' }]);
 
     _resetHomeMemoryForTest();
     expect(snapshotHomeMem().countdown.date).toBe('');
@@ -537,7 +538,7 @@ describe('home-clock', () => {
     expect(h.el.querySelector('.bzhm-wb-home-clock-date')?.textContent).toMatch(/月.*周/);
     expect(h.intervals).toHaveLength(1);
     h.intervals[0]();
-    expect(h.el.querySelector('.bzhm-wb-home-clock-sec')?.textContent).toMatch(/秒/);
+    expect(h.el.querySelector('.bzhm-wb-home-clock-sec')?.textContent).toMatch(/^\d{2}$/);
   });
 
   it('12 小时制、隐藏秒与日期时对应节点隐藏，不留空行', () => {
@@ -657,6 +658,18 @@ describe('home-todo', () => {
     expect(h.act).toHaveBeenLastCalledWith('home', 'add-todo', { text: '新待办' });
   });
 
+  it('删除后撤销恢复原到期日', async () => {
+    const h = harness(defOf('home-todo'), todosData());
+    defOf('home-todo').mount(h.ctx);
+    click(h.el.querySelector('.bzhm-wb-home-todo-item [data-act="del"]'));
+    await Promise.resolve();
+    await Promise.resolve();
+    const undo = h.el.querySelector<HTMLButtonElement>('[data-act="undo"]')!;
+    expect(undo.hidden).toBe(false);
+    click(undo);
+    expect(h.act).toHaveBeenLastCalledWith('home', 'add-todo', { text: '写周报', due: '2026-12-16' });
+  });
+
   it('空清单仍保留输入框', () => {
     const h = harness(defOf('home-todo'), todosData({ todos: [] }));
     defOf('home-todo').mount(h.ctx);
@@ -688,7 +701,8 @@ describe('home-note', () => {
     await Promise.resolve();
     expect(h.act).toHaveBeenLastCalledWith('home', 'add-memo', { text: '一段笔记' });
     expect(area.value).toBe('');
-    expect(h.el.textContent).toContain('已记入备忘录');
+    expect(h.el.textContent).toContain('已记入');
+    expect(h.el.querySelector('.bzhm-wb-home-note-view')?.textContent).toBe('查看');
   });
 
   it('Ctrl + Enter 提交，空内容不提交', async () => {
@@ -715,32 +729,6 @@ function btnClickTrigger(area: HTMLTextAreaElement, ctrl: boolean): void {
   area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: ctrl, bubbles: true }));
 }
 
-describe('home-launch', () => {
-  it('点击入口打开对应真实命令', () => {
-    const data = makeData({
-      quick: [
-        { key: 'reader', name: '读书', domain: 'reader' },
-        { key: 'review', name: '复习', domain: 'review' },
-        { key: 'bill', name: '记账本', domain: 'bill' },
-      ],
-    });
-    const h = harness(defOf('home-launch'), data);
-    defOf('home-launch').mount(h.ctx);
-    expect(h.el.querySelectorAll('.bzhm-wb-home-launch-cell')).toHaveLength(3);
-    click(h.el.querySelector('[data-key="reader"]'));
-    expect(h.openEntry).toHaveBeenCalledWith('reader');
-  });
-
-  it('未注入 openEntry 时回落 launch 动作', () => {
-    const data = makeData({ quick: [{ key: 'reader', name: '读书', domain: 'reader' }] });
-    const h = harness(defOf('home-launch'), data);
-    h.ctx.svc.openEntry = undefined as unknown as (id: string) => void;
-    defOf('home-launch').mount(h.ctx);
-    click(h.el.querySelector('[data-key="reader"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'launch', { key: 'reader' });
-  });
-});
-
 describe('home-overview', () => {
   it('四格显示阅读 / 到期 / 花费 / 专注真实数字', () => {
     const data: WorkbenchData = {
@@ -755,7 +743,7 @@ describe('home-overview', () => {
     const nums = [...h.el.querySelectorAll('.bzhm-wb-home-overview-num')].map((n) => n.textContent);
     expect(nums).toEqual(['32', '5', '18', '2']);
     const labs = [...h.el.querySelectorAll('.bzhm-wb-home-overview-lab')].map((n) => n.textContent);
-    expect(labs).toEqual(['阅读', '到期', '花费', '专注']);
+    expect(labs).toEqual(['阅读', '待复习', '花费', '专注']);
   });
 
   it('全零显示诚实零值', () => {
@@ -778,7 +766,7 @@ describe('home-overview', () => {
     const nums = [...h.el.querySelectorAll('.bzhm-wb-home-overview-num')].map((n) => n.textContent);
     expect(nums).toEqual(['5', '18']);
     const labs = [...h.el.querySelectorAll('.bzhm-wb-home-overview-lab')].map((n) => n.textContent);
-    expect(labs).toEqual(['到期', '花费']);
+    expect(labs).toEqual(['待复习', '花费']);
   });
 
   it('全部隐藏时显示空态', () => {
@@ -792,56 +780,58 @@ describe('home-overview', () => {
 });
 
 describe('home-countdown', () => {
-  it('显示目标天数，切换预设落盘', () => {
-    const data = makeData({ countdown: { label: '元旦', date: '2027-01-01', days: 14 } });
+  it('显示目标天数与名称；多目标时可切换、可移除', () => {
+    const data = makeData({
+      countdown: {
+        label: '期末', date: '2026-12-31', days: 13, overdue: false,
+        targets: [
+          { label: '期末', date: '2026-12-31', days: 13, overdue: false },
+          { label: '放假', date: '2027-01-10', days: 23, overdue: false },
+        ],
+      },
+    });
     const h = harness(defOf('home-countdown'), data);
     defOf('home-countdown').mount(h.ctx);
-    expect(h.el.querySelector('.bzhm-wb-home-count-num')?.textContent).toBe('14');
+    expect(h.el.querySelector('.bzhm-wb-home-count-num')?.textContent).toBe('13');
     expect(h.el.querySelector('.bzhm-wb-home-count-unit')?.textContent).toBe('天');
-    expect(h.el.querySelector('.bzhm-wb-home-count-sub')).toBeNull();
-    expect(h.el.textContent).not.toContain('还有 14 天');
-
-    click(h.el.querySelector('[data-dir="1"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'set-countdown', { label: '春节', date: '2027-02-06' });
+    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 期末');
+    expect(h.el.querySelectorAll('.bzhm-wb-home-count-chip')).toHaveLength(2);
+    click(h.el.querySelector('[data-pick="2027-01-10"]'));
+    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 放假');
+    click(h.el.querySelector('[data-act="remove"]'));
+    expect(h.act).toHaveBeenCalledWith('home', 'remove-countdown', { date: '2027-01-10' });
   });
 
-  it('空态提供预设按钮', () => {
+  it('空态给日期表单，不再有内置节日 / 生日预设', () => {
     const data = makeData({ countdown: { label: '', date: '', days: 0 } });
     const h = harness(defOf('home-countdown'), data);
     defOf('home-countdown').mount(h.ctx);
-    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('设置目标日期');
-    click(h.el.querySelector('[data-preset="0"]'));
-    expect(h.act).toHaveBeenCalledWith('home', 'set-countdown', { label: '元旦', date: '2027-01-01' });
+    expect(h.el.querySelector('.bzhm-wb-home-count-date')).toBeTruthy();
+    expect(h.el.querySelector('[data-preset]')).toBeNull();
+    expect(h.el.textContent).not.toContain('元旦');
+    const dateEl = h.el.querySelector('.bzhm-wb-home-count-date') as HTMLInputElement;
+    dateEl.value = '2027-06-30';
+    click(h.el.querySelector('[data-act="add"]'));
+    expect(h.act).toHaveBeenCalledWith('home', 'set-countdown', { label: '目标', date: '2027-06-30' });
   });
 
-  it('点空白处不切换预设', () => {
-    const data = makeData({ countdown: { label: '元旦', date: '2027-01-01', days: 14 } });
+  it('空态表单用组件设置里的默认名称与日期预填', () => {
+    const data = makeData({ countdown: { label: '', date: '', days: 0 } });
+    const h = harness(defOf('home-countdown'), data, { label: '考试', date: '2027-06-30' });
+    defOf('home-countdown').mount(h.ctx);
+    expect((h.el.querySelector('.bzhm-wb-home-count-lab') as HTMLInputElement).value).toBe('考试');
+    expect((h.el.querySelector('.bzhm-wb-home-count-date') as HTMLInputElement).value).toBe('2027-06-30');
+    click(h.el.querySelector('[data-act="add"]'));
+    expect(h.act).toHaveBeenCalledWith('home', 'set-countdown', { label: '考试', date: '2027-06-30' });
+  });
+
+  it('过期目标显示已过 n 天', () => {
+    const data = makeData({ countdown: { label: '考试', date: '2026-12-10', days: 8, overdue: true } });
     const h = harness(defOf('home-countdown'), data);
     defOf('home-countdown').mount(h.ctx);
-    click(h.el.querySelector('.bzhm-wb-home-count-num'));
-    expect(h.act).not.toHaveBeenCalled();
-  });
-
-  it('自定义名称与日期优先于快照，隐藏切换箭头', () => {
-    const data = makeData({ countdown: { label: '元旦', date: '2027-01-01', days: 14 } });
-    const h = harness(defOf('home-countdown'), data, { label: '期末考试', date: '2027-06-30' });
-    defOf('home-countdown').mount(h.ctx);
-    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 期末考试');
-    expect(h.el.querySelector('.bzhm-wb-home-count-arrow')).toBeNull();
-    const days = Number(h.el.querySelector('.bzhm-wb-home-count-num')?.textContent);
-    expect(days).toBeGreaterThanOrEqual(0);
-  });
-
-  it('自定义日期非法时回落快照；名称为空用默认「目标」', () => {
-    const data = makeData({ countdown: { label: '元旦', date: '2027-01-01', days: 14 } });
-    const h = harness(defOf('home-countdown'), data, { label: '', date: '不是日期' });
-    defOf('home-countdown').mount(h.ctx);
-    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 元旦');
-
-    const empty = makeData({ countdown: { label: '', date: '', days: 0 } });
-    const h2 = harness(defOf('home-countdown'), empty, { label: '', date: '2027-06-30' });
-    defOf('home-countdown').mount(h2.ctx);
-    expect(h2.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('距 目标');
+    expect(h.el.querySelector('.bzhm-wb-home-count-label')?.textContent).toBe('考试 已过');
+    expect(h.el.querySelector('.bzhm-wb-home-count-num')?.textContent).toBe('8');
+    expect(h.el.querySelector('.bzhm-wb-home-count-val')?.classList.contains('is-overdue')).toBe(true);
   });
 });
 
@@ -878,7 +868,7 @@ describe('home-today', () => {
     expect(h.el.querySelectorAll('.bzhm-wb-home-today-item')).toHaveLength(1);
     expect(h.el.querySelector('.bzhm-wb-home-today-foot')?.textContent).toBe('今天 1 件');
     click(h.el.querySelector('.bzhm-wb-home-today-item'));
-    expect(h.toast).toHaveBeenCalledWith('咖啡 · ¥18');
+    expect(h.openEntry).toHaveBeenCalledWith('bill');
   });
 
   it('空态提示今天还没有动静', () => {

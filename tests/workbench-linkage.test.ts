@@ -91,7 +91,7 @@ describe('WorkbenchService 实时访问器', () => {
         'bz-reader': { readerApi: { ttsState: () => ({ speaking: true, bookId: 'b1' }), getTtsRate: () => 1.5 } },
       }),
     });
-    expect(svc.readerTts()).toEqual({ speaking: true, rate: 1.5 });
+    expect(svc.readerTts()).toEqual({ speaking: true, rate: 1.5, bookId: 'b1' });
     const noRate = new WorkbenchService({
       app: appWith({ 'bz-reader': { readerApi: { ttsState: () => ({ speaking: false, bookId: '' }) } } }),
     });

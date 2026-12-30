@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'obsidian';
 import { Panel, readPanelTab, writePanelTab, resolvePanelNarrow, type PanelApi } from '../src/panel';
 import type { PageId } from '../src/workbench/types';
+import { WorkbenchService } from '../src/workbench/service';
+import { defaultWorkbench } from '../src/workbench/model';
+import { unlockedEntitlement } from '../src/workbench/entitlement';
+import type { WorkbenchBridge } from '../src/workbench/view';
 import { t } from '../src/i18n';
 
 function entry(id: string, name: string, over: Record<string, unknown> = {}) {
@@ -607,5 +611,37 @@ describe('入口面板空态与边界态', () => {
     expect(row.querySelector('.bzhm-ect-badge')?.textContent).toBe('已失效');
     expect(row.querySelector('.bzhm-ect-act')?.textContent).toBe('点击修复 →');
     expect(row.querySelector('.bzhm-ect')?.classList.contains('bzhm-ect--dead')).toBe(true);
+  });
+});
+
+describe('工作台宿主重建', () => {
+  it('骨架重建后工作台视图重新挂到新 host，不留空壳（移动端切布局不空白）', async () => {
+    const cfg = defaultWorkbench();
+    const service = new WorkbenchService({ app: null, entitlement: unlockedEntitlement(), toast: vi.fn() });
+    const wb: WorkbenchBridge = {
+      config: () => cfg,
+      service,
+      onChange: vi.fn(),
+      onEditChange: vi.fn(),
+    };
+    const panel = new Panel(api({ workbench: wb }));
+    const root = panel.ensure();
+    document.body.appendChild(root);
+    panel.setHost('tab', '标签页');
+    panel.render();
+    const firstHost = root.querySelector<HTMLElement>('.bzhm-wb-host')!;
+    expect(firstHost.querySelectorAll('.bzhm-wb-card').length).toBeGreaterThan(0);
+
+    // 模拟移动端工作区重建：旧根脱离文档后再 ensure 会新建整副骨架与新的 .bzhm-wb-host
+    root.remove();
+    const rebuilt = panel.ensure();
+    document.body.appendChild(rebuilt);
+    expect(rebuilt).not.toBe(root);
+    const nextHost = rebuilt.querySelector<HTMLElement>('.bzhm-wb-host')!;
+    expect(nextHost).not.toBe(firstHost);
+    expect(firstHost.querySelectorAll('.bzhm-wb-card')).toHaveLength(0);
+    expect(nextHost.querySelector('.bzhm-wb')).not.toBeNull();
+    expect(nextHost.querySelectorAll('.bzhm-wb-card').length).toBeGreaterThan(0);
+    await service.load();
   });
 });

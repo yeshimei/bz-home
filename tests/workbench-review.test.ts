@@ -280,6 +280,24 @@ describe('loadReview', () => {
     expect(snap.status).toBe('ok');
   });
 
+  it('做题：只收单答案且下标合法的题，多选 / 越界 / 无答案 / 选项不足都不进卡片题库', async () => {
+    const files = reviewFiles();
+    files['bz-review/storage/review-quiz.json'] = JSON.stringify({
+      'manual:q1': {
+        questions: [
+          { question: '单选', options: ['a', 'b'], correctIndices: [1], explain: '解析' },
+          { question: '多选', options: ['a', 'b'], correctIndices: [0, 1], explain: '' },
+          { question: '越界', options: ['a', 'b'], correctIndices: [5], explain: '' },
+          { question: '无答案', options: ['a', 'b'], correctIndices: [], explain: '' },
+          { question: '选项不够', options: ['a'], correctIndices: [0], explain: '' },
+        ],
+      },
+    });
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    expect(snap.quiz.map((q) => q.q)).toEqual(['单选']);
+    expect(snap.quiz[0]).toMatchObject({ answer: 1, explain: '解析' });
+  });
+
   it('题库文件非对象时按空题库处理', async () => {
     const files = reviewFiles();
     files['bz-review/storage/review-quiz.json'] = '[1,2,3]';
@@ -320,6 +338,7 @@ describe('actReview', () => {
         addCards: vi.fn(async () => ({ added: 1, exists: 0, notFound: 0 })),
         openCardFlow: vi.fn(),
         focusCard: vi.fn(async () => undefined),
+        startRound: vi.fn(async () => ({ started: true })),
         rateCard: vi.fn(async () => ({ ok: true })),
         openQuizPractice: vi.fn(),
         openPanel: vi.fn(async () => undefined),
@@ -327,18 +346,27 @@ describe('actReview', () => {
     };
   }
 
-  it('open：命令可用 → ok', async () => {
+  it('open：调用插件 openPanel，不跑旧命令', async () => {
+    const inst = pluginInstance();
+    const app = fakeApp({}, { plugins: { 'bz-review': inst } });
     const runCommand = vi.fn(() => true);
-    const res = await actReview(makeDeps(fakeApp({}), runCommand), 'open');
+    const res = await actReview(makeDeps(app, runCommand), 'open');
     expect(res.ok).toBe(true);
-    expect(runCommand).toHaveBeenCalledWith('bz-review:review-open');
+    expect(inst.reviewApi.openPanel).toHaveBeenCalled();
+    expect(runCommand).not.toHaveBeenCalled();
   });
 
-  it('start-session：命令可用 → ok', async () => {
+  it('start-session：按范围 / 牌组调用插件 startRound，不跑旧命令', async () => {
+    const inst = pluginInstance();
+    const app = fakeApp({}, { plugins: { 'bz-review': inst } });
     const runCommand = vi.fn(() => true);
-    const res = await actReview(makeDeps(fakeApp({}), runCommand), 'start-session');
+    const res = await actReview(makeDeps(app, runCommand), 'start-session', { scope: 'overdue' });
     expect(res.ok).toBe(true);
-    expect(runCommand).toHaveBeenCalledWith('bz-review:review-start');
+    expect(inst.reviewApi.startRound).toHaveBeenCalledWith({ scope: 'overdue' });
+    expect(runCommand).not.toHaveBeenCalled();
+    const deck = await actReview(makeDeps(app, runCommand), 'start-session', { deck: '卡片笔记' });
+    expect(deck.ok).toBe(true);
+    expect(inst.reviewApi.startRound).toHaveBeenLastCalledWith({ deck: '卡片笔记' });
   });
 
   it('open-flow：插件门面可用 → ok 并调用 openCardFlow', async () => {
@@ -387,13 +415,15 @@ describe('actReview', () => {
 
     const noCmd = await actReview(makeDeps(fakeApp({})), 'open');
     expect(noCmd.ok).toBe(false);
-    expect(noCmd.message).toBe('bz Review 未启用');
+    expect(noCmd.message).toContain('bz Review');
   });
 
-  it('start-session：无命令入口 → 失败', async () => {
-    const res = await actReview(makeDeps(fakeApp({})), 'start-session');
+  it('start-session：插件门面缺位 → 失败，不回落旧命令', async () => {
+    const runCommand = vi.fn(() => true);
+    const res = await actReview(makeDeps(fakeApp({}), runCommand), 'start-session');
     expect(res.ok).toBe(false);
-    expect(res.message).toBe('bz Review 未启用');
+    expect(res.message).toContain('bz Review');
+    expect(runCommand).not.toHaveBeenCalled();
   });
 
   it('add-card：额度为 0 视为未加入；显式钥匙原样透传', async () => {
@@ -510,27 +540,25 @@ const WIDGET_CASES: Array<{
   selector?: string;
   fillInputs?: boolean;
 }> = [
-  { id: 'review-due', renderText: '开始本轮', act: 'start-session', selector: '[data-act="start"]' },
-  { id: 'review-plan', renderText: '已逾期', act: 'plan', selector: '[data-act="plan"]' },
-  { id: 'review-decks', renderText: '卡片笔记', act: 'open', selector: '[data-act="deck"]' },
-  { id: 'review-flash', renderText: '为什么不摘抄？', act: 'reveal', selector: '[data-act="reveal"]' },
-  { id: 'review-cloze', renderText: '问渠那得', act: 'submit-cloze', selector: '[data-act="submit"]' },
-  { id: 'review-quiz', renderText: '开始做题', act: 'open-quiz', selector: '[data-act="quiz"]' },
+  { id: 'review-plan', renderText: '已逾期', act: 'start-session', selector: '[data-act="plan"]' },
+  { id: 'review-decks', renderText: '卡片笔记', act: 'start-session', selector: '[data-act="deck"]' },
+  { id: 'review-flash', renderText: '显示答案' },
+  { id: 'review-cloze', renderText: '问渠那得', act: 'submit-cloze', selector: '[data-act="submit"]', fillInputs: true },
+  { id: 'review-quiz', renderText: '5 开头状态码属于？' },
   { id: 'review-streak', renderText: '天连续打卡', act: 'open', selector: '[data-act="open"]' },
-  { id: 'review-heat', renderText: '近 28 天', act: 'open', selector: '[data-act="open"]' },
-  { id: 'review-newcard', renderText: '加入牌组', act: 'add-card', selector: '[data-act="add"]', fillInputs: true },
-  { id: 'review-retention', renderText: '整体留存率', act: 'open', selector: '[data-act="deck"]' },
+  { id: 'review-heat', renderText: '近 28 天' },
+  { id: 'review-newcard', renderText: '加入牌组' },
   { id: 'review-forecast', renderText: '今天' },
   { id: 'review-today', renderText: '待复习', act: 'start-session', selector: '[data-act="start"]' },
-  { id: 'review-ratings', renderText: '留存率' },
+  { id: 'review-ratings', renderText: '记住了' },
 ];
 
 describe('REVIEW_WIDGETS 组件', () => {
   it('注册数量与 id 与契约一致', () => {
-    expect(REVIEW_WIDGETS).toHaveLength(13);
+    expect(REVIEW_WIDGETS).toHaveLength(11);
     expect(REVIEW_WIDGETS.map((w) => w.id)).toEqual([
-      'review-due', 'review-plan', 'review-decks', 'review-flash', 'review-cloze',
-      'review-quiz', 'review-streak', 'review-heat', 'review-newcard', 'review-retention',
+      'review-plan', 'review-decks', 'review-flash', 'review-cloze',
+      'review-quiz', 'review-streak', 'review-heat', 'review-newcard',
       'review-forecast', 'review-today', 'review-ratings',
     ]);
   });
@@ -570,10 +598,8 @@ describe('REVIEW_WIDGETS 组件', () => {
 
         if (c.fillInputs) {
           const inputs = ctx.el.querySelectorAll('input');
-          inputs[0].value = '问题？';
-          inputs[1].value = '答案';
+          inputs[0].value = '为有源头活水来';
           inputs[0].dispatchEvent(new Event('input'));
-          inputs[1].dispatchEvent(new Event('input'));
         }
         const btn = ctx.el.querySelector(c.selector) as HTMLElement;
         expect(btn).not.toBeNull();
@@ -646,16 +672,86 @@ describe('REVIEW_WIDGETS 组件', () => {
     expect(sc.hasAttribute('data-wb-at-end')).toBe(true);
   });
 
-  it('quiz：改为真实做题练习入口，显示题库数量，点击调 open-quiz', async () => {
+  it('quiz：卡片里直接刷题——点错标红标绿、出解析、统计答对，最后一题后从头再来', async () => {
     const snap = await okSnap();
     const svc = svcSpy();
     const ctx = makeCtx(snap, svc);
     defMount(ctx, 'review-quiz');
-    expect(ctx.el.textContent).toContain('题库');
-    expect(ctx.el.querySelector('[data-act="opt"]')).toBeNull();
-    (ctx.el.querySelector('[data-act="quiz"]') as HTMLElement).click();
+
+    expect(ctx.el.textContent).toContain('5 开头状态码属于？');
+    expect(ctx.el.textContent).toContain('1/1');
+    expect(ctx.el.querySelectorAll('[data-act="pick"]')).toHaveLength(4);
+    expect(ctx.el.querySelector('[data-act="next"]')).toBeNull();
+    // 不点选项不会去调复习面板
+    expect(svc.act).not.toHaveBeenCalled();
+
+    // 选错（A 成功）
+    (ctx.el.querySelector('[data-act="pick"][data-i="0"]') as HTMLElement).click();
+    expect(ctx.el.querySelector('[data-act="pick"][data-i="0"]')?.classList.contains('is-no')).toBe(true);
+    expect(ctx.el.querySelector('[data-act="pick"][data-i="3"]')?.classList.contains('is-ok')).toBe(true);
+    expect(ctx.el.textContent).toContain('5 开头是服务端错误');
+    expect(ctx.el.textContent).toContain('答对 0/1');
+    expect(ctx.el.querySelectorAll('[data-act="pick"][disabled]')).toHaveLength(4);
+
+    // 最后一题：按钮是从头再来，点了回到未作答状态
+    const nextBtn = ctx.el.querySelector('[data-act="next"]') as HTMLElement;
+    expect(nextBtn.textContent).toBe('从头再来');
+    nextBtn.click();
+    expect(ctx.el.textContent).toContain('点选项看对错与解析');
+    expect(ctx.el.querySelector('.bzhm-wb-review-quiz-explain')).toBeNull();
+
+    // 选对（D 服务端错误）
+    (ctx.el.querySelector('[data-act="pick"][data-i="3"]') as HTMLElement).click();
+    expect(ctx.el.textContent).toContain('答对 1/1');
+    expect(ctx.el.querySelector('[data-act="pick"][data-i="3"]')?.classList.contains('is-ok')).toBe(true);
+
+    // 去复习面板仍走真实 open-quiz
+    (ctx.el.querySelector('[data-act="open-quiz"]') as HTMLElement).click();
     await Promise.resolve();
     expect(svc.act).toHaveBeenCalledWith('review', 'open-quiz', expect.objectContaining({}));
+    ctx.__cleanups.forEach((fn) => fn());
+  });
+
+  it('quiz：多题时「下一题」推进进度并累计答对', async () => {
+    const files = reviewFiles();
+    files['bz-review/storage/review-quiz.json'] = JSON.stringify({
+      'manual:q1': {
+        questions: [
+          { question: '第一题？', options: ['对', '错'], correctIndices: [0], explain: '' },
+          { question: '第二题？', options: ['甲', '乙', '丙'], correctIndices: [2], explain: '' },
+        ],
+      },
+    });
+    const snap = await loadReview(makeDeps(fakeApp(files)));
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-quiz');
+    expect(ctx.el.textContent).toContain('第一题？');
+    (ctx.el.querySelector('[data-act="pick"][data-i="0"]') as HTMLElement).click();
+    const next = ctx.el.querySelector('[data-act="next"]') as HTMLElement;
+    expect(next.textContent).toBe('下一题');
+    next.click();
+    expect(ctx.el.textContent).toContain('第二题？');
+    expect(ctx.el.textContent).toContain('2/2');
+    expect(ctx.el.textContent).toContain('答对 1/1');
+    (ctx.el.querySelector('[data-act="pick"][data-i="1"]') as HTMLElement).click();
+    expect(ctx.el.textContent).toContain('答对 1/2');
+    ctx.__cleanups.forEach((fn) => fn());
+  });
+
+  it('quiz：本地作答状态在数据刷新重挂后还在', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-quiz');
+    (ctx.el.querySelector('[data-act="pick"][data-i="3"]') as HTMLElement).click();
+    expect(ctx.el.textContent).toContain('答对 1/1');
+    // 同 el 再挂一次（模拟其他域刷新触发整卡重挂）
+    const ctx2 = { ...ctx, data: { ...ctx.data } };
+    defMount(ctx2, 'review-quiz');
+    expect(ctx2.el.textContent).toContain('答对 1/1');
+    expect(ctx2.el.querySelector('[data-act="pick"][data-i="3"]')?.classList.contains('is-ok')).toBe(true);
+    ctx.__cleanups.forEach((fn) => fn());
   });
 
   it('cloze：提交后按答案判分并显示下一题', async () => {
@@ -677,7 +773,7 @@ describe('REVIEW_WIDGETS 组件', () => {
 
   it('decks 与 retention：域正常但无牌组时空态', () => {
     const snap = emptyReviewSnap('ok');
-    for (const id of ['review-decks', 'review-retention']) {
+    for (const id of ['review-decks']) {
       const svc = svcSpy();
       const ctx = makeCtx(snap, svc);
       defMount(ctx, id);
@@ -728,7 +824,7 @@ describe('REVIEW_WIDGETS 组件', () => {
     defMount(ctx, 'review-flash');
     (ctx.el.querySelector('[data-act="reveal"]') as HTMLElement).click();
     await Promise.resolve();
-    (ctx.el.querySelector('[data-key="good"]') as HTMLElement).click();
+    (ctx.el.querySelector('[data-act="rate"][data-key="good"]') as HTMLElement).click();
     await Promise.resolve();
     expect(ctx.el.textContent).toContain('评级需在复习面板内完成');
     expect(ctx.el.querySelector('.bzhm-wb-review-hint')).not.toBeNull();
@@ -737,7 +833,7 @@ describe('REVIEW_WIDGETS 组件', () => {
   it('error 降级态：显示读取失败', () => {
     const svc = svcSpy();
     const ctx = makeCtx(emptyReviewSnap('error', 'review.json 解析失败'), svc);
-    defMount(ctx, 'review-due');
+    defMount(ctx, 'review-today');
     expect(ctx.el.textContent).toContain('读取失败');
   });
 
@@ -762,7 +858,7 @@ describe('REVIEW_WIDGETS 组件', () => {
     defMount(ctx, 'review-flash');
     (ctx.el.querySelector('[data-act="reveal"]') as HTMLElement).click();
     await Promise.resolve();
-    (ctx.el.querySelector('[data-key="good"]') as HTMLElement).click();
+    (ctx.el.querySelector('[data-act="rate"][data-key="good"]') as HTMLElement).click();
     await Promise.resolve();
     expect(svc.act).toHaveBeenCalledWith('review', 'rate', expect.objectContaining({ rating: 'good' }));
     expect(ctx.el.textContent).toContain('2 / 3');
@@ -869,7 +965,7 @@ describe('新组件设置与空态', () => {
     snap.heat = Array.from({ length: 28 }, (_, i) => i % 3);
     const ctx = makeCtx(snap, svcSpy(), { days: '7' });
     defMount(ctx, 'review-heat');
-    expect(ctx.el.querySelectorAll('.bzhm-wb-review-heat-cell')).toHaveLength(7);
+    expect(ctx.el.querySelectorAll('.bzhm-wb-review-heat-cell:not(.is-blank)')).toHaveLength(7);
     expect(ctx.el.textContent).toContain('近 7 天');
   });
 
@@ -890,15 +986,15 @@ describe('新组件设置与空态', () => {
     defMount(ctx, 'review-ratings');
     expect(ctx.el.textContent).toContain('忘了');
     expect(ctx.el.textContent).toContain('简单');
-    expect(ctx.el.textContent).toContain('留存率');
+    expect(ctx.el.textContent).toContain('记住了');
   });
 
   it('today：待复习 = 到期 + 新卡，并展示已复习与逾期', async () => {
     const snap = await okSnap();
     const ctx = makeCtx(snap, svcSpy());
     defMount(ctx, 'review-today');
-    const nums = [...ctx.el.querySelectorAll('.bzhm-wb-review-today-num')].map((n) => n.textContent);
-    expect(nums[0]).toBe('5');
+    const big = ctx.el.querySelector('.bzhm-wb-review-today-big');
+    expect(big?.textContent).toBe('6');
     expect(ctx.el.textContent).toContain('已复习');
     expect(ctx.el.textContent).toContain('逾期');
   });

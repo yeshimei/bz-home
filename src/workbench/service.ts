@@ -55,7 +55,8 @@ export class WorkbenchService implements WorkbenchServices {
   private data: WorkbenchData;
   private ent: WorkbenchEntitlement;
   private inflight: Promise<WorkbenchData> | null = null;
-  private listeners = new Set<(d: WorkbenchData) => void>();
+  private listeners = new Set<(d: WorkbenchData, changed: Domain[]) => void>();
+  private reloadChain: Promise<void> = Promise.resolve();
   private now: () => number;
 
   constructor(opts: ServiceOptions) {
@@ -75,7 +76,7 @@ export class WorkbenchService implements WorkbenchServices {
     return this.ent;
   }
 
-  subscribe(fn: (d: WorkbenchData) => void): () => void {
+  subscribe(fn: (d: WorkbenchData, changed: Domain[]) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
@@ -111,9 +112,7 @@ export class WorkbenchService implements WorkbenchServices {
       const home = await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)));
       this.ent = ent;
       this.data = { reader, review, bill, home, bz, loadedAt: this.now() };
-      for (const fn of this.listeners) {
-        try { fn(this.data); } catch { /* 单个订阅者出错不影响其它 */ }
-      }
+      this.notify(['reader', 'review', 'bill', 'home', 'bz']);
       return this.data;
     })();
     this.inflight = p;
@@ -123,6 +122,48 @@ export class WorkbenchService implements WorkbenchServices {
 
   refresh(): Promise<void> {
     return this.load().then(() => undefined);
+  }
+
+  private notify(changed: Domain[]): void {
+    for (const fn of this.listeners) {
+      try { fn(this.data, changed); } catch { /* 单个订阅者出错不影响其它 */ }
+    }
+  }
+
+  /** 仅重读指定域（外加依赖它的域），并按变更域通知视图只重挂受影响卡片 */
+  private reloadDomains(domains: Domain[]): Promise<void> {
+    const next = this.reloadChain.then(async () => {
+      const deps = this.deps();
+      const set = new Set<Domain>(domains);
+      /* 首页概览是读书 / 复习 / 记账的汇总；首页待办 / 速记联动 bz 备忘录 */
+      const has = (x: Domain): boolean => set.has(x);
+      const need: Record<Domain, boolean> = {
+        reader: has('reader'),
+        review: has('review'),
+        bill: has('bill'),
+        bz: has('bz') || has('home'),
+        home: has('home') || has('reader') || has('review') || has('bill'),
+      };
+      const [reader, review, bill, bz] = await Promise.all([
+        need.reader ? loadReader(deps).catch((e: unknown) => emptyReaderSnap('error', msgOf(e))) : this.data.reader,
+        need.review ? loadReview(deps).catch((e: unknown) => emptyReviewSnap('error', msgOf(e))) : this.data.review,
+        need.bill ? loadBill(deps).catch((e: unknown) => emptyBillSnap('error', msgOf(e))) : this.data.bill,
+        need.bz ? loadBz(deps).catch((e: unknown) => emptyBzSnap('error', msgOf(e))) : this.data.bz,
+      ]);
+      const home = need.home
+        ? await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)))
+        : this.data.home;
+      this.data = { reader, review, bill, home, bz, loadedAt: this.now() };
+      const changed: Domain[] = [];
+      if (need.reader) changed.push('reader');
+      if (need.review) changed.push('review');
+      if (need.bill) changed.push('bill');
+      if (need.home) changed.push('home');
+      if (need.bz) changed.push('bz');
+      this.notify(changed);
+    });
+    this.reloadChain = next.catch(() => undefined);
+    return next;
   }
 
   async act(domain: Domain, action: string, payload?: Record<string, unknown>): Promise<ActionResult> {
@@ -144,7 +185,8 @@ export class WorkbenchService implements WorkbenchServices {
     }
     if (res.ok) {
       if (res.message && this.opts.toast) this.opts.toast(res.message);
-      await this.load();
+      const changed: Domain[] = domain === 'home' ? ['home', 'bz'] : [domain];
+      await this.reloadDomains(changed);
     } else if (res.message && this.opts.toast) {
       this.opts.toast(res.message);
     }
@@ -174,7 +216,14 @@ export class WorkbenchService implements WorkbenchServices {
     try {
       const st = api.ttsState();
       const rate = api.getTtsRate ? api.getTtsRate() : 1;
-      return { speaking: st?.speaking === true, rate: Number.isFinite(rate) ? rate : 1 };
+      const bookId = typeof st?.bookId === 'string' ? st.bookId : undefined;
+      const chapterTitle = typeof st?.chapterTitle === 'string' ? st.chapterTitle : undefined;
+      return {
+        speaking: st?.speaking === true,
+        rate: Number.isFinite(rate) ? rate : 1,
+        ...(bookId ? { bookId } : {}),
+        ...(chapterTitle ? { chapterTitle } : {}),
+      };
     } catch {
       return null;
     }
