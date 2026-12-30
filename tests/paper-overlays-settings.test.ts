@@ -340,16 +340,33 @@ describe('添加入口', () => {
 });
 
 describe('设置 · 常规', () => {
-  it('七个分组齐全，当前值选中', () => {
+  it('七个分页与计数齐全，壳层无底栏、无改动即时生效胶囊', () => {
     const { overlay } = mountSettings('general');
     const tabs = Array.from(document.querySelectorAll('[data-set-tab]')).map((x) => (x as HTMLElement).dataset.setTab);
     expect(tabs).toEqual(['general', 'island', 'entries', 'copies', 'timeline', 'workbench', 'about']);
     expect(document.querySelector('[data-set-tab="general"]')?.classList.contains('bzhm-is-on')).toBe(true);
+    const counts = Object.fromEntries(tabs.map((id) => [
+      id,
+      document.querySelector(`[data-set-tab="${id}"] .bzhm-set-count`)?.textContent || '',
+    ]));
+    expect(counts).toEqual({
+      general: '10',
+      island: '4',
+      entries: '3',
+      copies: '2',
+      timeline: '3',
+      workbench: '0',
+      about: '',
+    });
+    expect(document.querySelector('.bzhm-set-seal')?.textContent).toBe('bz');
+    expect(document.querySelector('.bzhm-set-head .bzhm-set-kicker')?.textContent).toBe('BZ HOME');
+    expect(document.querySelector('.bzhm-mdl-foot')).toBeNull();
+    expect(document.querySelector('[data-set-footnote]')?.classList.contains('bzhm-sr-only')).toBe(true);
     expect(document.querySelector('[data-set-seg="form"][data-value="float"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector('[data-set-seg="head"][data-value="plate"]')?.getAttribute('aria-pressed')).toBe('true');
     expect((document.querySelector('[data-set-toggle="hover-expand"]') as HTMLInputElement).checked).toBe(true);
-    expect(document.querySelector('[data-split-reset]')?.textContent).toBe(t('复位 46%'));
-    expect(document.querySelector('[data-set-footnote]')).not.toBeNull();
+    expect(document.querySelector('[data-split-reset]')?.textContent).toBe(t('复位'));
+    expect(document.querySelectorAll('.bzhm-set-card--pad')).toHaveLength(5);
     overlay.close();
   });
 
@@ -471,8 +488,7 @@ describe('设置 · 入口', () => {
     expect(sum).toContain('未安装 1');
     expect(sum).toContain('未启用 1');
     expect(sum).not.toContain('已就绪');
-    expect(document.querySelector('[data-bz-hint]')?.textContent)
-      .toBe(t('虚线的是还没装或没启用的插件：未安装点一下看怎么装，未启用点一下直接启用并打开。'));
+    expect(document.querySelector('[data-bz-hint]')).toBeNull();
 
     // 已安装但未启用：点胶囊直接启用并打开，不再切换显隐
     (document.querySelector('[data-bz-chip="bz-review"]') as HTMLElement).click();
@@ -492,7 +508,7 @@ describe('设置 · 入口', () => {
     overlay.close();
   });
 
-  it('BZ 专区全就绪时汇总写「全部就绪」、不出现虚线说明；只缺未启用时用对应文案', () => {
+  it('BZ 专区全就绪时汇总写「全部就绪」；只缺未启用时用对应文案', () => {
     const { overlay } = mountSettings('entries');
     expect(document.querySelector('[data-bz-summary]')?.textContent).toBe('全部就绪');
     expect(document.querySelector('[data-bz-hint]')).toBeNull();
@@ -501,8 +517,7 @@ describe('设置 · 入口', () => {
     const onlyDisabled = mountSettings('entries', { states: { 'bz-review': 'disabled' } });
     expect(document.querySelector('[data-bz-summary]')?.textContent).toContain('已就绪 1');
     expect(document.querySelector('[data-bz-summary]')?.textContent).toContain('未启用 1');
-    expect(document.querySelector('[data-bz-hint]')?.textContent)
-      .toBe(t('虚线的是已安装但还没启用的插件，点一下直接启用并打开。'));
+    expect(document.querySelector('[data-bz-hint]')).toBeNull();
     onlyDisabled.overlay.close();
   });
 
@@ -632,37 +647,40 @@ describe('设置 · 时间线', () => {
 });
 
 describe('设置 · 关于', () => {
-  it('主页 → 更新日志 → 返回；外链新开窗口', () => {
+  it('点更新日志开独立弹窗（不嵌进设置），可切版本、外链与关闭', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     const { overlay } = mountSettings('about');
-    expect(document.querySelector('[data-abt-go="log"]')).not.toBeNull();
-    (document.querySelector('[data-abt-go="log"]') as HTMLElement).click();
-    expect(document.querySelector('[data-chgn-index]')).not.toBeNull();
-    const versions = document.querySelectorAll('[data-chgn-index]');
+    expect(document.querySelector('[data-changelog-open]')).not.toBeNull();
+    (document.querySelector('[data-changelog-open]') as HTMLElement).click();
+    const chgn = document.querySelector('.bzhm-chgn-layer') as HTMLElement;
+    expect(chgn).not.toBeNull();
+    expect(chgn.classList.contains('bzhm-mdl-layer')).toBe(true);
+    expect(chgn.querySelector('.bzhm-chgn-card[role="dialog"]')).not.toBeNull();
+    // 更新日志不在设置层右侧 pane 里
+    expect(document.querySelector('.bzhm-set-pane [data-chgn-index]')).toBeNull();
+    const versions = chgn.querySelectorAll('[data-chgn-index]');
     (versions[1] as HTMLElement).click();
-    expect(document.querySelectorAll('[data-chgn-index]')[1].classList.contains('is-on')).toBe(true);
+    expect(chgn.querySelectorAll('[data-chgn-index]')[1].classList.contains('is-on')).toBe(true);
 
-    (document.querySelector('[data-ext="github"]') as HTMLElement).click();
+    (chgn.querySelector('[data-ext="github"]') as HTMLElement).click();
     expect(open).toHaveBeenCalled();
-    (document.querySelector('[data-abt-back]') as HTMLElement).click();
-    expect(document.querySelector('[data-abt-go="support"]')).not.toBeNull();
+
+    (chgn.querySelector('[data-chgn-close]') as HTMLElement).click();
+    expect(document.querySelector('.bzhm-chgn-layer')).toBeNull();
+    // 设置层还在关于主页
+    expect(document.querySelector('[data-changelog-open]')).not.toBeNull();
 
     (document.querySelector('[data-abt-go="support"]') as HTMLElement).click();
     expect(document.querySelector('[data-ext="sponsor"]')).not.toBeNull();
     overlay.close();
   });
 
-  it('复制 QQ 群号走剪贴板；失败时回退提示', async () => {
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  it('日志弹窗里的「支持作者」关掉弹窗并落到设置的支持作者页', () => {
     const { overlay } = mountSettings('about');
-    (document.querySelector('[data-copy-qq]') as HTMLElement).click();
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('123456'));
-    expect(__notices[0].message).toBe(t('已复制 QQ 群号 {group}', { group: '123456' }));
-
-    writeText.mockRejectedValueOnce(new Error('no'));
-    (document.querySelector('[data-copy-qq]') as HTMLElement).click();
-    await vi.waitFor(() => expect(__notices.some((n) => n.message === t('复制失败，群号是 {group}', { group: '123456' }))).toBe(true));
+    (document.querySelector('[data-changelog-open]') as HTMLElement).click();
+    (document.querySelector('[data-chgn-support]') as HTMLElement).click();
+    expect(document.querySelector('.bzhm-chgn-layer')).toBeNull();
+    expect(document.querySelector('[data-ext="sponsor"]')).not.toBeNull();
     overlay.close();
   });
 });
@@ -747,16 +765,25 @@ describe('设置 · 工作台 · 默认布局', () => {
     return layers.length > 1 ? layers[layers.length - 1].querySelector<HTMLElement>('.bzhm-host-confirm-modal') : null;
   }
 
-  it('8 套默认布局以胶囊列出，当前匹配的那套高亮', () => {
+  it('9 套默认方案以缩略卡墙列出，当前匹配的那套高亮；左侧工作台计数取当前组件数', () => {
     const { overlay } = mountWorkbench();
+    expect(layer()!.querySelector('[data-set-tab="workbench"] .bzhm-set-count')?.textContent)
+      .toBe(String(defaultWorkbench().items.length));
     expect(layer()!.querySelector('.bzhm-set-pane-head h4')?.textContent).toBe(t('工作台'));
     const pills = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-preset'));
     expect(pills.length).toBe(LAYOUT_PRESETS.length);
-    expect(pills.map((r) => r.textContent)).toEqual(LAYOUT_PRESETS.map((p) => p.name));
     expect(pills.map((r) => r.getAttribute('data-wb-preset'))).toEqual(LAYOUT_PRESETS.map((p) => p.id));
+    pills.forEach((card, i) => {
+      expect(card.classList.contains('bzhm-wb-pcard')).toBe(true);
+      expect(card.querySelector('.bzhm-wb-thumb')?.children.length).toBeGreaterThan(0);
+      expect(card.textContent).toContain(LAYOUT_PRESETS[i].name);
+      expect(card.textContent).toContain(t('{n} 张', { n: LAYOUT_PRESETS[i].items.length }));
+    });
     const active = pills.filter((r) => r.classList.contains('is-on'));
     expect(active.length).toBe(1);
     expect(active[0].getAttribute('data-wb-preset')).toBe('classic');
+    expect(active[0].querySelector('.bzhm-wb-pcur')?.textContent).toBe(t('当前'));
+    expect(layer()!.querySelector('.bzhm-set-group h5 .bzhm-set-cnt')?.textContent).toContain('经典');
     overlay.close();
   });
 
@@ -844,19 +871,25 @@ describe('设置 · 工作台 · 页面编排可视化', () => {
       .map((el) => el.dataset.page);
   }
 
-  function confirmCard(): HTMLElement | null {
-    const layers = document.querySelectorAll<HTMLElement>('.bzhm-mdl-layer');
-    return layers.length > 1 ? layers[layers.length - 1].querySelector<HTMLElement>('.bzhm-host-confirm-modal') : null;
-  }
-
-  it('浮窗 / 底栏 / 灵动岛三个预览，默认顺序与可见页正确', () => {
+  it('只有浮窗三栏预览；底栏 / 灵动岛改单卡勾选，默认顺序与可见页正确', () => {
     const { overlay } = mountWorkbench();
     expect(blockPages('float')).toEqual(['entries', 'timeline', 'workspace']);
-    expect(blockPages('bottom')).toEqual(['entries', 'timeline']);
-    expect(blockPages('island')).toEqual(['entries', 'timeline']);
-    // 三栏里每个块的微缩内容 / 眼睛都在
+    // 只有浮窗有拖拽预览；底栏与灵动岛收进缩略形态行里的多选
+    expect(layer()!.querySelector('[data-wb-pv-body="bottom"]')).toBeNull();
+    expect(layer()!.querySelector('[data-wb-pv-body="island"]')).toBeNull();
+    const bottomPicks = Array.from(
+      layer()!.querySelectorAll<HTMLElement>('[data-wb-multi-row="bottom"] [data-wb-multi-pick="bottom"]'),
+    );
+    expect(bottomPicks.map((b) => b.dataset.value)).toEqual(['entries', 'timeline']);
+    expect(bottomPicks.every((b) => b.classList.contains('is-on'))).toBe(true);
+    expect(layer()!.querySelector('[data-wb-multi-row="bottom"]')).toBeTruthy();
+    expect(layer()!.querySelector('[data-wb-multi-row="island"]')).toBeTruthy();
+    // 浮窗三栏里每个块的微缩内容 / 眼睛都在
     expect(layer()!.querySelectorAll('[data-wb-pv-body="float"] .bzhm-wb-pv-eye').length).toBe(3);
-    expect(layer()!.querySelectorAll('[data-wb-pv-body="bottom"] .bzhm-wb-pv-blk').length).toBe(2);
+    // 原型删掉了底部顺序 / 计数 / 恢复默认行
+    expect(layer()!.querySelector('[data-wb-pv-foot]')).toBeNull();
+    expect(layer()!.querySelector('.bzhm-wb-pv-foot')).toBeNull();
+    expect(layer()!.querySelector('[data-wb-pv-reset]')).toBeNull();
     overlay.close();
   });
 
@@ -878,40 +911,46 @@ describe('设置 · 工作台 · 页面编排可视化', () => {
     overlay.close();
   });
 
-  it('底栏隐藏 / 恢复与「恢复默认」只影响自身，不动浮窗', () => {
+  it('底栏多选隐藏只影响自身，最后一栏锁住；浮窗隐藏保留', () => {
     const { overlay } = mountWorkbench();
     // 先动浮窗
     layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="float"] [data-page="timeline"] [data-wb-pv-eye]')!.click();
-    // 隐藏底栏入口
-    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-body="bottom"] [data-page="entries"] [data-wb-pv-eye]')!.click();
-    expect(blockPages('bottom')).toEqual(['timeline']);
+    // 底栏入口取消勾选
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-multi-row="bottom"] [data-wb-multi-pick="bottom"][data-value="entries"]')!.click();
+    expect(layer()!.querySelector('[data-wb-multi-pick="bottom"][data-value="entries"]')?.classList.contains('is-on')).toBe(false);
     expect(blockPages('float')).toEqual(['entries', 'workspace']);
-    // 恢复底栏默认先确认：取消不改，确认后浮窗的隐藏保留
-    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-reset="bottom"]')!.click();
-    const card = confirmCard();
-    expect(card).toBeTruthy();
-    card!.querySelectorAll<HTMLButtonElement>('.bzhm-ee-confirm-actions button')[0]!.click();
-    expect(blockPages('bottom')).toEqual(['timeline']);
-    layer()!.querySelector<HTMLButtonElement>('[data-wb-pv-reset="bottom"]')!.click();
-    const card2 = confirmCard()!;
-    const buttons = card2.querySelectorAll<HTMLButtonElement>('.bzhm-ee-confirm-actions button');
-    buttons[buttons.length - 1]!.click();
-    expect(blockPages('bottom')).toEqual(['entries', 'timeline']);
+    // 只剩时间线：再点最后一个可见项被禁用，不能清空
+    const last = layer()!.querySelector<HTMLButtonElement>('[data-wb-multi-pick="bottom"][data-value="timeline"]')!;
+    expect(last.disabled).toBe(true);
+    last.click();
+    expect(layer()!.querySelector('[data-wb-multi-pick="bottom"][data-value="timeline"]')?.classList.contains('is-on')).toBe(true);
+    // 点回入口恢复
+    layer()!.querySelector<HTMLButtonElement>('[data-wb-multi-pick="bottom"][data-value="entries"]')!.click();
+    expect(layer()!.querySelector('[data-wb-multi-pick="bottom"][data-value="entries"]')?.classList.contains('is-on')).toBe(true);
+    expect(layer()!.querySelector('[data-wb-multi-pick="bottom"][data-value="timeline"]')?.classList.contains('is-on')).toBe(true);
     expect(blockPages('float')).toEqual(['entries', 'workspace']);
+    // 复位底栏不再存在（底部状态行已删）
+    expect(layer()!.querySelector('[data-wb-pv-reset]')).toBeNull();
     overlay.close();
   });
 
-  it('单页形态点选：左栏页换成时间线，预览槽同步；标签页锁定只读', () => {
+  it('单页形态点选：左栏页换成时间线并高亮；标签页固定只读', () => {
     const { overlay, onChange } = mountWorkbench();
     layer()!.querySelector<HTMLButtonElement>('[data-wb-single-pick="left"][data-value="timeline"]')!.click();
     expect(onChange).toHaveBeenCalledTimes(1);
     expect((onChange.mock.calls[0][0] as WorkbenchConfig).single.left).toBe('timeline');
     const card = layer()!.querySelector<HTMLElement>('[data-wb-single-card="left"]')!;
-    expect(card.querySelector('.bzhm-wb-one-slot')?.getAttribute('data-page')).toBe('timeline');
+    expect(card.querySelector('.bzhm-wb-row-lbl')?.textContent).toContain(t('左栏页'));
     expect(card.querySelector('[data-wb-single-pick="left"][data-value="timeline"]')?.classList.contains('is-on')).toBe(true);
-    // 标签页锁定卡存在且没有可点控件
+    expect(card.querySelector('[data-wb-single-pick="left"][data-value="entries"]')?.classList.contains('is-on')).toBe(false);
+    // 左贴边 / 右贴边也有单页三选一
+    expect(layer()!.querySelector('[data-wb-single-card="edge-left"]')).toBeTruthy();
+    expect(layer()!.querySelector('[data-wb-single-card="edge-right"]')).toBeTruthy();
+    // 标签页锁定行存在且没有可点控件
     const lock = layer()!.querySelector<HTMLElement>('[data-wb-tab-lock]')!;
     expect(lock.textContent).toContain('标签页');
+    expect(lock.textContent).toContain('固定');
+    expect(lock.textContent).toContain('工作台');
     expect(lock.querySelectorAll('button').length).toBe(0);
     overlay.close();
   });
@@ -933,10 +972,14 @@ describe('设置 · 工作台 · 页面编排可视化', () => {
     overlay.close();
   });
 
-  it('触发形态四选一：点页面切到 page，点「面板」回 float 且保留原 page', () => {
+  it('触发形态四选一只保留图标区 / 状态栏 / 页眉图标；点页面切 page，点面板回 float 且保留原 page', () => {
     const { overlay, onChange, getCfg } = mountWorkbench();
-    expect(layer()!.querySelectorAll('[data-wb-trig-row]').length).toBe(7);
-    expect(layer()!.querySelector('[data-wb-trig-row="bottom"]')).toBeTruthy();
+    expect(layer()!.querySelectorAll('[data-wb-trig-row]').length).toBe(3);
+    expect(layer()!.querySelector('[data-wb-trig-row="ribbon"]')).toBeTruthy();
+    expect(layer()!.querySelector('[data-wb-trig-row="statusbar"]')).toBeTruthy();
+    expect(layer()!.querySelector('[data-wb-trig-row="header"]')).toBeTruthy();
+    // 底栏 / 灵动岛 / 左右贴边不再重复放触发目标，归缩略形态卡
+    expect(layer()!.querySelector('[data-wb-trig-row="bottom"]')).toBeNull();
     layer()!.querySelector<HTMLButtonElement>('[data-wb-trig-target="ribbon"][data-value="timeline"]')!.click();
     expect(getCfg().triggers.ribbon).toEqual({ mode: 'page', page: 'timeline' });
     expect(layer()!.querySelector('[data-wb-trig-target="ribbon"][data-value="timeline"]')?.classList.contains('is-on')).toBe(true);

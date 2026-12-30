@@ -7,7 +7,16 @@ import {
   type Patron,
 } from '../src/data/patrons';
 import { RELEASES } from '../src/releases';
-import { aboutHomeHTML, aboutPageHTML, logHTML, supportHTML, type AboutState, type PageLinks } from '../src/pages';
+import {
+  aboutHomeHTML,
+  aboutPageHTML,
+  changelogHTML,
+  changelogModalHTML,
+  supportHTML,
+  type AboutState,
+  type ChangelogState,
+  type PageLinks,
+} from '../src/pages';
 
 const links: PageLinks = {
   repo: 'https://github.com/yeshimei/bz-home',
@@ -20,10 +29,15 @@ const links: PageLinks = {
 const baseState = (patch: Partial<AboutState> = {}): AboutState => ({
   version: '0.2.1',
   view: 'home',
-  logIndex: 0,
   latest: '',
   checking: false,
   checkedAt: 0,
+  ...patch,
+});
+
+const chgState = (patch: Partial<ChangelogState> = {}): ChangelogState => ({
+  version: '0.2.1',
+  logIndex: 0,
   ...patch,
 });
 
@@ -37,14 +51,16 @@ beforeEach(() => {
 });
 
 describe('aboutHomeHTML', () => {
-  it('品牌区带版本号与两个页面入口', () => {
+  it('品牌区带版本号、说明与四个链接入口', () => {
     const html = aboutHomeHTML(baseState(), links);
     expect(html).toContain('bz home');
-    expect(html).toContain('v0.2.1 · 可停靠的入口面板');
-    expect(html).toContain('更新日志');
-    expect(html).toContain('支持作者');
-    expect(html).toContain(`data-abt-go="log"`);
+    expect(html).toContain('v0.2.1');
+    expect(html).toContain('可停靠的超级首页，纸感、轻巧。');
     expect(html).toContain('data-ext="github"');
+    expect(html).toContain('data-changelog-open');
+    expect(html).toContain('data-ext="video"');
+    expect(html).toContain('data-abt-go="support"');
+    expect(html).toContain('BZ HOME · MADE FOR OBSIDIAN');
   });
 
   it('线上更新状态分五种写法', () => {
@@ -55,9 +71,10 @@ describe('aboutHomeHTML', () => {
     expect(aboutHomeHTML(baseState({ latest: '' }), links)).toContain('还没有查到线上版本');
   });
 
-  it('可更新时出现「可更新」胶囊', () => {
-    expect(aboutHomeHTML(baseState({ latest: '0.3.0' }), links)).toContain('bzhm-set-pill">可更新');
-    expect(aboutHomeHTML(baseState({ latest: '0.2.1' }), links)).not.toContain('>可更新<');
+  it('已是最新版本时状态用绿色 ok 样式', () => {
+    const html = aboutHomeHTML(baseState({ latest: '0.2.1' }), links);
+    expect(html).toContain('bzhm-about-status2 is-ok');
+    expect(aboutHomeHTML(baseState({ latest: '0.3.0' }), links)).not.toContain('is-ok');
   });
 
   it('检查中：按钮禁用、文案换成检查中', () => {
@@ -71,55 +88,52 @@ describe('aboutHomeHTML', () => {
     expect(aboutHomeHTML(baseState({ failed: true, latest: '9.9.9' }), links)).toContain('这次没查到');
   });
 
-  it('没查过时显示「还没查过」', () => {
-    expect(aboutHomeHTML(baseState(), links)).toContain('还没查过');
-  });
-
-  it('查过时间按本地口径格式化', () => {
-    const ts = new Date(2026, 0, 5, 9, 7).getTime();
-    expect(aboutHomeHTML(baseState({ checkedAt: ts }), links)).toContain('2026.01.05 09:07');
-  });
-
-  it('有支持者时显示人数', () => {
-    seed([
-      { name: '甲', amount: 6, date: '2026-01-01' },
-      { name: '乙', amount: 'patron', date: '2026-01-02' },
-    ]);
-    const html = aboutHomeHTML(baseState(), links);
-    expect(html).toContain('bzhm-pg-cell-n">2');
+  it('没查过时显示还没有查到线上版本', () => {
+    expect(aboutHomeHTML(baseState(), links)).toContain('还没有查到线上版本');
   });
 });
 
-describe('logHTML / changelog', () => {
+describe('changelogHTML / changelogModalHTML', () => {
   it('左栏列出全部版本，当前版本高亮', () => {
-    const html = logHTML(baseState({ logIndex: 1 }), links);
+    const html = changelogHTML(chgState({ logIndex: 1 }), links);
     for (const r of RELEASES) expect(html).toContain(`v${r.version}`);
     expect(html).toContain('data-chgn-index="1"');
-    expect((html.match(/is-on/g) ?? []).length).toBe(1);
+    expect((html.match(/\bis-on\b/g) ?? []).length).toBe(1);
     expect(html).toContain(`bz home · ${RELEASES.length} 个版本`);
   });
 
   it('logIndex 越界被夹到合法范围', () => {
-    const last = logHTML(baseState({ logIndex: 999 }), links);
+    const last = changelogHTML(chgState({ logIndex: 999 }), links);
     expect(last).toContain(`v${RELEASES[RELEASES.length - 1].version}`);
-    const first = logHTML(baseState({ logIndex: -5 }), links);
+    const first = changelogHTML(chgState({ logIndex: -5 }), links);
     expect(first).toContain(`v${RELEASES[0].version}`);
   });
 
   it('当前版本标「当前」，其余标日期', () => {
-    const html = logHTML(baseState({ logIndex: 0, version: RELEASES[0].version }), links);
+    const html = changelogHTML(chgState({ logIndex: 0, version: RELEASES[0].version }), links);
     expect(html).toContain('<small>当前</small>');
   });
 
   it('三种分组按 新增 / 改进 / 修复 出现', () => {
-    const html = logHTML(baseState({ logIndex: 0 }), links);
+    const html = changelogHTML(chgState({ logIndex: 0 }), links);
     expect(html).toContain('bzhm-chgn-g-add');
     expect(html).toMatch(/新增|改进|修复/);
     expect(html).toContain('条');
   });
 
-  it('返回按钮回到关于页', () => {
-    expect(logHTML(baseState(), links)).toContain('data-abt-back');
+  it('独立弹窗有关闭钮、支持入口，不再有「返回关于」', () => {
+    const html = changelogHTML(chgState(), links);
+    expect(html).toContain('data-chgn-close');
+    expect(html).toContain('data-chgn-support');
+    expect(html).not.toContain('data-abt-back');
+  });
+
+  it('modal 外壳带 dialog 语义与卡片壳', () => {
+    const html = changelogModalHTML(chgState(), links);
+    expect(html).toContain('class="bzhm-chgn-card"');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('更新日志');
   });
 });
 
@@ -174,9 +188,8 @@ describe('supportHTML', () => {
 });
 
 describe('aboutPageHTML', () => {
-  it('按 view 分发三个页面', () => {
-    expect(aboutPageHTML(baseState({ view: 'home' }), links)).toContain('bzhm-pg-about');
-    expect(aboutPageHTML(baseState({ view: 'log' }), links)).toContain('bzhm-pg-log');
+  it('按 view 分发主页与支持作者', () => {
+    expect(aboutPageHTML(baseState({ view: 'home' }), links)).toContain('bzhm-about2');
     expect(aboutPageHTML(baseState({ view: 'support' }), links)).toContain('bzhm-pg-sup');
   });
 });

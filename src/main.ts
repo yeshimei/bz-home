@@ -26,6 +26,7 @@ import { Panel, type BadgeKind, type HeadStyle, type PanelNotice, type PanelRece
 import { HostManager, KIND_NAME, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
+import { closeChangelogModal } from './changelog-modal';
 import { SurfaceHost } from './surface/host';
 import type { IslandIdleSummary, IslandStyle } from './surface/view';
 import type {
@@ -701,6 +702,7 @@ export default class BzHomePlugin extends Plugin {
 
   onunload(): void {
     this.unloaded = true;
+    closeChangelogModal();
     for (const id of this.bootTimers) window.clearTimeout(id);
     this.bootTimers = [];
     if (this.motionQuery) {

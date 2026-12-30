@@ -10,6 +10,7 @@ import { entryGlyphHtml, hasIcon, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
 import { EntryDeleteDialog, EntryEditOverlay, EntryRepairDialog, EntryRowMenu } from './entry-edit-overlay';
 import { aboutPageHTML, type AboutState, type AboutView, type PageLinks } from './pages';
+import { openChangelogModal } from './changelog-modal';
 import { t } from './i18n';
 import { REPO_URL, RELEASES_URL, VIDEO_URL } from './data/plugin-update';
 import { isBzMainEntry, type EntryTargetKind } from './registry';
@@ -17,7 +18,6 @@ import {
   TARGET_COLOR,
   TARGET_ICON,
   descFromLink,
-  entrySubText,
   isSafeExternalUrl,
   nameFromLink,
   nameFromPath,
@@ -37,16 +37,15 @@ import {
   PAGE_IDS,
   PAGE_NAME,
   SINGLE_FORM_NAME,
-  SINGLE_FORMS,
   TRIGGER_KEYS,
   TRIGGER_NAME,
   MAX_ITEMS,
   applyPreset,
   itemsEqual,
   mergeVisibleOrder,
+  presetItems,
   removeItem,
   resetItems,
-  resetPageOrder,
   setPageOrder,
   setSingle,
   setTrigger,
@@ -166,9 +165,8 @@ export class PaperOverlay {
   private islandFilter: 'all' | 'builtin' | 'third' = 'all';
   private islandRevokeConfirm = false;
   private islandFootTimer = 0;
-  /** 设置页「关于」的内部二级页 / 更新日志的版本下标 */
+  /** 设置页「关于」的内部二级页（支持作者）；更新日志已拆成独立弹窗 */
   private aboutView: AboutView = 'home';
-  private logIndex = 0;
   private settingsScroll = 0;
   private addResultsScroll = 0;
   /** 结果分批渲染：首屏 20 条，滚到底追加 20 条 */
@@ -257,22 +255,23 @@ export class PaperOverlay {
     if (this.layer && this.mode === 'settings') this.renderSettings(true);
   }
 
-  /** 直接落到「关于」的某个二级页：更新提示 / 首开日志都走这里 */
-  openAbout(view: AboutView = 'home'): void {
-    this.aboutView = view;
-    this.logIndex = 0;
-    this.openSettings('about', null, { quiet: true });
+  /** 独立更新日志弹窗：升级后首开 / 关于页「更新日志」都走这里 */
+  private openChangelog(): void {
+    openChangelogModal({
+      version: this.plugin.manifest.version,
+      links: this.pageLinks(),
+      onSupport: () => this.openAbout('support'),
+    });
   }
 
-  /** 复制 QQ 群号：入口面板 / 关于页共用，复制完在按钮上回一句 */
-  private async copyQqGroup(): Promise<void> {
-    const group = this.plugin.qqGroupNumber();
-    try {
-      await navigator.clipboard.writeText(group);
-      new Notice(t('已复制 QQ 群号 {group}', { group }));
-    } catch {
-      new Notice(t('复制失败，群号是 {group}', { group }));
+  /** 直接落到「关于」的某个二级页：更新提示 / 关于入口走这里 */
+  openAbout(view: AboutView | 'log' = 'home'): void {
+    if (view === 'log') {
+      this.openChangelog();
+      return;
     }
+    this.aboutView = view;
+    this.openSettings('about', null, { quiet: true });
   }
 
   /** 面板销毁 / 插件卸载：只收层，不再按「返回上一层」跳回去 */
@@ -943,25 +942,33 @@ export class PaperOverlay {
 
   private settingsHTML(): string {
     const tabs = [
-      { id: 'general', n: t('常规'), i: 'float' },
-      { id: 'island', n: t('灵动岛'), i: 'smartphone', c: 'B1' },
-      { id: 'entries', n: t('入口'), i: 'grip', c: String(this.plugin.registry.all().length) },
+      { id: 'general', n: t('常规'), i: 'float', c: '10' },
+      { id: 'island', n: t('灵动岛'), i: 'smartphone', c: String(2 + this.islandApps().length) },
+      { id: 'entries', n: t('入口'), i: 'grip', c: String(this.plugin.orderedEntries().length) },
       { id: 'copies', n: t('副本'), i: 'copy', c: String(this.plugin.copies.size) },
-      { id: 'timeline', n: t('时间线'), i: 'graph', c: 'L2' },
-      { id: 'workbench', n: t('工作台'), i: 'layout' },
+      { id: 'timeline', n: t('时间线'), i: 'graph', c: '3' },
+      { id: 'workbench', n: t('工作台'), i: 'layout', c: String(this.wbBridge()?.config().items.length ?? 0) },
       { id: 'about', n: t('关于'), i: 'settings' },
     ];
     return `<div class="bzhm-mdl-card bzhm-mdl-card--set" role="dialog" aria-modal="true" aria-label="${t('设置')}">
-      ${this.modalHead(t('设置'))}
+      <div class="bzhm-mdl-head bzhm-set-head">
+        <div class="bzhm-set-brand"><span class="bzhm-seal bzhm-set-seal">bz</span><div class="bzhm-set-brand-txt"><span class="bzhm-set-kicker">BZ HOME</span><h3>${t('设置')}</h3></div></div>
+        <button type="button" class="bzhm-mdl-x" data-mdl-close aria-label="${t('关闭')}">${iconHtml('x')}</button>
+      </div>
       <div class="bzhm-set-shell">
         <nav class="bzhm-set-nav" aria-label="${t('设置分组')}">
           ${tabs.map((tab) => `<button type="button" class="bzhm-set-tab${this.setTab === tab.id ? ' bzhm-is-on' : ''}" data-set-tab="${tab.id}">${this.islandIcon(tab.i, 14)}<span>${tab.n}</span>${tab.c ? `<span class="bzhm-set-count">${tab.c}</span>` : ''}</button>`).join('')}
         </nav>
         <div class="bzhm-set-pane bzhm-noscroll">${this.settingsPaneHTML()}</div>
       </div>
-      <div class="bzhm-mdl-foot">
-        <span class="bzhm-set-footnote" data-set-footnote></span>
-      </div>
+      <span class="bzhm-sr-only" data-set-footnote aria-live="polite"></span>
+    </div>`;
+  }
+
+  /** 每个设置分页的统一页头：上方英文 kicker + 下方标题，右侧可挂主按钮 */
+  private setPaneHead(kicker: string, title: string, right = ''): string {
+    return `<div class="bzhm-set-pane-head">
+      <div><span class="bzhm-set-kicker">${kicker}</span><h4>${escapeHtml(title)}</h4></div>${right}
     </div>`;
   }
 
@@ -975,13 +982,12 @@ export class PaperOverlay {
     return this.generalPaneHTML();
   }
 
-  /** 关于页的当前状态：版本、激活、当前二级页、更新检查结果 */
+  /** 关于页的当前状态：版本、当前二级页、更新检查结果 */
   private aboutState(): AboutState {
     const update = this.plugin.updateInfo();
     return {
       version: this.plugin.manifest.version,
       view: this.aboutView,
-      logIndex: this.logIndex,
       latest: update.latest,
       checking: update.checking,
       checkedAt: update.checkedAt,
@@ -990,7 +996,7 @@ export class PaperOverlay {
   }
 
   private aboutPaneHTML(): string {
-    return aboutPageHTML(this.aboutState(), this.pageLinks());
+    return `${this.setPaneHead('ABOUT', t('关于'))}${aboutPageHTML(this.aboutState(), this.pageLinks())}`;
   }
 
   private pageLinks(): PageLinks {
@@ -1012,8 +1018,11 @@ export class PaperOverlay {
   private generalPaneHTML(): string {
     const pct = this.currentSplitPct();
     const form = this.plugin.defaultForm;
-    return `<div class="bzhm-set-pane-head"><h4>${t('常规')}</h4></div>
+    const clamp = (n: number): number => Math.max(0, Math.min(100, n));
+    return `${this.setPaneHead('GENERAL', t('常规'))}
+      <div class="bzhm-set-stack">
       <div class="bzhm-set-group"><h5>${t('打开时')}</h5>
+        <div class="bzhm-set-card bzhm-set-card--pad">
         ${this.setRowHTML(t('默认形态'), undefined, this.segmentHTML('form', [
           { v: 'float', n: t('浮窗') },
           { v: 'bottom', n: t('底栏') },
@@ -1021,8 +1030,10 @@ export class PaperOverlay {
         ], form, t('默认形态')))}
         ${this.setRowHTML(t('缩略形态'), undefined, this.switchHTML('hover-expand', this.plugin.hoverExpand, t('缩略形态')))}
         ${this.setRowHTML(t('恢复上次位置'), undefined, this.switchHTML('restore-float', this.plugin.restoreFloat, t('恢复上次位置')))}
+        </div>
       </div>
       <div class="bzhm-set-group"><h5>${t('外观')}</h5>
+        <div class="bzhm-set-card bzhm-set-card--pad">
         ${this.setRowHTML(t('面板头行'), undefined, this.segmentHTML('head', [
           { v: 'plate', n: t('日期牌') },
           { v: 'none', n: t('无头') },
@@ -1034,25 +1045,39 @@ export class PaperOverlay {
           { v: 'off', n: t('关') },
         ], this.plugin.motionPref, t('动效档位')))}
         ${this.setRowHTML(t('舒适密度'), undefined, this.switchHTML('density', this.plugin.density === 'comfort', t('舒适密度')))}
+        </div>
       </div>
       <div class="bzhm-set-group"><h5>${t('语言')}</h5>
+        <div class="bzhm-set-card bzhm-set-card--pad">
         ${this.setRowHTML(t('界面语言'), undefined,
           this.segmentHTML('lang', [
             { v: 'auto', n: t('跟随 Obsidian') },
             { v: 'zh', n: '中文' },
             { v: 'en', n: 'English' },
           ], this.plugin.langPref, t('界面语言')), 'bzhm-set-row--lang')}
+        </div>
+      </div>
+      <div class="bzhm-set-group"><h5>${t('脚本')}</h5>
+        <div class="bzhm-set-card bzhm-set-card--pad">
+        ${this.setRowHTML(t('执行脚本前确认'), undefined, this.switchHTML('script-confirm', this.plugin.getData().confirmScripts !== false, t('执行脚本前确认')))}
+        </div>
       </div>
       <div class="bzhm-set-group"><h5>${t('浮窗尺寸')}</h5>
+        <div class="bzhm-set-card bzhm-set-card--pad">
         ${this.setRowHTML(t('默认尺寸'), undefined, this.segmentHTML('size', [
           { v: '840', n: '840 × 600' },
           { v: '720', n: '720 × 520' },
           { v: 'last', n: t('跟随上次') },
         ], this.plugin.sizePreset, t('默认尺寸预设')))}
-        ${this.setRowHTML(t('两栏比例'), t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }), `<button type="button" class="bzhm-mdl-link" data-split-reset>${t('复位 46%')}</button>`)}
+        <div class="bzhm-set-row bzhm-set-row--split">
+          <div class="bzhm-set-l"><b>${t('两栏比例')}</b><span>${escapeHtml(t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }))}</span></div>
+          <div class="bzhm-split">
+            <div class="bzhm-split-bar"><i style="width:${clamp(pct)}%"></i></div>
+            <button type="button" class="bzhm-mdl-link" data-split-reset>${t('复位')}</button>
+          </div>
+        </div>
+        </div>
       </div>
-      <div class="bzhm-set-group"><h5>${t('脚本')}</h5>
-        ${this.setRowHTML(t('执行脚本前确认'), undefined, this.switchHTML('script-confirm', this.plugin.getData().confirmScripts !== false, t('执行脚本前确认')))}
       </div>`;
   }
 
@@ -1252,8 +1277,7 @@ export class PaperOverlay {
     const disabled = !app.connected || !this.plugin.islandEnabled;
     return `<div class="bzhm-island-app${app.allowed && app.connected ? '' : ' is-off'}" data-island-app="${escapeHtml(app.id)}" role="button" tabindex="0" aria-label="${t('打开 {name} 的灵动岛设置', { name: app.name })}" style="--i:${index}">
       <span class="bzhm-island-app-ic" style="color:${escapeHtml(app.color)};background:color-mix(in srgb, ${escapeHtml(app.color)} 12%, transparent)">${this.islandIcon(app.icon, 15)}</span>
-      <span class="bzhm-island-app-main"><b>${escapeHtml(app.name)}</b><span>${escapeHtml(app.sub)}</span></span>
-      <span class="bzhm-island-app-state ${status.cls}"><i></i>${status.text}</span>
+      <span class="bzhm-island-app-main"><b>${escapeHtml(app.name)}</b><span class="bzhm-island-app-state ${status.cls}"><i></i>${status.text}</span></span>
       ${this.switchHTML(`provider:${app.id}`, app.allowed && app.connected, t('允许 {name} 上岛', { name: app.name }), disabled)}
       <span class="bzhm-island-app-chev">${this.islandIcon('chevron-right', 13)}</span>
     </div>`;
@@ -1265,31 +1289,35 @@ export class PaperOverlay {
     const third = apps.filter((app) => app.vendor === 'third');
     const showBuiltins = this.islandFilter !== 'third';
     const showThird = this.islandFilter !== 'builtin';
-    const builtinRows = builtins.map((app, index) => this.islandAppRowHTML(app, index)).join('');
-    const thirdRows = third.map((app, index) => this.islandAppRowHTML(app, index + builtins.length)).join('');
-    const thirdLabel = showBuiltins
-      ? `<div class="bzhm-island-third"><span class="bzhm-island-third-pill">${t('第三方插件')} <b>${third.length}</b></span><span class="bzhm-island-third-note">${t('由插件作者提供能力，BZ Home 只负责授权与仲裁')}</span></div>`
-      : `<div class="bzhm-island-group-label">${t('第三方插件')} <span>${third.length}</span></div>`;
+    const visible = [
+      ...(showBuiltins ? builtins : []),
+      ...(showThird ? third : []),
+    ];
+    const rows = visible.map((app, index) => this.islandAppRowHTML(app, index)).join('');
+    const masterOff = this.plugin.islandEnabled ? '' : ' is-off';
     return `<div class="bzhm-island-apps">
-      <div class="bzhm-set-pane-head"><h4>${t('灵动岛')}</h4></div>
-      ${this.islandPreviewHTML()}
-      <div class="bzhm-island-master${this.plugin.islandEnabled ? '' : ' is-off'}">
-        <span class="bzhm-island-master-ic">${this.islandIcon('smartphone', 15)}</span>
-        <span class="bzhm-island-master-copy"><b>${t('状态卡上岛')}</b><span>${t('关掉后所有应用暂停上岛，细化设置保留。')}</span></span>
-        ${this.switchHTML('island-enabled', this.plugin.islandEnabled, t('状态卡上岛总开关'))}
+      ${this.setPaneHead('ISLAND', t('灵动岛'))}
+      <div class="bzhm-island-stage">${this.islandPreviewHTML()}</div>
+      <div class="bzhm-set-card bzhm-set-card--pad">
+        <div class="bzhm-set-row${masterOff}">
+          <div class="bzhm-set-l"><b>${t('状态卡上岛')}</b></div>
+          ${this.switchHTML('island-enabled', this.plugin.islandEnabled, t('状态卡上岛总开关'))}
+        </div>
+        <div class="bzhm-set-row${this.plugin.islandEnabled ? '' : ' is-off'}">
+          <div class="bzhm-set-l"><b>${t('失焦打码')}</b></div>
+          ${this.switchHTML('island-privacy', this.plugin.islandPrivacy, t('失焦打码'), !this.plugin.islandEnabled)}
+        </div>
       </div>
-      ${this.islandSettingRow('island-privacy', '失焦打码', '窗口失焦时，所有卡片的正文打码', this.plugin.islandPrivacy, !this.plugin.islandEnabled)}
       <div class="bzhm-island-filter-row">
         <div class="bzhm-island-filters" role="group" aria-label="${t('应用筛选')}">
           ${this.islandFilterHTML('all', t('全部'), apps.length)}
           ${this.islandFilterHTML('builtin', t('BZ 内置'), builtins.length)}
           ${this.islandFilterHTML('third', t('第三方'), third.length)}
         </div>
-        <span class="bzhm-island-filter-note">${t('按插件声明排序')}</span>
       </div>
-      ${apps.length ? '' : `<p class="bzhm-set-note">${t('还没有插件接入 BSP。任何插件握手后都会出现在这里。')}</p>`}
-      ${showBuiltins && builtins.length ? `<div class="bzhm-island-group-label">${t('BZ 内置')} <span>${builtins.length}</span></div>${builtinRows}` : ''}
-      ${showThird && third.length ? `${thirdLabel}${thirdRows}` : ''}
+      <div class="bzhm-set-card bzhm-set-card--pad bzhm-island-applist">
+        ${rows || `<p class="bzhm-set-note">${t('还没有插件接入 BSP。任何插件握手后都会出现在这里。')}</p>`}
+      </div>
     </div>`;
   }
 
@@ -1420,13 +1448,12 @@ export class PaperOverlay {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const st = this.plugin.bzEntryStatus?.(e) ?? null;
       const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('未启用') : '';
-      const sub = stateText || entrySubText(e);
       const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : '';
       const custom = e.owner === 'user';
       return `<div class="bzhm-set-entry${custom ? ' bzhm-set-entry--custom' : ''}${stateCls}" data-entry-id="${escapeHtml(e.id)}" data-custom="${custom ? 1 : 0}"${custom ? ' tabindex="0" aria-haspopup="menu"' : ''}>
         <span class="bzhm-set-grip" title="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
         <span class="bzhm-set-ic" style="color:${escapeHtml(e.color || '#6E56CF')};background:color-mix(in srgb, ${escapeHtml(e.color || '#6E56CF')} 11%, transparent)">${entryGlyphHtml(e, 13)}</span>
-        <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}</div>
+        <div class="bzhm-set-main"><b>${escapeHtml(e.name)}</b>${stateText ? `<span class="bzhm-set-entry-state">${stateText}</span>` : ''}</div>
         ${this.switchHTML(`entry:${e.id}`, !hidden, t('显示入口 {name}', { name: e.name }))}
       </div>`;
     }).join('');
@@ -1442,7 +1469,6 @@ export class PaperOverlay {
         + `<span class="bzhm-bz-ic" style="color:${escapeHtml(color)};background:color-mix(in srgb, ${escapeHtml(color)} 11%, transparent)">${entryGlyphHtml(e, 15)}</span>`
         + `<span class="bzhm-bz-main"><span class="bzhm-bz-n">${escapeHtml(e.name)}</span>${stateText ? `<span class="bzhm-bz-st">${stateText}</span>` : ''}</span></button>`;
     }).join('');
-    // 专区标题右侧的状态汇总 + 虚线说明：只列非零项，全就绪时汇总写「全部就绪」、说明不出现
     const bzCount = { ready: 0, missing: 0, disabled: 0 };
     for (const e of bz) {
       const st = this.plugin.bzEntryStatus?.(e) ?? 'ready';
@@ -1458,21 +1484,14 @@ export class PaperOverlay {
         bzCount.missing ? `<span class="is-missing">${t('未安装 {n}', { n: bzCount.missing })}</span>` : '',
         bzCount.disabled ? `<span class="is-disabled">${t('未启用 {n}', { n: bzCount.disabled })}</span>` : '',
       ].filter(Boolean).join('<span class="bzhm-bz-sep">·</span>');
-    const bzHint = bzAllOk
-      ? ''
-      : bzCount.missing && bzCount.disabled
-        ? t('虚线的是还没装或没启用的插件：未安装点一下看怎么装，未启用点一下直接启用并打开。')
-        : bzCount.missing
-          ? t('虚线的是还没安装的插件，点一下看怎么装；装好后入口自己亮起来。')
-          : t('虚线的是已安装但还没启用的插件，点一下直接启用并打开。');
-    return `<div class="bzhm-set-pane-head"><h4>${t('入口')}</h4></div>
-      <button type="button" class="bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}${t('添加入口')}</button>
-      <div class="bzhm-set-group"><h5>${t('BZ 专区')} <span class="bzhm-set-h5cnt">${bz.length}</span>${bz.length ? `<span class="bzhm-bz-sum" data-bz-summary>${bzSummary}</span>` : ''}</h5>
+    const addBtn = `<button type="button" class="bzhm-mdl-btn bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}${t('添加入口')}</button>`;
+    return `${this.setPaneHead('ENTRIES', t('入口'), addBtn)}
+      <div class="bzhm-set-group"><h5>${t('BZ 专区')}<span class="bzhm-set-h5cnt">${bz.length}</span>${bz.length ? `<span class="bzhm-bz-sum" data-bz-summary>${bzSummary}</span>` : ''}</h5>
         ${bz.length ? `<div class="bzhm-bz-grid">${bzChips}</div>` : `<p class="bzhm-set-note">${t('还没有装 BZ 系列插件。装好后它们的主入口会收在这里。')}</p>`}
-        ${bzHint ? `<p class="bzhm-bz-hint" data-bz-hint>${escapeHtml(bzHint)}</p>` : ''}
       </div>
-      <div class="bzhm-set-sub"><h5>${t('全部入口')}</h5></div>
-      <div class="bzhm-set-entries bzhm-noscroll">${rows || `<p class="bzhm-set-note">${t('还没有入口')}</p>`}</div>`;
+      <div class="bzhm-set-group"><h5>${t('全部入口')}<span class="bzhm-set-h5cnt">${all.length}</span></h5>
+        <div class="bzhm-set-card bzhm-set-card--pad bzhm-set-entries bzhm-noscroll">${rows || `<p class="bzhm-set-note">${t('还没有入口')}</p>`}</div>
+      </div>`;
   }
 
   private copiesPaneHTML(): string {
@@ -1492,7 +1511,7 @@ export class PaperOverlay {
         <span class="bzhm-set-copy-ic"${color}>${glyph}</span>
         <div class="bzhm-set-copy-main">
           <b data-copy-name="${id}" title="${t('双击重命名')}">${escapeHtml(data.name)}${isMain ? `<span class="bzhm-set-copy-badge">${t('主')}</span>` : ''}</b>
-          <span class="bzhm-set-copy-sub"><button type="button" class="bzhm-set-copy-form" data-copy-form="${id}" data-form-menu aria-haspopup="listbox" aria-expanded="false">${escapeHtml(kindLabel(rt.host.kind))}${iconHtml('chevDown', 9)}</button><span class="bzhm-set-copy-sep"> · </span>${shown ? t('开') : t('关')}${state ? `<span class="bzhm-set-copy-sep"> · </span>${state}` : ''}</span>
+          <span class="bzhm-set-copy-sub"><button type="button" class="bzhm-set-copy-form" data-copy-form="${id}" data-form-menu aria-haspopup="listbox" aria-expanded="false">${escapeHtml(kindLabel(rt.host.kind))}${iconHtml('chevDown', 9)}</button><i class="bzhm-dotsep"></i><span>${shown ? t('开') : t('关')}</span>${state ? `<i class="bzhm-dotsep"></i>${state}` : ''}</span>
         </div>
         <div class="bzhm-set-copy-acts">
           <button type="button" class="bzhm-mdl-link bzhm-set-copy-toggle" data-copy-toggle="${id}">${shown ? t('关闭') : t('打开')}</button>
@@ -1501,12 +1520,12 @@ export class PaperOverlay {
         </div>
       </div>`;
     }).join('');
-    return `<div class="bzhm-set-pane-head"><h4>${t('副本')}</h4></div>
-      <button type="button" class="bzhm-set-addbtn" data-copy-new>${iconHtml('plus', 13)}${t('新建副本')}</button>
-      <div class="bzhm-set-copies">${rows}</div>
+    const addBtn = `<button type="button" class="bzhm-mdl-btn bzhm-set-addbtn" data-copy-new>${iconHtml('plus', 13)}${t('新建副本')}</button>`;
+    return `${this.setPaneHead('COPIES', t('副本'), addBtn)}
+      <div class="bzhm-set-card bzhm-set-card--pad bzhm-set-copies">${rows}</div>
       <div class="bzhm-set-actions bzhm-set-copy-io">
+        <button type="button" class="bzhm-mdl-btn" data-copy-import>${this.islandIcon('upload', 12)}${t('导入布局')}</button>
         <button type="button" class="bzhm-mdl-btn" data-copy-export>${iconHtml('download', 12)}${t('导出布局')}</button>
-        <button type="button" class="bzhm-mdl-btn" data-copy-import>${iconHtml('file', 12)}${t('导入布局')}</button>
         <input type="file" accept="application/json,.json" data-copy-import-file hidden>
       </div>`;
   }
@@ -1523,17 +1542,17 @@ export class PaperOverlay {
 
   private timelinePaneHTML(): string {
     const days = this.plugin.timelineDays;
-    return `<div class="bzhm-set-pane-head"><h4>${t('时间线')}</h4></div>
-      <div class="bzhm-set-group"><h5>${t('范围')}</h5>
-        ${this.setRowHTML(t('显示时间线'), t('打开面板时把各入口的动作汇进右栏（只读、不动数据）'), this.switchHTML('record-timeline', this.plugin.recordTimeline, t('显示时间线')))}
-        ${this.setRowHTML(t('保留范围'), t('超过这个时间的动作自动收起'), this.segmentHTML('days', [
+    return `${this.setPaneHead('TIMELINE', t('时间线'))}
+      <div class="bzhm-set-card bzhm-set-card--pad">
+        ${this.setRowHTML(t('显示时间线'), undefined, this.switchHTML('record-timeline', this.plugin.recordTimeline, t('显示时间线')))}
+        ${this.setRowHTML(t('保留范围'), undefined, this.segmentHTML('days', [
           { v: '7', n: t('7 天') },
           { v: '30', n: t('30 天') },
           { v: '90', n: t('90 天') },
         ], String(days), t('保留范围')))}
-        ${this.setRowHTML(t('数据源'), t('本机数据现算 · 由各入口的数据汇入'), `<span class="bzhm-set-pill">${t('只读')}</span>`)}
+        ${this.setRowHTML(t('数据源'), undefined, `<span class="bzhm-set-pill">${t('只读')}</span>`)}
       </div>
-      <div class="bzhm-set-actions"><button type="button" class="bzhm-mdl-btn" data-timeline-export>${iconHtml('download', 12)}${t('导出 JSON')}</button>
+      <div class="bzhm-set-actions bzhm-set-timeline-actions"><button type="button" class="bzhm-mdl-btn" data-timeline-export>${iconHtml('download', 12)}${t('导出 JSON')}</button>
         <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--danger" data-timeline-clear>${iconHtml('trash', 12)}${t('清空记录')}</button></div>`;
   }
 
@@ -1550,47 +1569,76 @@ export class PaperOverlay {
     this.renderSettings(true);
   }
 
+  /** 方案卡里的微缩墙：按预设组件尺寸铺 12 列，用域色区分组件来源 */
+  private wbPresetThumbHtml(preset: (typeof LAYOUT_PRESETS)[number]): string {
+    return `<span class="bzhm-wb-thumb" aria-hidden="true">${presetItems(preset).slice(0, 14).map((it) => {
+      const def = widgetDef(it.id);
+      const dc = def ? `var(--wb-c-${def.domain})` : 'var(--wb-amber)';
+      return `<i style="grid-column:span ${Math.max(1, Math.min(12, it.w))};grid-row:span ${Math.max(1, Math.min(4, it.h))};--dc:${dc}"></i>`;
+    }).join('')}</span>`;
+  }
+
   private workbenchPaneHTML(): string {
     const bridge = this.wbBridge();
     if (!bridge) return '';
     const cfg = bridge.config();
 
     const presetSig = cfg.items.map((it) => it.id).join(',');
+    let curPresetName = '';
     const presets = LAYOUT_PRESETS.map((p) => {
       const active = p.items.map((x) => x.id).join(',') === presetSig;
-      return `<button type="button" class="bzhm-wb-preset${active ? ' is-on' : ''}" data-wb-preset="${escapeHtml(p.id)}" aria-pressed="${active}">${escapeHtml(p.name)}</button>`;
+      if (active) curPresetName = p.name;
+      const count = presetItems(p).length;
+      return `<button type="button" class="bzhm-wb-preset bzhm-wb-pcard${active ? ' is-on' : ''}" data-wb-preset="${escapeHtml(p.id)}" aria-pressed="${active}">
+        ${this.wbPresetThumbHtml(p)}
+        <span class="bzhm-wb-pcard-ft"><span class="bzhm-wb-pname">${escapeHtml(p.name)}</span>${active ? `<span class="bzhm-wb-pcur">${t('当前')}</span>` : ''}<span class="bzhm-wb-pn">${t('{n} 张', { n: count })}</span></span>
+      </button>`;
     }).join('');
 
     const chips = cfg.items.map((it) => {
       const def = widgetDef(it.id);
       const name = def?.name ?? it.id;
-      return `<span class="bzhm-wb-set-chip">${escapeHtml(name)}
-        <button type="button" data-wb-chip-remove="${it.iid}" aria-label="${t('移除')}">×</button></span>`;
+      const dc = def ? `var(--wb-c-${def.domain})` : 'var(--wb-amber)';
+      return `<span class="bzhm-wb-set-chip"><i class="bzhm-wb-set-dot" style="--dc:${dc}"></i>${escapeHtml(name)}
+        <button type="button" data-wb-chip-remove="${it.iid}" aria-label="${t('移除')}">${iconHtml('x', 11)}</button></span>`;
     }).join('');
 
-    const singleCards = SINGLE_FORMS.map((key) => this.wbSingleCardHtml(cfg, key)).join('');
-    const triggerCards = TRIGGER_KEYS.map((key) => this.wbTriggerCardHtml(cfg, key)).join('');
-
+    const singleRows = (['left', 'right'] as SingleFormKey[]).map((key) => this.wbSingleRowHtml(cfg, key)).join('');
+    const thumbRows = (
+      [
+        this.wbMultiRowHtml(cfg, 'bottom'),
+        this.wbMultiRowHtml(cfg, 'island'),
+        this.wbSingleRowHtml(cfg, 'edge-left'),
+        this.wbSingleRowHtml(cfg, 'edge-right'),
+        ...TRIGGER_KEYS.filter((key) => key === 'ribbon' || key === 'statusbar' || key === 'header')
+          .map((key) => this.wbTriggerRowHtml(cfg, key)),
+      ]
+    ).join('');
+    const addBtn = cfg.items.length < MAX_ITEMS
+      ? `<button type="button" class="bzhm-wb-set-add" data-wb-add>${iconHtml('plus', 11)}${t('添加组件')}</button>`
+      : '';
+    const curLabel = curPresetName ? t('当前 {name}', { name: curPresetName }) : t('自定义');
     return `<div class="bzhm-wb-set">
-      <div class="bzhm-set-pane-head"><h4>${t('工作台')}</h4></div>
-      <div class="bzhm-set-group"><h5>${t('页面编排')}</h5>
-        ${this.wbPvEditorHtml(cfg, 'float')}
-        ${this.wbPvFootHtml(cfg, 'float', false)}
-        <div class="bzhm-wb-pv-pair">
-          <div class="bzhm-wb-pv-cell">${this.wbPvEditorHtml(cfg, 'bottom')}${this.wbPvFootHtml(cfg, 'bottom', true)}</div>
-          <div class="bzhm-wb-pv-cell">${this.wbPvEditorHtml(cfg, 'island')}${this.wbPvFootHtml(cfg, 'island', true)}</div>
-        </div>
-        <div class="bzhm-wb-one-grid">${singleCards}${this.wbTabLockHtml()}</div>
+      ${this.setPaneHead('WORKBENCH', t('工作台'))}
+      <div class="bzhm-set-group"><h5>${t('方案')}<span class="bzhm-set-cnt">${escapeHtml(curLabel)}</span></h5>
+        <div class="bzhm-wb-pgrid">${presets}</div>
       </div>
-      <div class="bzhm-set-group"><h5>${t('默认布局')}</h5><div class="bzhm-wb-presets">${presets}</div></div>
-      <div class="bzhm-set-group"><h5>${t('入口行为')}</h5><div class="bzhm-wb-trigs">${triggerCards}</div></div>
-      <div class="bzhm-set-group"><h5>${t('工作台')}</h5>
-        <div class="bzhm-wb-set-chips">${chips || `<span class="bzhm-wb-set-empty">${t('没有组件')}</span>`}</div>
-        <div class="bzhm-wb-set-foot">
-          <span class="bzhm-wb-set-count">${cfg.items.length} / ${MAX_ITEMS}</span>
-          <div class="bzhm-wb-set-actions">
-            <button type="button" class="bzhm-mdl-btn" data-wb-add>${t('添加组件')}</button>
-            <button type="button" class="bzhm-mdl-btn" data-wb-reset>${t('恢复默认')}</button>
+      <div class="bzhm-set-group"><h5>${t('面板形态')}</h5>
+        <div class="bzhm-wb-vstack">
+          ${this.wbPvEditorHtml(cfg, 'float')}
+          <div class="bzhm-set-card bzhm-set-card--pad bzhm-wb-rows">
+            ${singleRows}${this.wbTabLockRowHtml()}
+          </div>
+        </div>
+      </div>
+      <div class="bzhm-set-group"><h5>${t('缩略形态')}</h5>
+        <div class="bzhm-set-card bzhm-set-card--pad bzhm-wb-rows">${thumbRows}</div>
+      </div>
+      <div class="bzhm-set-group"><h5>${t('工作台组件')}<span class="bzhm-set-cnt bzhm-wb-set-count">${cfg.items.length} / ${MAX_ITEMS}</span></h5>
+        <div class="bzhm-set-card bzhm-wb-set-wcard">
+          <div class="bzhm-wb-set-chips">${chips || `<span class="bzhm-wb-set-empty">${t('没有组件')}</span>`}${addBtn}</div>
+          <div class="bzhm-wb-set-wfoot">
+            <button type="button" class="bzhm-mdl-link bzhm-wb-set-reset" data-wb-reset>${t('恢复默认')}</button>
           </div>
         </div>
       </div>
@@ -1667,55 +1715,53 @@ export class PaperOverlay {
     </div>`;
   }
 
-  private wbPvFootHtml(cfg: WorkbenchConfig, form: MultiFormKey, compact: boolean): string {
+  private wbSingleRowHtml(cfg: WorkbenchConfig, key: SingleFormKey): string {
+    const cur = singlePageFor(cfg, key);
+    const label = t(SINGLE_FORM_NAME[key]);
+    const picks = PAGE_IDS.map((pid) =>
+      `<button type="button" class="bzhm-wb-pick${pid === cur ? ' is-on' : ''}" data-wb-single-pick="${key}" data-value="${pid}" aria-pressed="${pid === cur}"><i class="bzhm-pgd" style="--c:${this.wbPageTint(pid)}"></i>${escapeHtml(PAGE_NAME[pid])}</button>`).join('');
+    return `<div class="bzhm-wb-row" data-wb-single-card="${key}">
+      <span class="bzhm-wb-row-lbl">${iconHtml(key, 13)}<span class="bzhm-wb-row-n">${escapeHtml(label)}</span></span>
+      <div class="bzhm-set-seg bzhm-wb-seg" role="group" aria-label="${escapeHtml(label)}">${picks}</div>
+    </div>`;
+  }
+
+  private wbMultiRowHtml(cfg: WorkbenchConfig, form: MultiFormKey): string {
     const page = cfg.pages[form];
     const visible = visiblePages(cfg, form);
-    const order = visible.map((p) => PAGE_NAME[p]).join(' → ');
-    return `<div class="bzhm-wb-pv-foot${compact ? ' is-compact' : ''}">
-      <span class="bzhm-wb-pv-order">${t('顺序')} <b>${escapeHtml(order)}</b></span>
-      ${compact ? '' : `<span class="bzhm-wb-pv-cnt">${escapeHtml(t('显示 {n} / {m}', { n: visible.length, m: page.order.length }))}</span>`}
-      <button type="button" class="bzhm-wb-pv-reset" data-wb-pv-reset="${form}">${t('恢复默认')}</button>
+    const label = t(MULTI_FORM_NAME[form]);
+    const picks = (['entries', 'timeline'] as PageId[]).map((pid) => {
+      const on = !page.hidden.includes(pid);
+      const only = on && visible.length <= 1;
+      return `<button type="button" class="bzhm-wb-pick${on ? ' is-on' : ''}" data-wb-multi-pick="${form}" data-value="${pid}" aria-pressed="${on}"${only ? ' disabled' : ''}><i class="bzhm-pgd" style="--c:${this.wbPageTint(pid)}"></i>${escapeHtml(PAGE_NAME[pid])}</button>`;
+    }).join('');
+    return `<div class="bzhm-wb-row" data-wb-multi-row="${form}">
+      <span class="bzhm-wb-row-lbl">${iconHtml(form, 13)}<span class="bzhm-wb-row-n">${escapeHtml(label)}</span></span>
+      <div class="bzhm-set-seg bzhm-wb-seg" role="group" aria-label="${escapeHtml(label)}">${picks}</div>
     </div>`;
   }
 
-  private wbSingleCardHtml(cfg: WorkbenchConfig, key: SingleFormKey): string {
-    const cur = singlePageFor(cfg, key);
-    const picks = PAGE_IDS.map((pid) =>
-      `<button type="button" class="bzhm-wb-one-pick${pid === cur ? ' is-on' : ''}" data-wb-single-pick="${key}" data-value="${pid}" aria-pressed="${pid === cur}">${escapeHtml(PAGE_NAME[pid])}</button>`).join('');
-    return `<div class="bzhm-wb-one" data-wb-single-card="${key}">
-      <div class="bzhm-wb-one-h">${iconHtml(key, 13)}<span>${escapeHtml(t(SINGLE_FORM_NAME[key]))}</span></div>
-      <div class="bzhm-wb-one-slot" data-page="${cur}" style="--c:${this.wbPageTint(cur)}">
-        <span class="bzhm-wb-one-slot-t">${escapeHtml(PAGE_NAME[cur])}</span>
-        <span class="bzhm-wb-one-skel"><i></i><i></i><i></i></span>
-      </div>
-      <div class="bzhm-wb-one-picks" role="group" aria-label="${escapeHtml(t(SINGLE_FORM_NAME[key]))}">${picks}</div>
+  private wbTabLockRowHtml(): string {
+    return `<div class="bzhm-wb-row bzhm-wb-row--lock" data-wb-tab-lock>
+      <span class="bzhm-wb-row-lbl">${iconHtml('tab', 13)}<span class="bzhm-wb-row-n">${escapeHtml(t('标签页'))}</span></span>
+      <span class="bzhm-wb-lockv">${iconHtml('lock', 11)}${escapeHtml(t('固定'))} <b>${escapeHtml(PAGE_NAME.workspace)}</b></span>
     </div>`;
   }
 
-  private wbTabLockHtml(): string {
-    return `<div class="bzhm-wb-one bzhm-wb-one--lock" data-wb-tab-lock>
-      <div class="bzhm-wb-one-h">${iconHtml('tab', 13)}<span>${escapeHtml(t('标签页'))}</span><span class="bzhm-wb-one-lock">${iconHtml('lock', 11)}${escapeHtml(t('固定工作台'))}</span></div>
-      <div class="bzhm-wb-one-slot is-wide" data-page="workspace" style="--c:${this.wbPageTint('workspace')}">
-        <span class="bzhm-wb-one-slot-t">${escapeHtml(PAGE_NAME.workspace)}</span>
-        <span class="bzhm-wb-one-skel is-grid"><i></i><i></i><i></i><i></i></span>
-      </div>
-    </div>`;
-  }
-
-  private wbTriggerCardHtml(cfg: WorkbenchConfig, key: TriggerKey): string {
+  private wbTriggerRowHtml(cfg: WorkbenchConfig, key: TriggerKey): string {
     const trig = cfg.triggers[key];
     const cur = trig.mode === 'float' ? 'float' : trig.page;
+    const label = t(TRIGGER_NAME[key]);
     const opts: Array<{ v: string; n: string }> = [
       { v: 'float', n: t('面板') },
       { v: 'entries', n: PAGE_NAME.entries },
       { v: 'timeline', n: PAGE_NAME.timeline },
       { v: 'workspace', n: PAGE_NAME.workspace },
     ];
-    return `<div class="bzhm-wb-trig" data-wb-trig-row="${key}">
-      <span class="bzhm-wb-trig-host">${iconHtml(key, 13)}<span>${escapeHtml(t(TRIGGER_NAME[key]))}</span></span>
-      <span class="bzhm-wb-trig-arrow" aria-hidden="true">→</span>
-      <div class="bzhm-wb-trig-opts" role="group" aria-label="${escapeHtml(t(TRIGGER_NAME[key]))}">${opts.map((o) =>
-        `<button type="button" class="bzhm-wb-trig-opt${o.v === cur ? ' is-on' : ''}" data-wb-trig-target="${key}" data-value="${o.v}" aria-pressed="${o.v === cur}">${escapeHtml(o.n)}</button>`).join('')}</div>
+    return `<div class="bzhm-wb-row" data-wb-trig-row="${key}">
+      <span class="bzhm-wb-row-lbl">${iconHtml(key, 13)}<span class="bzhm-wb-row-n">${escapeHtml(label)}</span></span>
+      <div class="bzhm-set-seg bzhm-wb-seg" role="group" aria-label="${escapeHtml(label)}">${opts.map((o) =>
+        `<button type="button" class="bzhm-wb-pick${o.v === cur ? ' is-on' : ''}" data-wb-trig-target="${key}" data-value="${o.v}" aria-pressed="${o.v === cur}">${o.v === 'float' ? '' : `<i class="bzhm-pgd" style="--c:${this.wbPageTint(o.v as PageId)}"></i>`}${escapeHtml(o.n)}</button>`).join('')}</div>
     </div>`;
   }
 
@@ -1725,22 +1771,6 @@ export class PaperOverlay {
     const cfg = bridge.config();
     const hidden = cfg.pages[form].hidden.includes(page);
     this.wbCommit(togglePage(cfg, form, page, hidden));
-  }
-
-  private wbApplyPvReset(form: MultiFormKey): void {
-    const bridge = this.wbBridge();
-    if (!bridge) return;
-    const cfg = bridge.config();
-    if (resetPageOrder(cfg, form) === cfg) return;
-    this.wbConfirmReplace(
-      t('恢复默认布局？'),
-      t('「{name}」的页面顺序与隐藏会恢复为缺省，其它形态不受影响。', { name: t(MULTI_FORM_NAME[form]) }),
-      t('恢复默认'),
-      () => {
-        const live = this.wbBridge();
-        if (live) this.wbCommit(resetPageOrder(live.config(), form));
-      },
-    );
   }
 
   private wbApplySingle(key: SingleFormKey, value: PageId): void {
@@ -2010,6 +2040,10 @@ export class PaperOverlay {
       this.close();
       return;
     }
+    if (target.closest('[data-changelog-open]')) {
+      this.openChangelog();
+      return;
+    }
     const ext = target.closest<HTMLElement>('[data-ext]');
     if (ext) {
       const links = this.pageLinks();
@@ -2022,10 +2056,6 @@ export class PaperOverlay {
       if (url) window.open(url, '_blank', 'noopener');
       return;
     }
-    if (target.closest('[data-copy-qq]')) {
-      void this.copyQqGroup();
-      return;
-    }
     if (target.closest('[data-upd-check]')) {
       void this.plugin.checkForUpdates(true);
       this.renderSettings(true);
@@ -2034,19 +2064,13 @@ export class PaperOverlay {
     const go = target.closest<HTMLElement>('[data-abt-go]');
     if (go) {
       const view = (go.dataset.abtGo || 'home') as AboutView;
-      this.aboutView = view === 'log' || view === 'support' ? view : 'home';
+      this.aboutView = view === 'support' ? view : 'home';
       this.renderSettings();
       return;
     }
     if (target.closest('[data-abt-back]')) {
       this.aboutView = 'home';
       this.renderSettings();
-      return;
-    }
-    const ver = target.closest<HTMLElement>('[data-chgn-index]');
-    if (ver) {
-      this.logIndex = Number(ver.dataset.chgnIndex || 0) || 0;
-      this.renderSettings(true);
       return;
     }
     if (target.closest('[data-copy-new]')) {
@@ -2138,10 +2162,12 @@ export class PaperOverlay {
       if (isMultiForm(form) && isPageId(page)) this.wbApplyPvToggle(form, page);
       return;
     }
-    const wbPvReset = target.closest<HTMLElement>('[data-wb-pv-reset]');
-    if (wbPvReset) {
-      const form = wbPvReset.dataset.wbPvReset;
-      if (isMultiForm(form)) this.wbApplyPvReset(form);
+        const wbMultiPick = target.closest<HTMLElement>('[data-wb-multi-pick]');
+    if (wbMultiPick) {
+      if (wbMultiPick.hasAttribute('disabled')) return;
+      const form = wbMultiPick.dataset.wbMultiPick;
+      const page = wbMultiPick.dataset.value;
+      if (isMultiForm(form) && isPageId(page)) this.wbApplyPvToggle(form, page);
       return;
     }
     const wbSinglePick = target.closest<HTMLElement>('[data-wb-single-pick]');
@@ -2531,7 +2557,7 @@ export class PaperOverlay {
   private syncSettingsChrome(): void {
     const layer = this.layer;
     if (!layer) return;
-    const title = layer.querySelector<HTMLElement>('.bzhm-mdl-title h3');
+    const title = layer.querySelector<HTMLElement>('.bzhm-set-head h3');
     if (title) title.textContent = t('设置');
     layer.querySelector<HTMLElement>('.bzhm-mdl-card--set')?.setAttribute('aria-label', t('设置'));
     const names: Record<string, string> = {
@@ -2547,13 +2573,21 @@ export class PaperOverlay {
       const next = names[btn.dataset.setTab || ''];
       const label = btn.querySelector<HTMLElement>('span');
       if (next && label) label.textContent = next;
+      if (btn.dataset.setTab === 'island') {
+        const count = btn.querySelector<HTMLElement>('.bzhm-set-count');
+        if (count) count.textContent = String(2 + this.islandApps().length);
+      }
       if (btn.dataset.setTab === 'entries') {
         const count = btn.querySelector<HTMLElement>('.bzhm-set-count');
-        if (count) count.textContent = String(this.plugin.registry.all().length);
+        if (count) count.textContent = String(this.plugin.orderedEntries().length);
       }
       if (btn.dataset.setTab === 'copies') {
         const count = btn.querySelector<HTMLElement>('.bzhm-set-count');
         if (count) count.textContent = String(this.plugin.copies.size);
+      }
+      if (btn.dataset.setTab === 'workbench') {
+        const count = btn.querySelector<HTMLElement>('.bzhm-set-count');
+        if (count) count.textContent = String(this.wbBridge()?.config().items.length ?? 0);
       }
     });
     const close = layer.querySelector<HTMLElement>('.bzhm-mdl-x');

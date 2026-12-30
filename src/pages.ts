@@ -1,11 +1,10 @@
 /* ============================================================
- * bz home · 设置页里的关于 / 更新日志 / 路线图 / 支持作者
+ * bz home · 设置页里的关于 / 支持作者；更新日志独立弹窗正文
  *
- * 这些页面不再各自弹窗：全部渲染进设置层的 `.bzhm-set-pane`，由
- * PaperOverlay 负责事件与重绘。版式沿用 bz / bz Reader 的同一套纸感令牌，
- * 只把「弹窗壳」换成「页」。
+ * 关于与支持作者渲染进设置层的 `.bzhm-set-pane`；更新日志不再内嵌，
+ * 由 changelog-modal.ts 挂在独立的纸感弹层里（桌面与移动端同构）。
  * ============================================================ */
-import { brandHtml, iconHtml } from './panel';
+import { iconHtml } from './panel';
 import { RELEASES, type Release } from './releases';
 import { currentPatrons, patronsStatus, type Patron } from './data/patrons';
 import { formatRewardDate } from './data/reward';
@@ -13,16 +12,20 @@ import { hasUpdate } from './data/plugin-update';
 import { locale, t } from './i18n';
 import { REWARD_CODE } from './reward-code';
 
-export type AboutView = 'home' | 'log' | 'support';
+export type AboutView = 'home' | 'support';
 
 export interface AboutState {
   version: string;
   view: AboutView;
-  logIndex: number;
   latest: string;
   checking: boolean;
   checkedAt: number;
   failed?: boolean;
+}
+
+export interface ChangelogState {
+  version: string;
+  logIndex: number;
 }
 
 export interface PageLinks {
@@ -48,21 +51,13 @@ const IC = {
     '<path d="M10 2.9a7.1 7.1 0 0 0-2.24 13.84c.35.06.48-.15.48-.34v-1.2c-1.97.43-2.39-.95-2.39-.95-.32-.82-.79-1.04-.79-1.04-.65-.44.05-.43.05-.43.72.05 1.1.74 1.1.74.64 1.1 1.68.78 2.09.6.06-.47.25-.78.45-.96-1.57-.18-3.22-.79-3.22-3.5 0-.78.28-1.41.74-1.91-.08-.18-.32-.9.07-1.88 0 0 .6-.19 1.96.73a6.8 6.8 0 0 1 3.6 0c1.36-.92 1.96-.73 1.96-.73.39.98.15 1.7.07 1.88.46.5.74 1.13.74 1.91 0 2.72-1.66 3.32-3.24 3.5.26.22.49.66.49 1.33v1.98c0 .19.13.4.49.34A7.1 7.1 0 0 0 10 2.9Z"/>',
   video: '<rect x="3.2" y="4.6" width="13.6" height="10.8" rx="2.2"/><path d="M8.3 7.7l4.4 2.3-4.4 2.3Z"/>',
   heart: '<path d="M10 16.1S3.6 12.4 3.6 7.9A3.4 3.4 0 0 1 10 6a3.4 3.4 0 0 1 6.4 1.9c0 4.5-6.4 8.2-6.4 8.2Z"/>',
-  spark: '<path d="M10 3v3M10 14v3M3 10h3M14 10h3M5 5l2 2M13 13l2 2M15 5l-2 2M7 13l-2 2"/>',
-  chat: '<path d="M3.4 5.6a2 2 0 0 1 2-2h9.2a2 2 0 0 1 2 2v5.2a2 2 0 0 1-2 2H9l-3.4 3v-3H5.4a2 2 0 0 1-2-2Z"/>',
+  ext: '<path d="M8 5H5.2A1.2 1.2 0 0 0 4 6.2v8.6A1.2 1.2 0 0 0 5.2 16h8.6a1.2 1.2 0 0 0 1.2-1.2V12"/><path d="M10.5 4.5h5v5M15.2 4.8l-6 6"/>',
+  note: '<rect x="4" y="3.8" width="12" height="12.4" rx="2"/><path d="M7 8h6M7 11.2h4.2"/>',
+  play: '<circle cx="10" cy="10" r="6.2"/><path d="M8.4 7.4l4.6 2.6-4.6 2.6Z"/>',
 };
 
 function svg(path: string, size = 14): string {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-}
-
-function fmtTime(ts: number): string {
-  if (!ts) return t('还没查过');
-  const d = new Date(ts);
-  const p = (n: number): string => String(n).padStart(2, '0');
-  return locale() === 'en'
-    ? `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-    : `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 }
 
 function releaseCount(r: Release): number {
@@ -76,8 +71,6 @@ function noteText(note: { zh: string; en: string }): string {
 /* ---------------- 关于 ---------------- */
 
 export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
-  const patronCount = currentPatrons().length;
-  const logCount = RELEASES.length;
   const canUpdate = Boolean(s.latest && hasUpdate(s.version, s.latest));
   const updateLine = s.failed && !s.checking
     ? t('这次没查到，稍后再试')
@@ -88,52 +81,44 @@ export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
         : s.latest === s.version
           ? t('已是最新版本')
           : t('本地版本比线上新');
-
-  return `<div class="bzhm-pg bzhm-pg-about">
-    <div class="bzhm-pg-brand">
-      <span class="bzhm-pg-logo">${brandHtml(26)}</span>
-      <div class="bzhm-pg-id">
-        <b>bz home</b>
-        <span>${t('v{version} · 可停靠的入口面板', { version: s.version })}</span>
+  const ok = !s.checking && !s.failed && s.latest === s.version;
+  const link = (icon: string, color: string, label: string, attrs: string): string =>
+    `<button type="button" class="bzhm-linkrow" ${attrs}>
+      <span class="bzhm-itile bzhm-itile--sm" style="--dc:${color}">${icon}</span>
+      <b>${label}</b>${iconHtml('chevRight', 13)}
+    </button>`;
+  return `<div class="bzhm-about2">
+    <section class="bzhm-about-hero2">
+      <div class="bzhm-about-top2">
+        <span class="bzhm-seal bzhm-seal--lg">bz</span>
+        <div>
+          <div class="bzhm-about-name2">bz home <span class="bzhm-about-ver2">v${esc(s.version)}</span></div>
+          <div class="bzhm-about-desc2">${t('可停靠的超级首页，纸感、轻巧。')}</div>
+        </div>
       </div>
-      <div class="bzhm-pg-exits">
-        <button type="button" class="bzhm-pg-exit" data-ext="github" title="${t('GitHub 仓库')}" aria-label="${t('GitHub 仓库')}">${svg(IC.github, 15)}</button>
-        <button type="button" class="bzhm-pg-exit" data-ext="video" title="${t('视频教程')}" aria-label="${t('视频教程')}">${svg(IC.video, 15)}</button>
-        <button type="button" class="bzhm-pg-exit" data-copy-qq title="${t('复制 QQ 群号')}" aria-label="${t('复制 QQ 群号')}">${svg(IC.chat, 15)}</button>
-        <button type="button" class="bzhm-pg-exit bzhm-pg-exit--heart" data-abt-go="support" title="${t('支持作者')}" aria-label="${t('支持作者')}">${svg(IC.heart, 15)}</button>
-      </div>
-    </div>
-    <div class="bzhm-pg-cells">
-      <button type="button" class="bzhm-pg-cell" data-abt-go="log">
-        <span class="bzhm-pg-cell-ic bzhm-pg-cell-ic--spark">${svg(IC.spark, 16)}</span>
-        <span class="bzhm-pg-cell-t"><b>${t('更新日志')}</b></span>
-        <span class="bzhm-pg-cell-n">${logCount}</span>
-        <span class="bzhm-pg-cell-go">${iconHtml('chevRight', 12)}</span>
-      </button>
-      <button type="button" class="bzhm-pg-cell" data-abt-go="support">
-        <span class="bzhm-pg-cell-ic bzhm-pg-cell-ic--heart">${svg(IC.heart, 16)}</span>
-        <span class="bzhm-pg-cell-t"><b>${t('支持作者')}</b></span>
-        <span class="bzhm-pg-cell-n">${patronCount || ''}</span>
-        <span class="bzhm-pg-cell-go">${iconHtml('chevRight', 12)}</span>
-      </button>
-    </div>
-    <div class="bzhm-pg-group">
-      <h5>${t('版本')}</h5>
-      <div class="bzhm-set-row"><div class="bzhm-set-l"><b>${t('当前版本')}</b><span>v${esc(s.version)}</span></div>
-        ${canUpdate ? `<span class="bzhm-set-pill">${t('可更新')}</span>` : ''}</div>
-      <div class="bzhm-set-row"><div class="bzhm-set-l"><b>${t('检查更新')}</b><span data-upd-line>${
-        s.checking ? t('正在检查…') : esc(updateLine)
-      }</span></div>
+      <div class="bzhm-about-acts2">
+        <span class="bzhm-about-status2${ok ? ' is-ok' : ''}" data-upd-line>${
+          s.checking ? t('正在检查…') : esc(updateLine)
+        }</span>
         <button type="button" class="bzhm-mdl-btn" data-upd-check${s.checking ? ' disabled' : ''}>${
-          s.checking ? t('检查中…') : t('立即检查')
-        }</button></div>
-      <div class="bzhm-set-row"><div class="bzhm-set-l"><b>${t('上次检查')}</b><span>${esc(fmtTime(s.checkedAt))}</span></div>
-        <span class="bzhm-set-pill">${t('24 小时一次')}</span></div>
+          s.checking ? t('检查中…') : t('检查更新')
+        }</button>
+      </div>
+    </section>
+    <div class="bzhm-set-group">
+      <h5>${t('链接')}</h5>
+      <div class="bzhm-set-card bzhm-set-card--pad bzhm-about-links2">
+        ${link(svg(IC.ext, 14), '#4E4A41', t('开源仓库'), 'data-ext="github"')}
+        ${link(svg(IC.note, 14), '#6E56CF', t('更新日志'), 'data-changelog-open')}
+        ${link(svg(IC.play, 14), '#D98A1F', t('视频教程'), 'data-ext="video"')}
+        ${link(svg(IC.heart, 14), '#C74A2C', t('赞助支持'), 'data-abt-go="support"')}
+      </div>
     </div>
+    <div class="bzhm-about-foot2">BZ HOME · MADE FOR OBSIDIAN</div>
   </div>`;
 }
 
-/* ---------------- 更新日志 ---------------- */
+/* ---------------- 更新日志（独立弹窗正文） ---------------- */
 
 const GROUP_META: Array<{ key: 'add' | 'imp' | 'fix'; cls: string }> = [
   { key: 'add', cls: 'add' },
@@ -159,9 +144,10 @@ function releaseBody(r: Release): string {
   return groups || `<div class="bzhm-chgn-empty">${t('这个版本没有记录。')}</div>`;
 }
 
-function changelogHTML(s: AboutState, links: PageLinks): string {
+/** 独立更新日志弹窗内部：左版本栏 + 右正文 + 右上关闭 */
+export function changelogHTML(s: ChangelogState, links: PageLinks): string {
   const active = Math.min(Math.max(0, s.logIndex), RELEASES.length - 1);
-  const r = RELEASES[active];
+  const r = RELEASES[active] ?? RELEASES[0];
   const patronCount = currentPatrons().length;
   return `<aside class="bzhm-chgn-rail">
       <div class="bzhm-chgn-rail-hd"><b>bz home</b><span>CHANGELOG</span></div>
@@ -175,6 +161,7 @@ function changelogHTML(s: AboutState, links: PageLinks): string {
       <div class="bzhm-chgn-rail-ft">${t('bz home · {n} 个版本', { n: RELEASES.length })}</div>
     </aside>
     <div class="bzhm-chgn-main">
+      <button type="button" class="bzhm-chgn-close" data-chgn-close aria-label="${t('关闭')}">${iconHtml('x', 16)}</button>
       <div class="bzhm-chgn-hd">
         <div class="bzhm-chgn-eyebrow">RELEASE NOTES</div>
         <h3 class="bzhm-chgn-ver">v${esc(r.version)}<small>${r.version === s.version ? t('当前') : esc(formatRewardDate(r.date))}</small></h3>
@@ -184,19 +171,13 @@ function changelogHTML(s: AboutState, links: PageLinks): string {
       <div class="bzhm-chgn-ft">
         <button type="button" class="bzhm-chgn-link" data-ext="github" aria-label="${t('GitHub 仓库')}" title="${t('GitHub 仓库')}">${svg(IC.github, 15)}</button>
         <button type="button" class="bzhm-chgn-link" data-ext="video" aria-label="${t('视频教程')}" title="${t('视频教程')}">${svg(IC.video, 15)}</button>
-        <button type="button" class="bzhm-chgn-support" data-abt-go="support">${svg(IC.heart, 14)}${t('支持作者')}<span class="bzhm-chgn-count">${patronCount > 99 ? '99+' : patronCount || ''}</span></button>
-      </div>`;
+        <button type="button" class="bzhm-chgn-support" data-chgn-support>${svg(IC.heart, 14)}${t('支持作者')}<span class="bzhm-chgn-count">${patronCount > 99 ? '99+' : patronCount || ''}</span></button>
+      </div>
+    </div>`;
 }
 
-/* ---------------- 日志页外壳 ---------------- */
-
-export function logHTML(s: AboutState, links: PageLinks): string {
-  return `<div class="bzhm-pg bzhm-pg-log">
-    <div class="bzhm-pg-nav">
-      <button type="button" class="bzhm-pg-back" data-abt-back>${iconHtml('chevLeft', 13)}${t('关于')}</button>
-    </div>
-    <div class="bzhm-pg-body bzhm-pg-body--chgn bzhm-noscroll"><div class="bzhm-pg-chgn">${changelogHTML(s, links)}</div></div>
-  </div>`;
+export function changelogModalHTML(s: ChangelogState, links: PageLinks): string {
+  return `<section class="bzhm-chgn-card" role="dialog" aria-modal="true" aria-label="${t('更新日志')}">${changelogHTML(s, links)}</section>`;
 }
 
 /* ---------------- 支持作者 ---------------- */
@@ -259,7 +240,6 @@ export function supportHTML(links: PageLinks): string {
 }
 
 export function aboutPageHTML(s: AboutState, links: PageLinks): string {
-  if (s.view === 'log') return logHTML(s, links);
   if (s.view === 'support') return supportHTML(links);
   return aboutHomeHTML(s, links);
 }
