@@ -15,6 +15,14 @@ import type { Domain, WorkbenchConfig, WorkbenchEntitlement } from '../src/workb
 
 type CompanionStatus = 'ok' | 'disabled' | 'missing';
 
+interface ConfirmCall {
+  title: string;
+  body: string;
+  cta: string;
+  danger?: boolean;
+  onConfirm: () => void;
+}
+
 function makeBridge(
   initial: WorkbenchConfig,
   opts: {
@@ -26,6 +34,8 @@ function makeBridge(
   const onChange = vi.fn((next: WorkbenchConfig) => { cfg = next; });
   const openInstallGuide = vi.fn();
   const toast = vi.fn();
+  const confirms: ConfirmCall[] = [];
+  const confirmReplace = vi.fn((call: ConfirmCall) => { confirms.push(call); });
   const service = new WorkbenchService({ app: null, entitlement: opts.entitlement ?? unlockedEntitlement(), toast });
   const bridge: WorkbenchBridge = {
     config: () => cfg,
@@ -34,8 +44,9 @@ function makeBridge(
     toast,
     companionStatus: opts.companionStatus ?? (() => 'ok'),
     openInstallGuide,
+    confirmReplace,
   };
-  return { bridge, service, onChange, openInstallGuide, toast, getCfg: () => cfg };
+  return { bridge, service, onChange, openInstallGuide, toast, confirms, confirmReplace, getCfg: () => cfg };
 }
 
 const click = (el: Element): void => {
@@ -132,11 +143,12 @@ describe('工作台首次引导与方案切换', () => {
     expect(rootStrip.textContent).toBe('');
   });
 
-  it('点内置方案卡直接套用并标记已完成引导', () => {
-    const { bridge, onChange, getCfg } = makeBridge(freshWorkbench());
+  it('首次引导点内置方案卡不弹确认，直接套用并标记已完成引导', () => {
+    const { bridge, onChange, getCfg, confirms } = makeBridge(freshWorkbench());
     mount(host, bridge);
     const target = LAYOUT_PRESETS.find((p) => p.id === 'focus')!;
     click(host.querySelector<HTMLElement>('.bzhm-wb-preset-card[data-wb-start="focus"]')!);
+    expect(confirms).toHaveLength(0);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(getCfg().onboarded).toBe(true);
     expect(getCfg().items.map((x) => x.id)).toEqual(target.items.map((x) => x.id));
@@ -169,7 +181,7 @@ describe('工作台首次引导与方案切换', () => {
   it('已有用户的空工作台显示空态与方案卡，可直接套用或从组件库添加', () => {
     const cfg = normalizeWorkbench({ items: [] });
     expect(cfg.onboarded).toBe(true);
-    const { bridge, onChange, getCfg } = makeBridge(cfg);
+    const { bridge, onChange, getCfg, confirms } = makeBridge(cfg);
     mount(host, bridge);
     const empty = host.querySelector('.bzhm-wb-empty')!;
     expect(empty).toBeTruthy();
@@ -179,6 +191,7 @@ describe('工作台首次引导与方案切换', () => {
     expect(empty.querySelector('.bzhm-wb-empty-ft [data-wb-start="starter"]')?.textContent).toBe('用「起步」方案开始');
     expect(empty.querySelector('[data-pick-open]')?.textContent).toBe('从组件库添加');
     click(host.querySelector<HTMLElement>('.bzhm-wb-preset-card[data-wb-start="light"]')!);
+    expect(confirms).toHaveLength(0);
     expect(getCfg().items.length).toBe(LAYOUT_PRESETS.find((p) => p.id === 'light')!.items.length);
     expect(onChange).toHaveBeenCalled();
   });
@@ -190,16 +203,93 @@ describe('工作台首次引导与方案切换', () => {
     expect(document.querySelector('.bzhm-wb-pick-layer')).toBeTruthy();
   });
 
-  it('顶部方案入口可随时打开切换弹层并套用', () => {
-    const { bridge, getCfg } = makeBridge(normalizeWorkbench({}));
+  it('顶部方案入口点另一套方案先二次确认：取消不动，确认后才替换', () => {
+    const { bridge, getCfg, onChange, confirms } = makeBridge(normalizeWorkbench({}));
     const view = mount(host, bridge);
     view.openPresets();
     const layer = document.querySelector<HTMLElement>('.bzhm-wb-presets-layer')!;
     expect(layer).toBeTruthy();
     expect(layer.querySelectorAll('[data-wb-start]').length).toBe(LAYOUT_PRESETS.length);
+    const exam = LAYOUT_PRESETS.find((p) => p.id === 'exam')!;
+    const before = getCfg().items.map((x) => x.id);
+
+    // 点另一套：先关弹层并弹确认，配置不动
     click(layer.querySelector<HTMLElement>('[data-wb-start="exam"]')!);
-    expect(getCfg().items.map((x) => x.id)).toEqual(LAYOUT_PRESETS.find((p) => p.id === 'exam')!.items.map((x) => x.id));
     expect(document.querySelector('.bzhm-wb-presets-layer')).toBeNull();
+    expect(confirms).toHaveLength(1);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(getCfg().items.map((x) => x.id)).toEqual(before);
+    expect(confirms[0].title).toBe('替换当前布局？');
+    expect(confirms[0].cta).toBe('替换布局');
+    expect(confirms[0].danger).toBe(true);
+    expect(confirms[0].body).toContain(exam.name);
+    expect(confirms[0].body).toContain(`${exam.items.length} 个组件`);
+    expect(confirms[0].body).toContain(`${before.length} 个组件`);
+    expect(confirms[0].body).toContain('当前排列不会保留');
+
+    // 取消：不调 onConfirm，配置原样
+    expect(getCfg().items.map((x) => x.id)).toEqual(before);
+
+    // 再点并确认：按最新配置套用目标方案
+    view.openPresets();
+    click(document.querySelector<HTMLElement>('.bzhm-wb-presets-layer [data-wb-start="exam"]')!);
+    expect(confirms).toHaveLength(2);
+    confirms[1].onConfirm();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(getCfg().items.map((x) => x.id)).toEqual(exam.items.map((x) => x.id));
+    expect(getCfg().onboarded).toBe(true);
+  });
+
+  it('点当前已匹配的方案不弹确认也不提交，直接关掉弹层', () => {
+    const { bridge, onChange, confirms } = makeBridge(normalizeWorkbench({}));
+    const view = mount(host, bridge);
+    view.openPresets();
+    click(document.querySelector<HTMLElement>('.bzhm-wb-presets-layer [data-wb-start="classic"]')!);
+    expect(confirms).toHaveLength(0);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(document.querySelector('.bzhm-wb-presets-layer')).toBeNull();
+  });
+
+  it('方案顺序相同但尺寸被改过，点那套方案仍会变化，也要弹确认', () => {
+    const cfg = normalizeWorkbench({});
+    cfg.items = cfg.items.map((it, i) => (i === 0 ? { ...it, w: it.w + 1 } : it));
+    const { bridge, onChange, confirms, getCfg } = makeBridge(cfg);
+    const view = mount(host, bridge);
+    view.openPresets();
+    click(document.querySelector<HTMLElement>('.bzhm-wb-presets-layer [data-wb-start="classic"]')!);
+    expect(confirms).toHaveLength(1);
+    expect(onChange).not.toHaveBeenCalled();
+    confirms[0].onConfirm();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const classic = LAYOUT_PRESETS.find((p) => p.id === 'classic')!;
+    const def = getCfg().items[0];
+    expect(getCfg().items.map((x) => x.id)).toEqual(classic.items.map((x) => x.id));
+    expect(def.w).not.toBe(cfg.items[0].w);
+  });
+
+  it('确认时按最新配置重算：确认前配置已变，确认后仍以最新为底套用', () => {
+    const { bridge, onChange, confirms, getCfg } = makeBridge(normalizeWorkbench({}));
+    const view = mount(host, bridge);
+    view.openPresets();
+    click(document.querySelector<HTMLElement>('.bzhm-wb-presets-layer [data-wb-start="focus"]')!);
+    // 对话框挂着期间宿主配置更新（例如别的副本 / 设置层改动）
+    const live = cloneWorkbench(getCfg());
+    live.widgetSettings = { 'home-clock': { seconds: false } };
+    view.setConfig(live);
+    confirms[0].onConfirm();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(getCfg().widgetSettings).toEqual({ 'home-clock': { seconds: false } });
+    expect(getCfg().items.map((x) => x.id)).toEqual(LAYOUT_PRESETS.find((p) => p.id === 'focus')!.items.map((x) => x.id));
+  });
+
+  it('宿主没接确认能力时退回直接套用', () => {
+    const { bridge, getCfg, onChange } = makeBridge(normalizeWorkbench({}));
+    bridge.confirmReplace = undefined;
+    const view = mount(host, bridge);
+    view.openPresets();
+    click(document.querySelector<HTMLElement>('.bzhm-wb-presets-layer [data-wb-start="light"]')!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(getCfg().items.map((x) => x.id)).toEqual(LAYOUT_PRESETS.find((p) => p.id === 'light')!.items.map((x) => x.id));
   });
 });
 
@@ -373,12 +463,19 @@ describe('工作台空态：部分缺口 / 整套被挡 / 读取失败 / 组件�
     expect(openInstallGuide).toHaveBeenCalledWith('reader', { openIfReady: false });
   });
 
-  it('整套被挡时点「换个方案」打开方案弹层', () => {
+  it('整套被挡时点「换个方案」打开方案弹层，点另一套同样先二次确认', () => {
     const cfg = normalizeWorkbench({ items: [{ id: 'reader-continue' }] });
-    const { bridge } = makeBridge(cfg, { companionStatus: (d) => (d === 'reader' ? 'missing' : 'ok') });
+    const { bridge, onChange, confirms } = makeBridge(cfg, { companionStatus: (d) => (d === 'reader' ? 'missing' : 'ok') });
     mount(host, bridge);
     click(host.querySelector<HTMLElement>('.bzhm-wb-blocked [data-wb-presets-open]')!);
-    expect(document.querySelector('.bzhm-wb-presets-layer')).toBeTruthy();
+    const layer = document.querySelector<HTMLElement>('.bzhm-wb-presets-layer');
+    expect(layer).toBeTruthy();
+    click(layer!.querySelector<HTMLElement>('[data-wb-start="starter"]')!);
+    expect(document.querySelector('.bzhm-wb-presets-layer')).toBeNull();
+    expect(confirms).toHaveLength(1);
+    expect(onChange).not.toHaveBeenCalled();
+    confirms[0].onConfirm();
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it('单个数据域读取失败：该域卡片显示「读取失败」+ message，点重试重新拉快照', async () => {

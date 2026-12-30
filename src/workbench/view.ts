@@ -26,7 +26,9 @@ import {
   effCols,
   effSpan,
   growItem,
+  itemsEqual,
   LAYOUT_PRESETS,
+  layoutPreset,
   MAX_ITEMS,
   MAX_W,
   moveItem,
@@ -41,6 +43,7 @@ import { LOCK_PLUGIN_NAME, isWidgetLocked } from './entitlement';
 import type { WorkbenchService } from './service';
 import { DOMAIN_CHANGE_EVENT } from './links';
 import { setHtml } from '../ui/dom';
+import { t } from '../i18n';
 
 /** 组件所属域对应配套插件的落位状态；home 域恒为 ok */
 export type CompanionStatus = 'ok' | 'disabled' | 'missing';
@@ -62,6 +65,8 @@ export interface WorkbenchBridge {
   companionStatus?(domain: Domain): CompanionStatus;
   /** 缺插件 / 未启用 / 付费锁的引导动作；openIfReady = 已就绪时改为打开对方主面板 */
   openInstallGuide?(domain: Domain, opts?: { openIfReady?: boolean }): void;
+  /** 套用方案覆盖当前布局前的纸感二次确认；缺省时直接套用（未接确认能力的宿主） */
+  confirmReplace?(opts: { title: string; body: string; cta: string; danger?: boolean; onConfirm: () => void }): void;
 }
 
 interface MountedWidget {
@@ -1613,13 +1618,42 @@ export class WorkbenchView {
     document.body.appendChild(layer);
     this.presetsLayer = layer;
     layer.addEventListener('click', (e) => {
-      const t = e.target as HTMLElement;
-      if (t.closest('[data-wb-presets-close]')) { this.closePresets(); return; }
-      const start = t.closest<HTMLElement>('[data-wb-start]');
+      const t2 = e.target as HTMLElement;
+      if (t2.closest('[data-wb-presets-close]')) { this.closePresets(); return; }
+      const start = t2.closest<HTMLElement>('[data-wb-start]');
       if (!start) return;
-      const next = applyPreset(this.cfg, start.dataset.wbStart || '');
       this.closePresets();
-      if (next !== this.cfg) this.commit(next);
+      this.pickPreset(start.dataset.wbStart || '');
+    });
+  }
+
+  /**
+   * 方案弹层里点中一套方案：当前已有布置时先二次确认，确认后才替换；
+   * 与当前完全一致时什么都不做。首次引导 / 空工作台没有可丢的排列，直接套用。
+   */
+  private pickPreset(presetId: string): void {
+    const preset = layoutPreset(presetId);
+    if (!preset) return;
+    const next = applyPreset(this.cfg, presetId);
+    if (next === this.cfg || itemsEqual(this.cfg.items, next.items)) return;
+    const apply = (): void => {
+      const live = applyPreset(this.cfg, presetId);
+      if (live !== this.cfg && !itemsEqual(this.cfg.items, live.items)) this.commit(live);
+    };
+    if (!this.cfg.onboarded || !this.cfg.items.length || !this.bridge.confirmReplace) {
+      apply();
+      return;
+    }
+    this.bridge.confirmReplace({
+      title: t('替换当前布局？'),
+      body: t('「{name}」会用 {n} 个组件替换当前 {m} 个组件的排列，当前排列不会保留。', {
+        name: preset.name,
+        n: next.items.length,
+        m: this.cfg.items.length,
+      }),
+      cta: t('替换布局'),
+      danger: true,
+      onConfirm: apply,
     });
   }
 

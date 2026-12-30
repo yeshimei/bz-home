@@ -1270,6 +1270,9 @@ export default class BzHomePlugin extends Plugin {
       openInstallGuide: (domain, opts) => {
         void this.openWorkbenchGuide(domain, !!opts?.openIfReady);
       },
+      confirmReplace: (opts) => {
+        new ConfirmModal(this.app, opts).open();
+      },
     };
     const panel = new Panel({
       entries: () => this.entriesFor(copy.id),
