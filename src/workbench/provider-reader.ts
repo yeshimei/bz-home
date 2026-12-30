@@ -38,6 +38,7 @@ interface AppPlugins {
 interface VaultAdapter {
   exists?: (path: string) => Promise<boolean>;
   read?: (path: string) => Promise<unknown>;
+  getResourcePath?: (path: string) => string;
 }
 
 interface AppVault {
@@ -126,6 +127,18 @@ async function readJsonFile(app: AppInternals, path: string): Promise<unknown> {
 
 /* ---------------- 缺省快照 ---------------- */
 
+/** meta.coverPath（vault 相对路径）→ 可放进 <img src> 的资源地址；没有或解析失败返回 undefined */
+function coverUrlOf(app: AppInternals, coverPath: unknown): string | undefined {
+  const path = str(coverPath);
+  if (!path) return undefined;
+  try {
+    const url = app.vault?.adapter?.getResourcePath?.(path);
+    return typeof url === 'string' && url ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 空快照：所有计数给零值、列表给空数组，status / message 由调用方定 */
 export function emptyReaderSnap(status: SourceStatus = 'empty', message?: string): ReaderSnap {
   return {
@@ -157,7 +170,7 @@ interface MappedBook extends ReaderBook {
   _bookmarks: ReaderBookmark[];
 }
 
-function mapBook(raw: unknown, todayKey: string, days: Record<string, number>): MappedBook | null {
+function mapBook(raw: unknown, todayKey: string, days: Record<string, number>, app: AppInternals): MappedBook | null {
   const b = obj(raw);
   if (!b) return null;
   const meta = obj(b.meta);
@@ -171,6 +184,7 @@ function mapBook(raw: unknown, todayKey: string, days: Record<string, number>): 
   const pathName = vaultPath.split('/').pop()?.replace(/\.[^.]+$/, '') ?? '';
   const title = str(meta?.title) || pathName || '未命名';
   const author = str(meta?.author);
+  const cover = coverUrlOf(app, meta?.coverPath);
   const percent = num(position?.percent);
   const progress = Math.min(100, Math.max(0, Math.round(percent * 100)));
 
@@ -224,6 +238,7 @@ function mapBook(raw: unknown, todayKey: string, days: Record<string, number>): 
     short: clip(title, 12),
     author,
     progress,
+    cover,
     minutesToday: Math.round(secondsToday / 60),
     lastReadAt: lastRead || undefined,
     _minutesToday: secondsToday / 60,
@@ -320,7 +335,7 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
     let allSec = 0;
     let finished = 0;
     for (const rawBook of rawBooks) {
-      const mapped = mapBook(rawBook, todayKey, days);
+      const mapped = mapBook(rawBook, todayKey, days, app);
       if (!mapped) continue;
       books.push(mapped);
       const reading = obj(obj(rawBook)?.reading);
@@ -383,6 +398,7 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
       short: b.short,
       author: b.author,
       progress: b.progress,
+      cover: b.cover,
       minutesToday: b.minutesToday,
       lastReadAt: b.lastReadAt,
     }));
@@ -395,6 +411,7 @@ export async function loadReader(deps: ProviderDeps): Promise<ReaderSnap> {
         short: current.short,
         author: current.author,
         progress: current.progress,
+        cover: current.cover,
         minutesToday: current.minutesToday,
         lastReadAt: current.lastReadAt,
       },

@@ -84,6 +84,17 @@ function closestAction(ev: Event): Element | null {
   return target?.closest('[data-action]') ?? null;
 }
 
+/** 封面图加载失败（封面缓存被清 / 同步冲突 / 路径失效）→ 撤掉图，回退成书名色块 */
+function bindCoverFallback(root: HTMLElement): void {
+  for (const img of Array.from(root.querySelectorAll<HTMLImageElement>('img.bzhm-wb-reader-cover-img'))) {
+    img.addEventListener('error', () => {
+      const host = img.closest('.has-cover');
+      img.remove();
+      host?.classList.remove('has-cover');
+    });
+  }
+}
+
 /* ---------------- 设置读取与排序 ---------------- */
 
 function settingStr(ctx: WidgetContext, key: string, fallback: string): string {
@@ -126,6 +137,7 @@ function mountContinue(ctx: WidgetContext): void {
   }
 
   const coverColor = book.color ?? 'var(--wb-c-reader)';
+  const cover = book.cover ?? '';
   const progress = Math.round(book.progress);
 
   const root = createDiv();
@@ -133,7 +145,8 @@ function mountContinue(ctx: WidgetContext): void {
   setHtml(
     root,
     `<div class="bzhm-wb-reader-row">` +
-      `<div class="bzhm-wb-reader-cover" style="--cover:${coverColor}">` +
+      `<div class="bzhm-wb-reader-cover${cover ? ' has-cover' : ''}" style="--cover:${coverColor}">` +
+        (cover ? `<img class="bzhm-wb-reader-cover-img" src="${ctx.esc(cover)}" alt="" draggable="false">` : '') +
         `<span class="bzhm-wb-reader-cover-t">${ctx.esc(book.title)}</span>` +
         `<span class="bzhm-wb-reader-cover-p">${progress}%</span>` +
       `</div>` +
@@ -170,6 +183,7 @@ function mountContinue(ctx: WidgetContext): void {
     }
   });
   ctx.el.replaceChildren(root);
+  bindCoverFallback(root);
 }
 
 /* ---------------- 2. 今日阅读 ---------------- */
@@ -221,12 +235,13 @@ function mountShelf(ctx: WidgetContext): void {
   const root = createDiv();
   root.className = 'bzhm-wb-reader-shelf';
   for (const b of ordered.slice(0, 8)) {
-    const item = createDiv({ cls: 'bzhm-wb-reader-shelf-item' + (b.id === currentId ? ' active' : '') });
+    const item = createDiv({ cls: 'bzhm-wb-reader-shelf-item' + (b.id === currentId ? ' active' : '') + (b.cover ? ' has-cover' : '') });
     item.dataset.id = b.id;
     item.style.setProperty('--cover', b.color ?? 'var(--wb-c-reader)');
     setHtml(
       item,
-      `<span class="bzhm-wb-reader-cover-t">${ctx.esc(b.short || b.title)}</span>` +
+      (b.cover ? `<img class="bzhm-wb-reader-cover-img" src="${ctx.esc(b.cover)}" alt="" draggable="false">` : '') +
+        `<span class="bzhm-wb-reader-cover-t">${ctx.esc(b.short || b.title)}</span>` +
         `<span class="bzhm-wb-reader-cover-p">${Math.round(b.progress)}%</span>`,
     );
     root.appendChild(item);
@@ -242,6 +257,7 @@ function mountShelf(ctx: WidgetContext): void {
     });
   });
   ctx.el.replaceChildren(root);
+  bindCoverFallback(root);
 }
 
 /* ---------------- 4. 划线摘录 ---------------- */

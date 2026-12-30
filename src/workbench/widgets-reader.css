@@ -161,6 +161,7 @@ button.bzhm-wb-reader-iconbtn {
 
 .bzhm-wb-reader-cover {
   --cover: var(--wb-c-reader);
+  position: relative;
   box-sizing: border-box;
   width: 76px;
   aspect-ratio: 3 / 4;
@@ -175,6 +176,40 @@ button.bzhm-wb-reader-iconbtn {
   min-height: 0;
   overflow: hidden;
   flex: none;
+}
+
+.bzhm-wb-reader-cover.has-cover {
+  padding: 0;
+  background: var(--wb-bg2);
+  border-color: var(--wb-line);
+}
+
+.bzhm-wb-reader-cover-img {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+
+.bzhm-wb-reader-cover.has-cover .bzhm-wb-reader-cover-t {
+  display: none;
+}
+
+.bzhm-wb-reader-cover.has-cover .bzhm-wb-reader-cover-p {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  z-index: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 52%);
+  color: #fff;
+  font-size: 9px;
 }
 
 .bzhm-wb-reader-cover-t {
@@ -318,6 +353,7 @@ button.bzhm-wb-reader-iconbtn {
 }
 
 .bzhm-wb-reader-shelf-item {
+  position: relative;
   box-sizing: border-box;
   min-height: 0;
   border-radius: 8px;
@@ -331,6 +367,28 @@ button.bzhm-wb-reader-iconbtn {
   overflow: hidden;
   cursor: pointer;
   transition: border-color 160ms, background 160ms;
+}
+
+.bzhm-wb-reader-shelf-item.has-cover {
+  padding: 0;
+  background: var(--wb-bg2);
+  border-color: var(--wb-line);
+}
+
+.bzhm-wb-reader-shelf-item.has-cover .bzhm-wb-reader-cover-t {
+  display: none;
+}
+
+.bzhm-wb-reader-shelf-item.has-cover .bzhm-wb-reader-cover-p {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  z-index: 1;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 52%);
+  color: #fff;
+  font-size: 9px;
 }
 
 .bzhm-wb-reader-shelf-item:hover {

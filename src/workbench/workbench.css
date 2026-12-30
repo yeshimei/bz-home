@@ -156,7 +156,7 @@ body.theme-dark .bzhm-panel--wb {
   user-select: none;
 }
 
-/* 编辑态：虚线框 + 常显手柄，统一在头部「编辑 / 完成」里切 */
+/* 编辑态：虚线框 + 手柄 / 菜单 / 缩放手柄只在编辑态出现，统一在头部「编辑 / 完成」里切 */
 .bzhm-wb.is-editing .bzhm-wb-card {
   border-style: dashed;
   border-color: var(--wb-line-strong);
@@ -165,10 +165,17 @@ body.theme-dark .bzhm-panel--wb {
 .bzhm-wb.is-editing .bzhm-wb-hd-handle {
   opacity: 1;
   color: var(--wb-accent2);
+  pointer-events: auto;
+}
+
+.bzhm-wb.is-editing .bzhm-wb-more {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .bzhm-wb.is-editing .bzhm-wb-rs {
   opacity: 0.75;
+  pointer-events: auto;
 }
 
 .bzhm-wb-hd {
@@ -191,10 +198,10 @@ body.theme-dark .bzhm-panel--wb {
   color: var(--wb-dim);
   cursor: grab;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--bzhm-dur-1, 120ms) ease, background var(--bzhm-dur-1, 120ms) ease, color var(--bzhm-dur-1, 120ms) ease;
 }
 
-.bzhm-wb-card:hover .bzhm-wb-hd-handle,
 .bzhm-wb-hd-handle:focus-visible {
   opacity: 1;
 }
@@ -260,10 +267,10 @@ button.bzhm-wb-more {
   cursor: pointer;
   box-shadow: none;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--bzhm-dur-1, 120ms) ease, background var(--bzhm-dur-1, 120ms) ease, color var(--bzhm-dur-1, 120ms) ease;
 }
 
-.bzhm-wb-card:hover .bzhm-wb-more,
 .bzhm-wb-more:focus-visible,
 .bzhm-wb-more[aria-expanded="true"] {
   opacity: 1;
@@ -321,12 +328,12 @@ button.bzhm-wb-preset-card {
   background: transparent;
   cursor: nwse-resize;
   opacity: 0;
+  pointer-events: none;
   box-shadow: none;
   transition: opacity var(--bzhm-dur-1, 120ms) ease;
 }
 
-.bzhm-wb-card:hover .bzhm-wb-rs { opacity: 0.55; }
-.bzhm-wb-rs:hover { opacity: 1; }
+.bzhm-wb.is-editing .bzhm-wb-rs:hover { opacity: 1; }
 
 .bzhm-wb-rs::before,
 .bzhm-wb-rs::after {
@@ -1311,6 +1318,8 @@ button.bzhm-wb-x {
 .bzhm-wb-expand-bd .bzhm-wb-reader-cover-t { font-size: 14px; }
 
 .bzhm-wb-expand-bd .bzhm-wb-reader-cover-p { font-size: 12px; }
+
+.bzhm-wb-expand-bd .bzhm-wb-reader-cover.has-cover { padding: 0; }
 
 .bzhm-wb-expand-bd .bzhm-wb-reader-title {
   display: -webkit-box;

@@ -29,12 +29,17 @@ interface MockApp {
     adapter: {
       exists: (p: string) => Promise<boolean>;
       read: (p: string) => Promise<string>;
+      getResourcePath?: (p: string) => string;
     };
   };
   commands: { executeCommandById: ReturnType<typeof vi.fn> };
 }
 
-function makeApp(files: Record<string, string> = {}, installed = false): MockApp {
+function makeApp(
+  files: Record<string, string> = {},
+  installed = false,
+  resourcePath: (p: string) => string = (p) => `app://res/${p}`,
+): MockApp {
   return {
     plugins: {
       plugins: installed ? { 'bz-reader': {} } : {},
@@ -45,6 +50,7 @@ function makeApp(files: Record<string, string> = {}, installed = false): MockApp
       adapter: {
         exists: async (p) => Object.prototype.hasOwnProperty.call(files, p),
         read: async (p) => files[p],
+        getResourcePath: resourcePath,
       },
     },
     commands: { executeCommandById: vi.fn(() => true) },
@@ -179,6 +185,30 @@ describe('loadReader 状态分支', () => {
     });
     expect(snap.bookmarks).toHaveLength(1);
     expect(snap.bookmarks[0]).toMatchObject({ chapter: '第 3 页', note: '存一下', pct: 60 });
+  });
+
+  it('书封：meta.coverPath 经 adapter.getResourcePath 解析进 book / shelf；缺封面不编造', async () => {
+    const withCover = sampleBook({ meta: { title: '有封面的书', coverPath: 'CONFIG/BZ READER/covers/a.jpg' } });
+    const noCover = sampleBook({ id: 'b2', meta: { title: '没封面的书' } });
+    const app = makeApp(
+      { 'bz-reader/storage/bz-reader.json': readerJson([withCover, noCover]) },
+      true,
+      (p) => `app://local/${p}`,
+    );
+    const snap = await loadReader(makeDeps(app));
+    expect(snap.status).toBe('ok');
+    expect(snap.shelf.find((b) => b.id === 'bvv9c8l')?.cover).toBe('app://local/CONFIG/BZ READER/covers/a.jpg');
+    expect(snap.shelf.find((b) => b.id === 'b2')?.cover).toBeUndefined();
+  });
+
+  it('coverPath 解析抛错 → 当没有封面，不炸', async () => {
+    const book = sampleBook({ meta: { title: '解析失败', coverPath: 'covers/x.jpg' } });
+    const app = makeApp({ 'bz-reader/storage/bz-reader.json': readerJson([book]) }, true, () => {
+      throw new Error('bad path');
+    });
+    const snap = await loadReader(makeDeps(app));
+    expect(snap.status).toBe('ok');
+    expect(snap.book?.cover).toBeUndefined();
   });
 
   it('读完本数与累计时长按真实会话统计', async () => {
@@ -537,6 +567,28 @@ describe('reader-continue', () => {
     click(el, '[data-action="next"]');
     expect(svc.act).toHaveBeenCalledWith('reader', 'next-chapter');
   });
+
+  it('有书封时渲染封面图（走 vault 资源地址）；没有封面仍是书名色块', () => {
+    const snap = okSnap();
+    snap.book = { ...snap.book!, cover: 'app://local/covers/a.jpg' };
+    snap.shelf = [{ ...snap.shelf[0], cover: 'app://local/covers/a.jpg' }];
+    const withCover = mount('reader-continue', snap);
+    const cover = withCover.el.querySelector('.bzhm-wb-reader-cover');
+    expect(cover?.classList.contains('has-cover')).toBe(true);
+    const img = cover?.querySelector<HTMLImageElement>('img.bzhm-wb-reader-cover-img');
+    expect(img?.getAttribute('src')).toBe('app://local/covers/a.jpg');
+    expect(img?.getAttribute('draggable')).toBe('false');
+
+    // 图片加载失败 → 撤掉图并退回书名色块
+    img!.dispatchEvent(new Event('error'));
+    expect(cover?.classList.contains('has-cover')).toBe(false);
+    expect(cover?.querySelector('img.bzhm-wb-reader-cover-img')).toBeNull();
+    expect(cover?.textContent).toContain('意象思维与中国古代科学');
+
+    const noCover = mount('reader-continue', okSnap());
+    expect(noCover.el.querySelector('.bzhm-wb-reader-cover')?.classList.contains('has-cover')).toBe(false);
+    expect(noCover.el.querySelector('img.bzhm-wb-reader-cover-img')).toBeNull();
+  });
 });
 
 describe('reader-continue 空态', () => {
@@ -565,6 +617,19 @@ describe('reader-shelf', () => {
     expect(el.querySelector('.bzhm-wb-reader-shelf-item')).toBeTruthy();
     click(el, '.bzhm-wb-reader-shelf-item');
     expect(svc.act).toHaveBeenCalledWith('reader', 'open-book', { id: 'bvv9c8l' });
+  });
+
+  it('书架条目有封面图时挂图；加载失败退回书名色块', () => {
+    const snap = okSnap();
+    snap.shelf = [{ ...snap.shelf[0], cover: 'app://local/covers/a.jpg' }];
+    const { el } = mount('reader-shelf', snap);
+    const item = el.querySelector('.bzhm-wb-reader-shelf-item')!;
+    expect(item.classList.contains('has-cover')).toBe(true);
+    const img = item.querySelector<HTMLImageElement>('img.bzhm-wb-reader-cover-img')!;
+    expect(img.getAttribute('src')).toBe('app://local/covers/a.jpg');
+    img.dispatchEvent(new Event('error'));
+    expect(item.classList.contains('has-cover')).toBe(false);
+    expect(item.textContent).toContain('意象思维…');
   });
 });
 

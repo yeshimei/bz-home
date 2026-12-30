@@ -129,6 +129,8 @@ export interface ReaderBook {
   author: string;
   /** 0–100 */
   progress: number;
+  /** 书封资源地址（bz-reader meta.coverPath 经 vault 解析）；没有封面 / 文件缺失时缺省 */
+  cover?: string;
   color?: string;
   minutesToday?: number;
   lastReadAt?: number;
