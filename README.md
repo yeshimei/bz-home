@@ -173,7 +173,7 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
     <a href="https://github.com/yeshimei/bz-bill"><img src="https://img.shields.io/badge/BZ%20BILL-AI%20LEDGER-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Bill: AI ledger"></a>
   </p>
 
-  <p><sub><a href="https://www.bilibili.com/video/BV1wkC4zrE7Z">Video guide</a> · QQ group 1130883117 · <a href="#support">Support the author</a></sub></p>
+  <p><sub><a href="https://www.youtube.com/playlist?list=PLfoJPz0NhL0w">Video guide</a> · QQ group 1130883117 · <a href="#support">Support the author</a></sub></p>
 
   <p><sub><a href="README.md">简体中文</a> · <b>English</b></sub></p>
 
