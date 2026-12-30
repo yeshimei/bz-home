@@ -377,8 +377,9 @@ export default class BzHomePlugin extends Plugin {
           const commands = (this.app as unknown as { commands?: { removeCommand?: (id: string) => void } }).commands;
           commands?.removeCommand?.(`${this.manifest.id}:open`);
           void this.startup().then(() => {
-            // 激活完成先给用户看到面板；按上次落点恢复，浮窗形态则打开
-            this.activeRuntime()?.host.open();
+            // 激活完成先给用户看到面板：首次启动的浮窗已经由 restore() 挂出，
+            // 这里用 reveal 确保它留在屏幕上，不能再走 open() 的「已显示就收起」。
+            this.activeRuntime()?.host.reveal();
           });
         },
       });
