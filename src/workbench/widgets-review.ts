@@ -71,6 +71,22 @@ function bind(ctx: WidgetContext, handler: (target: HTMLElement) => void): void 
   ctx.onCleanup(() => ctx.el.removeEventListener('click', onClick));
 }
 
+/** 闪卡滚动区有溢出时挂底部渐隐（沿用工作台 .bzhm-wb-fade），滚到底撤掉 */
+function syncFlashFade(root: HTMLElement): void {
+  const sc = root.querySelector<HTMLElement>('.bzhm-wb-review-flash-scroll');
+  if (!sc) return;
+  const sync = (): void => {
+    const canScroll = sc.scrollHeight > sc.clientHeight + 1;
+    sc.classList.toggle('bzhm-wb-fade', canScroll);
+    sc.toggleAttribute('data-wb-at-end', canScroll && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2);
+  };
+  sync();
+  if (sc.dataset.wbFadeBound !== '1') {
+    sc.dataset.wbFadeBound = '1';
+    sc.addEventListener('scroll', sync, { passive: true });
+  }
+}
+
 /* ---------------- 1. 今日到期 ---------------- */
 
 const reviewDue: WorkbenchWidgetDef = {
@@ -224,22 +240,25 @@ const reviewFlash: WorkbenchWidgetDef = {
         { key: 'easy', label: '简单' },
       ];
       setHtml(ctx.el, `
-        <div class="bzhm-wb-review-flash">
+        <div class="bzhm-wb-review-flash${st.revealed ? ' is-revealed' : ''}">
           <div class="bzhm-wb-review-flash-meta">
             <span>${st.idx + 1} / ${flash.length}</span>
             <span>今日已评 ${ctx.esc(r.reviewedToday)}</span>
           </div>
           <div class="bzhm-wb-review-flash-card">
-            <div class="bzhm-wb-review-flash-deck">${ctx.esc(card.deck || '')}</div>
-            <div class="bzhm-wb-review-flash-q">${ctx.esc(card.q)}</div>
+            <div class="bzhm-wb-review-flash-scroll">
+              <div class="bzhm-wb-review-flash-deck">${ctx.esc(card.deck || '')}</div>
+              <div class="bzhm-wb-review-flash-q">${ctx.esc(card.q)}</div>
+              ${st.revealed ? `<div class="bzhm-wb-review-flash-a">${ctx.esc(card.a)}</div>` : ''}
+            </div>
             ${st.revealed ? `
-              <div class="bzhm-wb-review-flash-a">${ctx.esc(card.a)}</div>
               <div class="bzhm-wb-review-rate">
                 ${rates.map((x) => `<button data-act="rate" data-key="${x.key}" data-label="${ctx.esc(x.label)}">${x.label}</button>`).join('')}
               </div>`
             : `<div class="bzhm-wb-review-center"><button class="bzhm-wb-review-btn bzhm-wb-review-btn-ghost" data-act="reveal">显示答案</button></div>`}
           </div>
         </div>`);
+      syncFlashFade(ctx.el);
     };
 
     bind(ctx, (btn) => {

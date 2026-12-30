@@ -1351,7 +1351,12 @@ button.bzhm-wb-x {
 
 .bzhm-wb-expand-bd .bzhm-wb-review-flash { gap: 12px; }
 
+/* 放大层：题目 + 答案不额外撑满，整组仍垂直居中；内容过长时滚动区自己收缩滚动 */
 .bzhm-wb-expand-bd .bzhm-wb-review-flash-card { justify-content: center; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash-scroll { flex: 0 1 auto; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash.is-revealed .bzhm-wb-review-flash-deck { display: block; }
 
 .bzhm-wb-expand-bd .bzhm-wb-review-center { margin-top: 4px; }
 

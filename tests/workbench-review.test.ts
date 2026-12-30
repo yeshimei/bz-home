@@ -597,6 +597,55 @@ describe('REVIEW_WIDGETS 组件', () => {
     expect(ctx.el.querySelectorAll('[data-act="rate"]')).toHaveLength(4);
   });
 
+  it('flash：题目与答案在滚动区，评级按钮 / 显示答案按钮固定在滚动区外的卡片底部', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-flash');
+    const card = ctx.el.querySelector('.bzhm-wb-review-flash-card') as HTMLElement;
+    const frontScroll = card.querySelector('.bzhm-wb-review-flash-scroll') as HTMLElement;
+    expect(frontScroll).not.toBeNull();
+    expect(frontScroll.parentElement).toBe(card);
+    expect(frontScroll.querySelector('.bzhm-wb-review-flash-q')).not.toBeNull();
+    const reveal = card.querySelector('[data-act="reveal"]') as HTMLElement;
+    expect(reveal).not.toBeNull();
+    expect(frontScroll.contains(reveal)).toBe(false);
+
+    reveal.click();
+    await Promise.resolve();
+    const backCard = ctx.el.querySelector('.bzhm-wb-review-flash-card') as HTMLElement;
+    const backScroll = backCard.querySelector('.bzhm-wb-review-flash-scroll') as HTMLElement;
+    expect(backScroll).not.toBeNull();
+    expect(backScroll.parentElement).toBe(backCard);
+    expect(backScroll.querySelector('.bzhm-wb-review-flash-q')).not.toBeNull();
+    expect(backScroll.querySelector('.bzhm-wb-review-flash-a')).not.toBeNull();
+    const rate = backCard.querySelector('.bzhm-wb-review-rate') as HTMLElement;
+    expect(rate).not.toBeNull();
+    expect(rate.parentElement).toBe(backCard);
+    expect(backScroll.contains(rate)).toBe(false);
+    expect(rate.querySelectorAll('[data-act="rate"]')).toHaveLength(4);
+    expect(ctx.el.querySelector('.bzhm-wb-review-flash')?.classList.contains('is-revealed')).toBe(true);
+  });
+
+  it('flash：滚动区内容溢出时带底部渐隐，滚到底撤掉渐隐', async () => {
+    const snap = await okSnap();
+    const svc = svcSpy();
+    const ctx = makeCtx(snap, svc);
+    defMount(ctx, 'review-flash');
+    (ctx.el.querySelector('[data-act="reveal"]') as HTMLElement).click();
+    await Promise.resolve();
+    const sc = ctx.el.querySelector('.bzhm-wb-review-flash-scroll') as HTMLElement;
+    Object.defineProperty(sc, 'clientHeight', { value: 80, configurable: true });
+    Object.defineProperty(sc, 'scrollHeight', { value: 120, configurable: true });
+    sc.scrollTop = 0;
+    sc.dispatchEvent(new Event('scroll'));
+    expect(sc.classList.contains('bzhm-wb-fade')).toBe(true);
+    expect(sc.hasAttribute('data-wb-at-end')).toBe(false);
+    sc.scrollTop = 40;
+    sc.dispatchEvent(new Event('scroll'));
+    expect(sc.hasAttribute('data-wb-at-end')).toBe(true);
+  });
+
   it('quiz：改为真实做题练习入口，显示题库数量，点击调 open-quiz', async () => {
     const snap = await okSnap();
     const svc = svcSpy();

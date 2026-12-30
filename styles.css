@@ -9770,7 +9770,12 @@ button.bzhm-wb-x {
 
 .bzhm-wb-expand-bd .bzhm-wb-review-flash { gap: 12px; }
 
+/* 放大层：题目 + 答案不额外撑满，整组仍垂直居中；内容过长时滚动区自己收缩滚动 */
 .bzhm-wb-expand-bd .bzhm-wb-review-flash-card { justify-content: center; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash-scroll { flex: 0 1 auto; }
+
+.bzhm-wb-expand-bd .bzhm-wb-review-flash.is-revealed .bzhm-wb-review-flash-deck { display: block; }
 
 .bzhm-wb-expand-bd .bzhm-wb-review-center { margin-top: 4px; }
 
@@ -12414,7 +12419,7 @@ input.bzhm-wb-reader-input {
 .bzhm-wb-review-flash {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   height: 100%;
   min-width: 0;
 }
@@ -12435,9 +12440,22 @@ input.bzhm-wb-reader-input {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   overflow: hidden;
   min-width: 0;
+}
+
+/* 题目 + 答案占剩余高度并可滚动；评分 / 显示答案按钮留在滚动区外固定在底部。
+   题目不再被 flex 压缩，避免翻面后只剩半行被分隔线压住 */
+.bzhm-wb-review-flash-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .bzhm-wb-review-flash-empty,
@@ -12452,6 +12470,7 @@ input.bzhm-wb-reader-input {
 }
 
 .bzhm-wb-review-flash-deck {
+  flex: none;
   font-family: var(--wb-sans);
   font-size: 11px;
   font-weight: 500;
@@ -12462,11 +12481,15 @@ input.bzhm-wb-reader-input {
   text-overflow: ellipsis;
 }
 
+/* 翻面后不再重复牌组名，把高度留给题目与答案；最小卡片里 3 行题目也能整块露全 */
+.bzhm-wb-review-flash.is-revealed .bzhm-wb-review-flash-deck { display: none; }
+
 .bzhm-wb-review-flash-q {
+  flex: none;
   font-family: var(--wb-sans);
   font-weight: 600;
   font-size: clamp(15px, 4.6cqw, 19px);
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--wb-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -12476,6 +12499,7 @@ input.bzhm-wb-reader-input {
 }
 
 .bzhm-wb-review-flash-a {
+  flex: none;
   font-family: var(--wb-sans);
   font-size: 13px;
   line-height: 1.7;
@@ -12485,6 +12509,7 @@ input.bzhm-wb-reader-input {
 }
 
 .bzhm-wb-review-rate {
+  flex: none;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
@@ -12528,6 +12553,7 @@ input.bzhm-wb-reader-input {
 }
 
 .bzhm-wb-review-center {
+  flex: none;
   display: flex;
   justify-content: center;
   margin-top: auto;
