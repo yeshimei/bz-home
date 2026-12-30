@@ -191,7 +191,7 @@ function pushQuark(product = 'reader') {
     return;
   }
   try {
-    execFileSync(process.execPath, [script, `--product=${product}`], { cwd: ROOT, stdio: 'inherit' });
+    execFileSync(process.execPath, [script, `--product=${product}`, `--version=${tag}`], { cwd: ROOT, stdio: 'inherit' });
   } catch {
     log(`夸克网盘没传成（不影响发版，可补跑：node D:/Obsidian/bz/scripts/push-quark.mjs --product=${product}`);
   }
@@ -208,6 +208,7 @@ if (CODE_ONLY) {
     log(`Release ${tag}：本次上传 ${sent} 个资产`);
     log(`https://gitee.com/${SLUG}/releases/tag/${tag}`);
   }
-  /* bz home 不做网盘镜像：从 bz review 拷来的脚本原本写死 pushQuark('review')，
-     会把 review 的包传一遍。这里不调用；需要时再单独跑 bz 主仓的 push-quark.mjs。 */
+  /* 网盘镜像按本产品传（2026-12-30 修）：原来从 bz review 拷来时写死 pushQuark('review')，
+     改成不调用又导致 bz home 发版后网盘停在旧版。现在显式传 home。 */
+  pushQuark('home');
 }
