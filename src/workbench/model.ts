@@ -23,8 +23,23 @@ import type {
 /** 布局 schema 版本。v1（无版本字段 / schema < 2）是旧 ROW_H=76 的大卡体系 */
 export const WB_SCHEMA = 2;
 
-/** 浮窗含工作台时并排三栏所需的最小内容宽；host 的默认浮窗宽与 panel 的切页阈值共用 */
-export const THREE_COL_WIDTH = 1180;
+/** 浮窗三栏并排时的固定列宽与工作台栅格最小可用宽（panel 断点与 host 默认宽共用） */
+export const FLOAT_ENTRIES_COL = 240;
+export const FLOAT_TIMELINE_COL = 280;
+export const WB_GRID_MIN_WIDTH = 720;
+export const WB_COL_PAD = 32;
+
+/**
+ * 浮窗含工作台的多页组合并排所需的最小正文宽：
+ * 固定列宽（入口 240 / 时间线 280）+ 工作台自身左右内边距 32 + 栅格 12 列所需 720。
+ * 每种页组合各算各的，不共用一个三栏大阈值。
+ */
+export function floatSideBySideMinWidth(pages: readonly PageId[]): number {
+  let w = WB_GRID_MIN_WIDTH + WB_COL_PAD;
+  if (pages.includes('entries')) w += FLOAT_ENTRIES_COL;
+  if (pages.includes('timeline')) w += FLOAT_TIMELINE_COL;
+  return w;
+}
 
 export const PAGE_IDS: readonly PageId[] = ['entries', 'timeline', 'workspace'];
 export const PAGE_NAME: Record<PageId, string> = { entries: '入口', timeline: '时间线', workspace: '工作台' };

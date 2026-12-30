@@ -8942,6 +8942,19 @@ button.bzhm-wb-hbtn {
 .bzhm-p-body:not([data-pages~="workspace"]) .bzhm-wb-col { display: none; }
 .bzhm-p-body:not([data-pages~="timeline"]) .bzhm-p-split { display: none; }
 
+/* 单页非标签模式：那一页直接吃满浮窗宽度，不再按 46% 分割或固定窄列只占一角 */
+.bzhm-p-body[data-pages="entries"]:not(.bzhm-p-body--tabs) .bzhm-p-entries {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+}
+.bzhm-p-body[data-pages="timeline"]:not(.bzhm-p-body--tabs) .bzhm-p-tl {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
 /* 顶部三页切换条：只在窄宽三页模式出现 */
 .bzhm-p-tabs { display: none; }
 .bzhm-p-tab {
@@ -8991,6 +9004,10 @@ button.bzhm-wb-hbtn {
   flex: 1 1 0;
   padding: 0 16px;
   border-left: 1px solid var(--line2);
+}
+/* 只有工作台一面时独占整窗，左侧不该有分隔竖线 */
+.bzhm-p-body[data-pages="workspace"]:not(.bzhm-p-body--tabs) .bzhm-wb-col {
+  border-left: 0;
 }
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-p-split {
   display: none;
@@ -9086,6 +9103,7 @@ button.bzhm-wb-hbtn {
   .bzhm-p-body--tabs[data-pages][data-active="timeline"] .bzhm-p-tl { display: flex; flex: 1 1 auto; min-height: 0; }
   .bzhm-p-body--narrow[data-pages~="timeline"]:not([data-pages="timeline"]) .bzhm-p-tl { display: flex; flex: none; height: 46vh; }
   .bzhm-p-body--narrow[data-pages="timeline"] .bzhm-p-tl { display: flex; flex: 1 1 auto; height: auto; min-height: 0; }
+  .bzhm-p-body[data-pages="timeline"]:not(.bzhm-p-body--tabs) .bzhm-p-tl { display: flex; flex: 1 1 auto; width: 100%; min-height: 0; }
   .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) { padding: 12px 0 8px; }
 }
 
