@@ -48,7 +48,7 @@ const EXPECTED_DEFAULT = [
   { id: 'reader-continue', w: 6, h: 3 },
   { id: 'review-flash', w: 6, h: 3 },
   { id: 'home-clock', w: 3, h: 2 },
-  { id: 'review-due', w: 3, h: 2 },
+  { id: 'review-today', w: 3, h: 2 },
   { id: 'bill-month', w: 6, h: 2 },
   { id: 'bill-quick-add', w: 4, h: 3 },
   { id: 'bill-donut', w: 4, h: 3 },
@@ -70,7 +70,7 @@ describe('常量与字典', () => {
     expect(PAGE_IDS).toEqual(DEFAULT_ORDER);
     expect(SINGLE_FORMS).toEqual(['left', 'right', 'edge-left', 'edge-right']);
     expect(TRIGGER_KEYS).toEqual(['ribbon', 'statusbar', 'header', 'island', 'bottom', 'edge-left', 'edge-right']);
-    expect(WIDGET_IDS).toHaveLength(52);
+    expect(WIDGET_IDS).toHaveLength(46);
     expect(MAX_ITEMS).toBe(40);
     expect(MAX_W).toBe(12);
     expect(MAX_H).toBe(8);
@@ -79,9 +79,9 @@ describe('常量与字典', () => {
     expect(DEFAULT_TRIGGERS.ribbon).toEqual({ mode: 'float', page: 'entries' });
   });
 
-  it('WIDGET_SIZES 覆盖全部 52 个组件，且与组件定义表逐个同值', () => {
+  it('WIDGET_SIZES 覆盖全部 46 个组件，且与组件定义表逐个同值', () => {
     expect(Object.keys(WIDGET_SIZES).sort()).toEqual([...WIDGET_IDS].sort());
-    expect(ALL_WIDGETS).toHaveLength(52);
+    expect(ALL_WIDGETS).toHaveLength(46);
     expect(ALL_WIDGETS.map((d) => d.id).sort()).toEqual([...WIDGET_IDS].sort());
     for (const def of ALL_WIDGETS) {
       const s = WIDGET_SIZES[def.id];
@@ -219,7 +219,7 @@ describe('normalizeWorkbench', () => {
     const raw = makeRaw([
       { id: 'reader-continue', w: 0, h: 0 },
       { id: 'home-clock', w: -3, h: -3 },
-      { id: 'review-due', w: 'abc', h: 'xyz' },
+      { id: 'review-today', w: 'abc', h: 'xyz' },
       { id: 'bill-month', w: Number.NaN, h: Number.NaN },
       { id: 'review-flash', w: 99, h: 99 },
       { id: 'bill-quick-add', w: '13', h: '9' },
@@ -239,7 +239,7 @@ describe('normalizeWorkbench', () => {
     const raw = makeRaw([
       { id: 'reader-continue', iid: 'w5' },
       { id: 'home-clock', iid: 'w5' },
-      { id: 'review-due' },
+      { id: 'review-today' },
       { id: 'bill-month', iid: '   ' },
     ]);
     const n = normalizeWorkbench(raw);
@@ -401,11 +401,11 @@ describe('schema 迁移（旧版大卡 → 新版行高体系）', () => {
 describe('addItem', () => {
   it('成功追加并分配下一个 wN，尺寸按 def 钳制', () => {
     const cfg = defaultWorkbench();
-    const res = addItem(cfg, 'reader-ai', { w: 5, h: 3 });
+    const res = addItem(cfg, 'reader-stats', { w: 5, h: 3 });
     expect(res).not.toBeNull();
     expect(res!.iid).toBe('w12');
     expect(res!.cfg.items).toHaveLength(12);
-    expect(res!.cfg.items.at(-1)).toMatchObject({ id: 'reader-ai', w: 5, h: 3 });
+    expect(res!.cfg.items.at(-1)).toMatchObject({ id: 'reader-stats', w: 5, h: 3 });
 
     const clamped = addItem(cfg, 'review-quiz', { w: 99, h: -5 });
     expect(clamped!.cfg.items.at(-1)).toMatchObject({ w: MAX_W, h: 1 });
@@ -416,7 +416,7 @@ describe('addItem', () => {
   });
 
   it('没有 def 返回 null', () => {
-    expect(addItem(defaultWorkbench(), 'reader-ai', undefined)).toBeNull();
+    expect(addItem(defaultWorkbench(), 'reader-stats', undefined)).toBeNull();
   });
 
   it('满 40 张时返回 null', () => {
@@ -424,7 +424,7 @@ describe('addItem', () => {
       items: Array.from({ length: 42 }, (_, i) => ({ id: WIDGET_IDS[i % WIDGET_IDS.length] })),
     });
     expect(full.items).toHaveLength(MAX_ITEMS);
-    expect(addItem(full, 'reader-ai', { w: 4, h: 2 })).toBeNull();
+    expect(addItem(full, 'reader-stats', { w: 4, h: 2 })).toBeNull();
   });
 });
 
@@ -902,8 +902,8 @@ describe('默认布局预设（LAYOUT_PRESETS）', () => {
 
   it('每套预设的组件至少覆盖一个新组件或 bz 组件（不是空壳换皮）', () => {
     const fresh = new Set([
-      'reader-progress', 'reader-milestone', 'review-forecast', 'review-today', 'review-ratings',
-      'bill-cashflow', 'bill-pace', 'bz-memo', 'bz-diary', 'bz-favorites', 'bz-clipbook',
+      'reader-milestone', 'review-forecast', 'review-today', 'review-ratings',
+      'bill-pace', 'bz-memo', 'bz-diary', 'bz-favorites', 'bz-clipbook',
       'bz-belongings', 'bz-cinema', 'bz-knowledge',
     ]);
     for (const p of LAYOUT_PRESETS) {

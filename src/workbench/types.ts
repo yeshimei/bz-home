@@ -134,17 +134,24 @@ export interface ReaderBook {
   color?: string;
   minutesToday?: number;
   lastReadAt?: number;
+  /** 当前章节名（bz-reader reading.position） */
+  chapter?: string;
 }
 
 export interface ReaderHighlight {
+  id?: string;
   text: string;
   book: string;
+  bookId?: string;
   chapter: string;
   pct: number;
   at?: number;
 }
 
 export interface ReaderBookmark {
+  id?: string;
+  book?: string;
+  bookId?: string;
   chapter: string;
   note: string;
   pct: number;
@@ -174,6 +181,11 @@ export interface ReaderSnap {
   heat: number[];
   highlights: ReaderHighlight[];
   bookmarks: ReaderBookmark[];
+  /** bz-reader 朗读是否正在播放（听书卡状态摘要用） */
+  ttsSpeaking?: boolean;
+  /** 正在朗读的书名 / 章节（ttsState 对齐当前书） */
+  ttsBookTitle?: string;
+  ttsChapter?: string;
 }
 
 export interface ReviewDeck {
@@ -238,19 +250,47 @@ export interface ReviewSnap {
 }
 
 export interface BillCategory {
+  /** bz-bill 的分类 id（配色按它固定，不随每月排名换色） */
+  id?: string;
   name: string;
   value: number;
   color?: string;
 }
 
+/** bz-bill 里可选的分类（内置 + 自定义；hidden 的已剔除） */
+export interface BillCatOption {
+  id: string;
+  name: string;
+  /** 二级分类的父级 id；一级缺省 */
+  parentId?: string;
+  /** expense / income / transfer */
+  kind: string;
+  /** 本月该分类净支出（元；没花过为 0，只用于排序） */
+  monthValue?: number;
+}
+
+/** 分类月预算进度（bz-bill budgets.jsonl 里带 categoryId 的记录） */
+export interface BillBudgetProgress {
+  categoryId: string;
+  name: string;
+  limit: number;
+  spent: number;
+}
+
 export interface BillTrendPoint {
   m: string;
   v: number;
+  /** 当月支出笔数 */
+  count?: number;
 }
 
 export interface BillMerchant {
   name: string;
   v: number;
+  /** 本月笔数 */
+  count?: number;
+  /** 占本月支出比例 0–1 */
+  share?: number;
 }
 
 export interface BillTxn {
@@ -261,6 +301,11 @@ export interface BillTxn {
   amount: number;
   time: string;
   at?: number;
+  /** 一级分类 id（图标 / 色点按它固定） */
+  catId?: string;
+  /** YYYY-MM-DD */
+  date?: string;
+  note?: string;
 }
 
 export interface BillPendingItem {
@@ -277,6 +322,7 @@ export interface BillSnap {
   monthExpense: number;
   monthIncome: number;
   lastMonthExpense: number;
+  /** 总预算：bz-bill 只有分类预算，只有 budgets.jsonl 里 categoryId 为空的记录才算（通常为 0） */
   budget: number;
   todaySpent: number;
   /** 当月已过天数（含今天）；推算日均 / 月底落点用 */
@@ -292,6 +338,28 @@ export interface BillSnap {
   merchants: BillMerchant[];
   recent: BillTxn[];
   pending: BillPendingItem[];
+  /** 可选分类（记一笔 / 分类选择用）：内置 + 自定义，不含停用项 */
+  catOptions?: BillCatOption[];
+  /** bz-bill 设置里启用的付款方式 */
+  payMethods?: string[];
+  /** 上次用的付款方式（在启用列表里才给） */
+  defaultPayMethod?: string;
+  /** 近期商户（按出现频次倒序，最多 12 个） */
+  recentMerchants?: string[];
+  /** 分类月预算进度（本月优先，否则每月通用；一级预算含二级支出） */
+  budgets?: BillBudgetProgress[];
+  /** 上月 1 日到今天同号的累计支出（环比用，避免拿整月比月中） */
+  lastMonthSamePeriod?: number;
+  /** 今天已记支出笔数 */
+  todayCount?: number;
+  /** 今天最大一笔支出 */
+  todayTop?: { merchant: string; amount: number } | null;
+  /** 昨天支出（今日对比用） */
+  yesterdaySpent?: number;
+  /** 本月收入构成（按收入分类聚合） */
+  incomeCats?: BillCategory[];
+  /** 上次导入批次摘要（last-import.json） */
+  lastImport?: { rows: number; batches: number } | null;
 }
 
 export interface HomeTodo {
@@ -314,6 +382,10 @@ export interface HomeAgendaItem {
 export interface ReaderTtsView {
   speaking: boolean;
   rate: number;
+  /** 正在朗读的书 id（bz-reader ttsState.bookId） */
+  bookId?: string;
+  /** 正在朗读的章节名（bz-reader ttsState.chapterTitle） */
+  chapterTitle?: string;
 }
 
 /** bz 番茄钟实时视图（工作台番茄钟卡每秒读 bzApi.snapshot()，与 bz 本体同一计时器） */
@@ -355,7 +427,13 @@ export interface HomeSnap {
   };
   /** 待办是否已接入 bz 备忘录（false = bz 未启用或版本过旧） */
   memoLinked?: boolean;
-  countdown: { label: string; date: string; days: number };
+  countdown: {
+    label: string;
+    date: string;
+    days: number;
+    overdue?: boolean;
+    targets?: Array<{ label: string; date: string; days: number; overdue: boolean }>;
+  };
   quick: Array<{ key: string; name: string; domain: Domain }>;
   overview: { minutes: number; due: number; spent: number; focus: number };
   today: HomeAgendaItem[];
@@ -533,6 +611,16 @@ export interface WidgetContext {
   companionStatus?(domain: Domain): 'ok' | 'disabled' | 'missing';
 }
 
+/** 卡头右侧的状态摘要：扫一眼卡头就知道这块现在最要紧的一件事 */
+export type WidgetStatusTone = 'ok' | 'warn' | 'muted';
+
+export interface WidgetStatus {
+  text: string;
+  tone?: WidgetStatusTone;
+}
+
+export type WidgetStatusFn = (data: WorkbenchData, settings?: WidgetSettings) => WidgetStatus | string | null | undefined;
+
 export interface WorkbenchWidgetDef {
   id: string;
   domain: Domain;
@@ -550,6 +638,8 @@ export interface WorkbenchWidgetDef {
   requires?: PaidDomain;
   /** 可调设置项；没有就不进设置入口（不是所有组件都需要） */
   settings?: WidgetSettingDef[];
+  /** 卡头右侧一句话状态摘要（缺省用 status.ts 里的按 id 映射） */
+  status?: WidgetStatusFn;
   mount(ctx: WidgetContext): void;
 }
 

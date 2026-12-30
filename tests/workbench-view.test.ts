@@ -207,7 +207,7 @@ describe('WorkbenchView 卡片菜单与编辑态', () => {
   });
 
   it('最小尺寸的卡：缩小项禁用', () => {
-    const card = cards().find((c) => c.dataset.id === 'review-due')!;
+    const card = cards().find((c) => c.dataset.id === 'review-today')!;
     const menu = openMenu(card)!;
     expect(menu.querySelector<HTMLButtonElement>('[data-wb-menu-act="shrink"]')?.disabled).toBe(true);
     expect(menu.querySelector<HTMLButtonElement>('[data-wb-menu-act="grow"]')?.disabled).toBe(false);
@@ -330,8 +330,8 @@ describe('WorkbenchView 组件库（真实预览）', () => {
     expect(tile.querySelector('[data-pick-add]')).toBeNull();
   });
 
-  it('按域筛选：读书 12 / 复习 13 / 记账 12 / 首页 8 / BZ 工具 7', () => {
-    const expectN: Record<string, number> = { reader: 12, review: 13, bill: 12, home: 8, bz: 7 };
+  it('按域筛选：读书 10 / 复习 11 / 记账 11 / 首页 7 / BZ 工具 7', () => {
+    const expectN: Record<string, number> = { reader: 10, review: 11, bill: 11, home: 7, bz: 7 };
     expect(Object.values(expectN).reduce((a, b) => a + b, 0)).toBe(ALL_WIDGETS.length);
     for (const [domain, n] of Object.entries(expectN)) {
       click(layer().querySelector(`[data-pick-filter="${domain}"]`)!);
@@ -539,16 +539,16 @@ describe('WorkbenchView 免费用户锁态', () => {
     const made = mount(cfg, emptyEntitlement());
     view!.openPicker();
     const layer = document.querySelector<HTMLElement>('.bzhm-wb-pick-layer')!;
-    const lockedTile = layer.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="reader-progress"]')!;
+    const lockedTile = layer.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="reader-goal"]')!;
     expect(lockedTile.querySelector('.bzhm-wb-pick-mini')?.classList.contains('is-locked')).toBe(true);
     expect(lockedTile.querySelector('.bzhm-wb-lock')?.textContent).toContain('bz reader 高级版');
     const freeTile = layer.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="bz-memo"]')!;
     expect(freeTile.querySelector('.bzhm-wb-pick-mini')?.classList.contains('is-locked')).toBe(false);
-    const addBtn = lockedTile.querySelector<HTMLButtonElement>('[data-pick-add="reader-progress"]')!;
+    const addBtn = lockedTile.querySelector<HTMLButtonElement>('[data-pick-add="reader-goal"]')!;
     expect(addBtn.disabled).toBe(false);
     click(addBtn);
     expect(made.onChange).toHaveBeenCalled();
-    expect((made.onChange.mock.calls[0][0] as WorkbenchConfig).items.some((x) => x.id === 'reader-progress')).toBe(true);
+    expect((made.onChange.mock.calls[0][0] as WorkbenchConfig).items.some((x) => x.id === 'reader-goal')).toBe(true);
   });
 });
 

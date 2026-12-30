@@ -5,6 +5,7 @@ import {
   loadReader,
 } from '../src/workbench/provider-reader';
 import { READER_WIDGETS } from '../src/workbench/widgets-reader';
+import { WIDGET_IDS, normalizeWorkbench } from '../src/workbench/model';
 import type {
   ProviderDeps,
   ReaderSnap,
@@ -306,52 +307,58 @@ describe('loadReader 状态分支', () => {
 /* ---------------- actReader ---------------- */
 
 describe('actReader 动作', () => {
-  it('open-book / open-entry / 翻页 / 搜索 / 听书 映射到 bz-reader 命令', async () => {
-    const runCommand = vi.fn(() => true);
-    const deps = makeDeps(makeApp(), { runCommand });
-    const cases: Array<[string, string]> = [
-      ['open-book', 'bz-reader:continue'],
-      ['open-entry', 'bz-reader:open'],
-      ['prev-chapter', 'bz-reader:page-prev'],
-      ['next-chapter', 'bz-reader:page-next'],
-      ['search', 'bz-reader:search'],
-      ['tts-toggle', 'bz-reader:tts'],
-    ];
-    for (const [action, commandId] of cases) {
-      const res = await actReader(deps, action);
-      expect(res.ok).toBe(true);
-      expect(runCommand).toHaveBeenCalledWith(commandId);
+  function readerApp(api: Record<string, unknown>): MockApp {
+    const app = makeApp({}, true);
+    app.plugins.plugins['bz-reader'] = { readerApi: api };
+    return app;
+  }
+
+  it('打开书 / 划线 / 书签 / 继续 / 搜索 / 听书 / 章节切换都调用 bz-reader 真实接口', async () => {
+    const api = {
+      openBookById: vi.fn(async () => true),
+      openHighlight: vi.fn(async () => true),
+      openBookmark: vi.fn(async () => true),
+      continueReader: vi.fn(async () => undefined),
+      openShelf: vi.fn(),
+      openSearchPanel: vi.fn(),
+      ttsToggle: vi.fn(),
+      ttsChapter: vi.fn(async () => true),
+      ttsState: vi.fn(() => ({ speaking: true, bookId: 'b1', chapterTitle: '第一章' })),
+    };
+    const app = readerApp(api);
+    const deps = makeDeps(app);
+
+    expect((await actReader(deps, 'open-book', { id: 'b1' })).ok).toBe(true);
+    expect(api.openBookById).toHaveBeenCalledWith('b1');
+    expect((await actReader(deps, 'open-highlight', { bookId: 'b1', id: 'h1' })).ok).toBe(true);
+    expect(api.openHighlight).toHaveBeenCalledWith('b1', 'h1');
+    expect((await actReader(deps, 'open-bookmark', { bookId: 'b1', id: 'bm1' })).ok).toBe(true);
+    expect(api.openBookmark).toHaveBeenCalledWith('b1', 'bm1');
+    expect((await actReader(deps, 'continue')).ok).toBe(true);
+    expect(api.continueReader).toHaveBeenCalled();
+    expect((await actReader(deps, 'open-entry')).ok).toBe(true);
+    expect(api.openShelf).toHaveBeenCalled();
+    expect((await actReader(deps, 'search')).ok).toBe(true);
+    expect(api.openSearchPanel).toHaveBeenCalled();
+    expect((await actReader(deps, 'tts-toggle')).ok).toBe(true);
+    expect(api.ttsToggle).toHaveBeenCalled();
+    expect((await actReader(deps, 'prev-chapter')).ok).toBe(true);
+    expect(api.ttsChapter).toHaveBeenLastCalledWith('prev');
+    expect((await actReader(deps, 'next-chapter')).ok).toBe(true);
+    expect(api.ttsChapter).toHaveBeenLastCalledWith('next');
+  });
+
+  it('接口缺位 / 返回失败 → ok:false，不回落旧命令、不假装成功', async () => {
+    const deps = makeDeps(makeApp(), { runCommand: vi.fn(() => true) });
+    for (const action of ['open-book', 'open-entry', 'prev-chapter', 'next-chapter', 'search', 'tts-toggle']) {
+      const res = await actReader(deps, action, { id: 'b1', bookId: 'b1' });
+      expect(res.ok).toBe(false);
+      expect(res.message).toContain('bz Reader');
     }
-  });
-
-  it('命令跑不起来 → ok:false，不假装成功', async () => {
-    const deps = makeDeps(makeApp(), { runCommand: vi.fn(() => false) });
-    const res = await actReader(deps, 'open-book');
-    expect(res.ok).toBe(false);
-    expect(res.message).toBeTruthy();
-  });
-
-  it('无 runCommand 钩子时回落 app.commands.executeCommandById', async () => {
-    const app = makeApp();
-    app.commands.executeCommandById.mockReturnValue(true);
-    const deps: ProviderDeps = { app, now: () => NOW };
-    const res = await actReader(deps, 'open-book');
-    expect(res.ok).toBe(true);
-    expect(app.commands.executeCommandById).toHaveBeenCalledWith('bz-reader:continue');
-  });
-
-  it('两个命令通道都没有 → ok:false', async () => {
-    const app = makeApp();
-    app.commands.executeCommandById.mockReturnValue(false);
-    const deps: ProviderDeps = { app, now: () => NOW };
-    const res = await actReader(deps, 'open-book');
-    expect(res.ok).toBe(false);
-  });
-
-  it('app 上没有命令注册表 → ok:false', async () => {
-    const deps: ProviderDeps = { app: {}, now: () => NOW };
-    const res = await actReader(deps, 'open-book');
-    expect(res.ok).toBe(false);
+    const app = readerApp({ openBookById: async () => false });
+    const missing = await actReader(makeDeps(app), 'open-book', { id: 'nope' });
+    expect(missing.ok).toBe(false);
+    expect(missing.message).toContain('没有这本书');
   });
 
   it('copy：有文本走 copyText，空文本 / 无环境失败', async () => {
@@ -368,9 +375,9 @@ describe('actReader 动作', () => {
     expect(noEnv.ok).toBe(false);
   });
 
-  it('add-minutes / ai-explain / open-bookmark 诚实降级', async () => {
+  it('add-minutes / ai-explain 如实返回不支持', async () => {
     const deps = makeDeps(makeApp());
-    for (const action of ['add-minutes', 'ai-explain', 'open-bookmark']) {
+    for (const action of ['add-minutes', 'ai-explain']) {
       const res = await actReader(deps, action);
       expect(res.ok).toBe(false);
       expect(res.message).toBeTruthy();
@@ -417,8 +424,8 @@ function okSnap(): ReaderSnap {
     wordsToday: 320,
     weekMinutes: [0, 0, 0, 0, 0, 18, 19],
     heat: new Array(28).fill(0).map((_, i) => (i === 27 ? 19 : i === 26 ? 18 : 0)),
-    highlights: [{ text: '格物致知是中国传统的认知方式', book: '意象思维…', chapter: '第 5 页', pct: 0, at: 1797185700000 }],
-    bookmarks: [{ chapter: '第 3 页', note: '存一下', pct: 60, at: 1797185701000 }],
+    highlights: [{ id: 'h1', text: '格物致知是中国传统的认知方式', book: '意象思维…', bookId: 'bvv9c8l', chapter: '第 5 页', pct: 0, at: 1797185700000 }],
+    bookmarks: [{ id: 'bm1', bookId: 'bvv9c8l', chapter: '第 3 页', note: '存一下', pct: 60, at: 1797185701000 }],
   };
 }
 
@@ -429,7 +436,7 @@ interface CtxHarness {
   cleanups: Array<() => void>;
 }
 
-type TtsView = { speaking: boolean; rate: number };
+type TtsView = { speaking: boolean; rate: number; bookId?: string; chapterTitle?: string };
 
 function makeCtx(
   snap: ReaderSnap,
@@ -485,22 +492,20 @@ function click(el: HTMLElement, selector: string): void {
 }
 
 describe('组件注册', () => {
-  it('12 个组件 id / 尺寸与契约一致', () => {
+  it('11 个组件 id / 尺寸与契约一致（reader-ai 空壳卡已下架）', () => {
     const expectSizes: Record<string, [number, number, number, number]> = {
       'reader-continue': [6, 3, 4, 3],
       'reader-goal': [4, 3, 3, 3],
       'reader-shelf': [4, 3, 3, 3],
-      'reader-highlight': [4, 3, 3, 2],
-      'reader-heat': [4, 3, 3, 2],
-      'reader-stats': [4, 2, 4, 2],
-      'reader-tts': [4, 2, 3, 2],
+      'reader-highlight': [4, 3, 3, 3],
+      'reader-heat': [4, 3, 3, 3],
+      'reader-stats': [4, 3, 4, 3],
+      'reader-tts': [4, 3, 3, 3],
       'reader-search': [4, 3, 3, 2],
-      'reader-bookmarks': [4, 3, 3, 2],
-      'reader-ai': [4, 3, 3, 2],
-      'reader-progress': [6, 3, 4, 2],
-      'reader-milestone': [4, 2, 3, 2],
+      'reader-bookmarks': [4, 3, 3, 3],
+      'reader-milestone': [4, 3, 3, 3],
     };
-    expect(READER_WIDGETS).toHaveLength(12);
+    expect(READER_WIDGETS).toHaveLength(10);
     for (const def of READER_WIDGETS) {
       expect(def.domain).toBe('reader');
       const [w, h, minW, minH] = expectSizes[def.id];
@@ -522,11 +527,6 @@ describe('组件注册', () => {
     const heat = byId.get('reader-heat')!.settings!;
     expect(heat[0]).toMatchObject({ key: 'days', type: 'select', default: '28' });
     expect(heat[0].options?.map((o) => o.value)).toEqual(['28', '14']);
-
-    const progress = byId.get('reader-progress')!.settings!;
-    expect(progress[0]).toMatchObject({ key: 'sort', type: 'select', default: 'recent' });
-    const count = progress[1];
-    expect(count).toMatchObject({ key: 'count', type: 'number', default: 5, min: 2, max: 10, step: 1 });
 
     expect(byId.get('reader-milestone')!.settings).toBeUndefined();
   });
@@ -643,15 +643,18 @@ describe('reader-shelf 空态', () => {
 });
 
 describe('reader-highlight', () => {
-  it('渲染金句，翻页与复制', () => {
+  it('渲染金句，翻页、看原文与复制', () => {
     const { el, svc } = mount('reader-highlight', okSnap());
     expect(el.textContent).toContain('格物致知是中国传统的认知方式');
+    click(el, '[data-action="open"]');
+    expect(svc.act).toHaveBeenCalledWith('reader', 'open-highlight', { bookId: 'bvv9c8l', id: 'h1' });
     click(el, '[data-action="copy"]');
     expect(svc.act).toHaveBeenCalledWith('reader', 'copy', { text: '格物致知是中国传统的认知方式' });
+    expect(el.querySelector('[data-pager]')?.textContent).toBe('1 / 1');
     click(el, '[data-action="next"]');
-    expect(el.querySelector('.bzhm-wb-reader-dots i.on')).toBeTruthy();
+    expect(el.querySelector('[data-pager]')?.textContent).toBe('1 / 1');
     click(el, '[data-action="prev"]');
-    expect(el.querySelector('.bzhm-wb-reader-dots i.on')).toBeTruthy();
+    expect(el.querySelector('[data-pager]')?.textContent).toBe('1 / 1');
   });
 
   it('无划线摘录 → 空态', () => {
@@ -721,16 +724,14 @@ describe('reader-search', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(el.textContent).toContain('1 条');
     click(el, '.bzhm-wb-reader-item');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'open-book', expect.objectContaining({ id: expect.any(String) }));
-    click(el, '[data-action="full-search"]');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'search');
+    expect(svc.act).toHaveBeenCalledWith('reader', 'open-highlight', { bookId: 'bvv9c8l', id: 'h1' });
   });
 
   it('无检索内容 → 空态', () => {
     const snap = okSnap();
     snap.highlights = [];
     const { el } = mount('reader-search', snap);
-    expect(el.textContent).toContain('全库还没有可检索的内容');
+    expect(el.textContent).toContain('还没有摘录可搜');
   });
 
   it('卸载时清理输入 / 点击监听器', () => {
@@ -743,12 +744,12 @@ describe('reader-search', () => {
 });
 
 describe('reader-bookmarks', () => {
-  it('渲染书签行，点击走 open-entry', () => {
+  it('渲染书签行，点击直接跳到书签位置', () => {
     const { el, svc } = mount('reader-bookmarks', okSnap());
     expect(el.textContent).toContain('第 3 页');
     expect(el.textContent).toContain('60%');
     click(el, '.bzhm-wb-reader-item');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'open-entry');
+    expect(svc.act).toHaveBeenCalledWith('reader', 'open-bookmark', { bookId: 'bvv9c8l', id: 'bm1' });
   });
 
   it('无书签 → 空态', () => {
@@ -773,44 +774,6 @@ function multiSnap(): ReaderSnap {
   return snap;
 }
 
-describe('reader-progress', () => {
-  it('默认按最近在读渲染清单，点击条目打开对应书', async () => {
-    const { el, svc } = mount('reader-progress', multiSnap());
-    const rows = el.querySelectorAll('.bzhm-wb-reader-prog');
-    expect(rows).toHaveLength(3);
-    expect(el.textContent).toContain('长安的荔枝');
-    expect(el.textContent).toContain('30%');
-    click(el, '.bzhm-wb-reader-prog');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'open-book', { id: 'a' });
-    await flush();
-    expect(svc.openEntry).toHaveBeenCalledWith('reader');
-  });
-
-  it('按进度从高到低排序', () => {
-    const { el } = mount('reader-progress', multiSnap(), { sort: 'progress' });
-    const titles = Array.from(el.querySelectorAll('.bzhm-wb-reader-prog-title')).map((n) => n.textContent);
-    expect(titles).toEqual(['月亮与六便士', '意象思维与中国古代科学', '长安的荔枝']);
-  });
-
-  it('按书名排序', () => {
-    const { el } = mount('reader-progress', multiSnap(), { sort: 'name' });
-    const ids = Array.from(el.querySelectorAll('.bzhm-wb-reader-prog')).map((n) => n.dataset.id);
-    expect(ids).toHaveLength(3);
-  });
-
-  it('显示本数设置截断清单', () => {
-    const { el } = mount('reader-progress', multiSnap(), { count: 2 });
-    expect(el.querySelectorAll('.bzhm-wb-reader-prog')).toHaveLength(2);
-  });
-
-  it('书架为空 → 空态', () => {
-    const snap = multiSnap();
-    snap.shelf = [];
-    const { el } = mount('reader-progress', snap);
-    expect(el.textContent).toContain('书架是空的');
-  });
-});
-
 describe('reader-milestone', () => {
   it('渲染读完 / 在读 / 连续 / 累计时长', () => {
     const { el } = mount('reader-milestone', multiSnap());
@@ -819,7 +782,7 @@ describe('reader-milestone', () => {
     expect(el.textContent).toContain('已读完');
     expect(el.textContent).toContain('1');
     expect(el.textContent).toContain('在读');
-    expect(el.textContent).toContain('3');
+    expect(el.textContent).toContain('2');
     expect(el.textContent).toContain('连续');
     expect(el.textContent).toContain('2');
     expect(el.textContent).toContain('累计阅读');
@@ -862,7 +825,7 @@ describe('reader-highlight 范围设置', () => {
       { text: '乙金句', book: '书 B', chapter: '第二章', pct: 0, at: 2 },
     ];
     const { el } = mount('reader-highlight', snap, { range: 'all' });
-    expect(el.querySelectorAll('.bzhm-wb-reader-dots i')).toHaveLength(2);
+    expect(el.querySelector('[data-pager]')?.textContent).toBe('1 / 2');
     expect(el.textContent).toContain('甲金句');
     click(el, '[data-action="next"]');
     expect(el.textContent).toContain('乙金句');
@@ -886,7 +849,6 @@ describe('reader-heat 天数设置', () => {
     const { el } = mount('reader-heat', okSnap(), { days: '14' });
     const cells = el.querySelectorAll('.bzhm-wb-reader-cell');
     expect(cells).toHaveLength(14);
-    expect(el.querySelector('.bzhm-wb-reader-heat')?.classList.contains('days14')).toBe(true);
   });
 });
 
@@ -899,12 +861,13 @@ describe('reader-shelf 排序设置', () => {
 });
 
 describe('reader-ai', () => {
-  it('诚实空态，打开按钮走 open-entry', async () => {
-    const { el, svc } = mount('reader-ai', okSnap());
-    expect(el.textContent).toContain('AI 伴读');
-    click(el, '[data-action="open"]');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'open-entry');
-    await flush();
-    expect(svc.openEntry).toHaveBeenCalledWith('reader');
+  it('空壳卡已从注册表下架，旧布局里的残留 id 会被归一化丢弃', () => {
+    expect(READER_WIDGETS.some((d) => d.id === 'reader-ai')).toBe(false);
+    expect(WIDGET_IDS.includes('reader-ai')).toBe(false);
+    const cfg = normalizeWorkbench({
+      schema: 2,
+      items: [{ iid: 'w1', id: 'reader-ai', w: 4, h: 3 }, { iid: 'w2', id: 'reader-goal', w: 4, h: 3 }],
+    });
+    expect(cfg.items.map((x) => x.id)).toEqual(['reader-goal']);
   });
 });

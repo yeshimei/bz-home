@@ -48,7 +48,7 @@ interface BzLinkPomodoroApi {
 
 interface BzLinkMemoApi {
   list?: () => Promise<BzLinkMemo[]>;
-  add?: (text: string, scene?: string) => Promise<BzLinkMemo | null>;
+  add?: (text: string, scene?: string, due?: string) => Promise<BzLinkMemo | null>;
   toggle?: (id: string, done: boolean) => Promise<boolean>;
   remove?: (id: string) => Promise<boolean>;
   open?: () => void;
@@ -83,11 +83,14 @@ export function bzLink(app: unknown): BzLinkApi | null {
 
 export interface ReaderLinkApi {
   openBookById?: (bookId: string) => Promise<boolean> | boolean;
+  openHighlight?: (bookId: string, highlightId: string) => Promise<boolean> | boolean;
+  openBookmark?: (bookId: string, bookmarkId: string) => Promise<boolean> | boolean;
   continueReader?: () => Promise<void> | void;
   openShelf?: () => void;
   openSearchPanel?: () => void;
   ttsToggle?: () => void;
-  ttsState?: () => { speaking: boolean; bookId: string };
+  ttsChapter?: (dir: 'prev' | 'next') => Promise<boolean> | boolean;
+  ttsState?: () => { speaking: boolean; bookId: string; chapterTitle?: string };
   getTtsRate?: () => number;
   setTtsRate?: (rate: number) => number;
 }
@@ -107,7 +110,13 @@ export interface ReviewRateResult {
   message?: string;
 }
 
+export interface ReviewStartResult {
+  started: boolean;
+  message?: string;
+}
+
 export interface ReviewLinkApi {
+  startRound?: (opts: { scope?: string; deck?: string }) => Promise<ReviewStartResult>;
   rateCard?: (cardId: string, rating: ReviewRating) => Promise<ReviewRateResult>;
   openQuizPractice?: () => void;
   openPanel?: () => Promise<void> | void;
@@ -136,7 +145,9 @@ export interface BillLinkApi {
   openHome?: () => Promise<void> | void;
   openBills?: () => Promise<void> | void;
   pickFile?: () => void;
-  importManualEntry?: (input: Record<string, unknown>) => Promise<{ added?: number; duplicate?: number }>;
+  importManualEntry?: (input: Record<string, unknown>, opts?: { open?: boolean }) => Promise<{ added?: number; duplicate?: number }>;
+  confirmPending?: (txnId?: unknown) => Promise<boolean> | boolean;
+  ignorePending?: (txnId?: unknown) => Promise<boolean> | boolean;
 }
 
 /** bz-bill 的公开能力直接挂在插件实例上（main.ts 顶部方法），这里包成显式门面 */

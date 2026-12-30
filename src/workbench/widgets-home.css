@@ -752,3 +752,40 @@ button.bzhm-wb-home-note-save:disabled {
   opacity: 0.5;
   cursor: default;
 }
+
+
+/* ==== 第二批增强：新交互与状态样式 ==== */
+.bzhm-wb-home-pomo-task { margin-top: 2px; font-size: 11px; color: var(--wb-ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bzhm-wb-home-pomo-task.is-break { color: var(--wb-ink3); }
+.bzhm-wb-home-pomo-task.is-empty { opacity: 0.6; }
+input.bzhm-wb-home-todo-due { height: 24px; padding: 0 4px; border: 1px solid var(--wb-line); border-radius: 6px; background: transparent; color: var(--wb-ink2); font-family: var(--wb-sans); font-size: 10px; }
+.bzhm-wb-home-todo-item.is-overdue .bzhm-wb-home-todo-text { color: var(--wb-danger); }
+.bzhm-wb-home-todo-duetag { flex: none; padding: 1px 5px; border-radius: 5px; background: var(--wb-mini); color: var(--wb-ink3); font-size: 10px; }
+.bzhm-wb-home-todo-duetag.is-overdue { background: color-mix(in srgb, var(--wb-danger) 12%, transparent); color: var(--wb-danger); }
+.bzhm-wb-home-todo-empty { padding: 10px 0; color: var(--wb-ink3); font-size: 11px; }
+.bzhm-wb-home-todo-undo { border: 0; background: transparent; box-shadow: none; color: var(--wb-accent); font-size: 10px; cursor: pointer; padding: 0; }
+.bzhm-wb-home-note-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--wb-ink3); }
+.bzhm-wb-home-note-done { color: var(--wb-ok); }
+.bzhm-wb-home-note-view { border: 0; background: transparent; box-shadow: none; color: var(--wb-accent); font-size: 11px; cursor: pointer; padding: 0; text-decoration: underline; }
+button.bzhm-wb-home-overview-stat { border: 0; background: transparent; box-shadow: none; font: inherit; color: inherit; cursor: pointer; text-align: left; border-radius: 10px; padding: 4px 6px; margin: -4px -6px; transition: background 0.15s ease; }
+button.bzhm-wb-home-overview-stat:hover { background: var(--wb-mini); }
+button.bzhm-wb-home-overview-stat:active { transform: scale(0.98); }
+.bzhm-wb-home-count-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.bzhm-wb-home-count-ops { display: inline-flex; gap: 2px; }
+.bzhm-wb-home-count-more, .bzhm-wb-home-count-rm { width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--wb-ink3); font-size: 12px; cursor: pointer; }
+.bzhm-wb-home-count-more:hover, .bzhm-wb-home-count-rm:hover { background: var(--wb-mini); color: var(--wb-ink); }
+.bzhm-wb-home-count-val.is-overdue .bzhm-wb-home-count-num { color: var(--wb-danger); }
+.bzhm-wb-home-count-date-txt { font-size: 10px; color: var(--wb-ink3); }
+.bzhm-wb-home-count-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.bzhm-wb-home-count-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--wb-line); border-radius: 999px; background: transparent; color: var(--wb-ink2); font-size: 10px; cursor: pointer; }
+.bzhm-wb-home-count-chip.is-on { border-color: var(--wb-ink); color: var(--wb-ink); }
+.bzhm-wb-home-count-chip-d.is-overdue { color: var(--wb-danger); }
+.bzhm-wb-home-count-form { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.bzhm-wb-home-count-lab, .bzhm-wb-home-count-date { height: 24px; padding: 0 6px; border: 1px solid var(--wb-line); border-radius: 6px; background: transparent; color: var(--wb-ink); font-family: var(--wb-sans); font-size: 11px; min-width: 0; }
+.bzhm-wb-home-count-lab { flex: 1 1 80px; }
+.bzhm-wb-home-count-add { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--wb-ink); color: var(--wb-bg); font-size: 11px; cursor: pointer; }
+.bzhm-wb-home-count-cancel { margin-top: 4px; border: 0; background: transparent; color: var(--wb-ink3); font-size: 10px; cursor: pointer; }
+.bzhm-wb-home-count-hint { margin-top: 4px; color: var(--wb-ink3); font-size: 10px; }
+.bzhm-wb-home-today-item.is-click { cursor: pointer; border-radius: 6px; padding-left: 4px; padding-right: 4px; margin-left: -4px; margin-right: -4px; transition: background 0.15s ease; }
+.bzhm-wb-home-today-item.is-click:hover { background: var(--wb-mini); }
+

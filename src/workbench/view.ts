@@ -39,6 +39,7 @@ import {
   widgetSettingsOf,
 } from './model';
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS, galleryWidgets, widgetDef } from './registry';
+import { widgetStatusOf } from './status';
 import { LOCK_PLUGIN_NAME, isWidgetLocked } from './entitlement';
 import type { WorkbenchService } from './service';
 import { DOMAIN_CHANGE_EVENT } from './links';
@@ -275,9 +276,11 @@ export class WorkbenchView {
       this.autoTimer = window.setInterval(this.onWinFocusBound, 20000);
     }
 
-    this.unsub = this.bridge.service.subscribe((data) => {
+    this.unsub = this.bridge.service.subscribe((data, changed) => {
       this.data = data;
-      this.remountAll();
+      /* 只重挂数据真正变了的域；整表刷新（changed 含全部五域）才全量重挂 */
+      if (changed && changed.length > 0 && changed.length < 5) this.remountDomains(changed);
+      else this.remountAll();
       if (this.pickerLayer) this.renderPicker();
     });
 
@@ -566,6 +569,7 @@ export class WorkbenchView {
         <span class="bzhm-wb-hd-handle" draggable="true" role="button" aria-label="${escapeHtml(`拖动 ${def.name} 排序`)}" title="${escapeHtml('拖动排序')}">${HANDLE_SVG}</span>
         <span class="bzhm-wb-dot"></span>
         <span class="bzhm-wb-name">${escapeHtml(def.name)}</span>
+        <span class="bzhm-wb-hd-status" data-wb-status></span>
         <button type="button" class="bzhm-wb-more" data-wb-more aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${def.name} 操作`)}" title="${escapeHtml('组件操作')}">⋯</button>
       </div>
       <div class="bzhm-wb-bd"></div>
@@ -601,6 +605,40 @@ export class WorkbenchView {
   }
 
   /* ---------------- 组件挂载 ---------------- */
+
+  /** 仅重挂指定域的卡片（动作成功后按域刷新，不打乱其它域里用户正在操作的卡片） */
+  private remountDomains(domains: Domain[]): void {
+    const grid = this.grid;
+    if (!grid) return;
+    const set = new Set(domains);
+    for (const mounted of Array.from(this.mounted.values())) {
+      if (!set.has(mounted.def.domain)) continue;
+      const card = mounted.card;
+      if (!card.isConnected) continue;
+      const item = this.cfg.items.find((x) => x.iid === mounted.iid);
+      const def = item ? widgetDef(item.id) : undefined;
+      if (!item || !def) continue;
+      this.cleanupOne(mounted);
+      this.mounted.delete(mounted.iid);
+      this.mountWidget(card, item, def);
+    }
+    if (this.expandLayer && this.expandDef && set.has(this.expandDef.domain)) this.refreshExpand();
+  }
+
+  /** 更新卡片（或放大层）头部右侧的状态摘要 */
+  private applyStatus(mounted: MountedWidget): void {
+    const host = mounted.card.querySelector<HTMLElement>('[data-wb-status]');
+    if (!host) return;
+    let text = '';
+    let tone = '';
+    if (!mounted.card.classList.contains('is-need') && !mounted.card.classList.contains('is-locked') && !mounted.card.classList.contains('is-err')) {
+      const st = widgetStatusOf(mounted.def, this.data, widgetSettingsOf(this.cfg, mounted.def));
+      if (st) { text = st.text; tone = st.tone || ''; }
+    }
+    host.textContent = text;
+    host.dataset.tone = tone;
+    host.hidden = !text;
+  }
 
   private remountAll(): void {
     const grid = this.grid;
@@ -658,6 +696,7 @@ export class WorkbenchView {
       mounted.card.dataset.companion = st;
       delete mounted.card.dataset.locked;
       setHtml(mounted.bd, needHtml(mounted.def, st));
+      this.applyStatus(mounted);
       return;
     }
     mounted.card.classList.remove('is-need');
@@ -668,6 +707,7 @@ export class WorkbenchView {
       mounted.card.classList.remove('is-err');
       if (mounted.def.requires) mounted.card.dataset.locked = mounted.def.requires;
       setHtml(mounted.bd, lockHtml(mounted.def));
+      this.applyStatus(mounted);
       return;
     }
     mounted.card.classList.remove('is-locked');
@@ -677,6 +717,7 @@ export class WorkbenchView {
     mounted.card.classList.toggle('is-err', err !== null);
     if (err !== null) {
       setHtml(mounted.bd, errorHtml(mounted.def.domain, err));
+      this.applyStatus(mounted);
       return;
     }
     mounted.ctx = this.makeCtx(mounted, opts);
@@ -687,6 +728,7 @@ export class WorkbenchView {
         <div class="bzhm-wb-state-s">${escapeHtml(e instanceof Error ? e.message : String(e))}</div>
       </div>`);
     }
+    this.applyStatus(mounted);
   }
 
   private cleanupOne(mounted: MountedWidget): void {
@@ -1143,6 +1185,7 @@ export class WorkbenchView {
         <div class="bzhm-wb-expand-hd">
           <span class="bzhm-wb-dot"></span>
           <span class="bzhm-wb-name">${escapeHtml(def?.name || item.id)}</span>
+          <span class="bzhm-wb-hd-status" data-wb-status></span>
           <button type="button" class="bzhm-wb-x" data-expand-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
         </div>
         <div class="bzhm-wb-expand-bd"></div>

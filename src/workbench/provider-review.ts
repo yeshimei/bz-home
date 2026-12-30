@@ -63,6 +63,7 @@ interface RawItem {
   id?: unknown;
   filePath?: unknown;
   name?: unknown;
+  deck?: unknown;
   nextReviewDate?: unknown;
   lastReviewed?: unknown;
   completed?: unknown;
@@ -292,7 +293,13 @@ function buildSnap(items: RawItem[], bank: RawQuizBank, now: number): ReviewSnap
     }
     if (isNew) snap.todayNew += 1;
 
-    const deckName = str(card.bookTitle).trim() || '未归类';
+    const ownDeck = str(it.deck).trim();
+    const bookDeck = str(card.bookTitle).trim();
+    const fp = str(it.filePath);
+    const cut = fp.lastIndexOf('/');
+    const hasCard = !!card && Object.keys(card).length > 0;
+    const deckName = ownDeck
+      || (hasCard ? (bookDeck || '未分组') : (fp ? (cut > 0 ? fp.slice(0, cut) : '根目录') : '未分组'));
     const deck = deckMap.get(deckName) ?? {
       id: deckName,
       name: deckName,
@@ -347,13 +354,16 @@ function buildSnap(items: RawItem[], bank: RawQuizBank, now: number): ReviewSnap
     if (entry && Array.isArray(entry.questions)) {
       for (const qz of entry.questions) {
         const options = Array.isArray(qz.options) ? qz.options.map(str) : [];
-        const correct = Array.isArray(qz.correctIndices) ? qz.correctIndices : [];
-        if (options.length < 2 || !correct.length) continue;
+        /* 卡片里是点选判分，只收「单答案且下标合法」的题；多选题留给复习面板里练 */
+        const correct = Array.isArray(qz.correctIndices) ? qz.correctIndices.map((v) => Number(v)) : [];
+        if (options.length < 2 || correct.length !== 1) continue;
+        const ans = correct[0];
+        if (!Number.isInteger(ans) || ans < 0 || ans >= options.length) continue;
         const quiz: ReviewQuizCard = {
           id: `${key}:${snap.quiz.length}`,
           q: str(qz.question).trim(),
           options,
-          answer: Number(correct[0]) || 0,
+          answer: ans,
           explain: str(qz.explain).trim(),
         };
         snap.quiz.push(quiz);
@@ -444,6 +454,10 @@ interface ReviewApi {
   addCards?: (cards: unknown[]) => Promise<{ added?: number; exists?: number; notFound?: number }>;
   openCardFlow?: (opts: Record<string, unknown>) => void;
   focusCard?: (key: string) => Promise<void> | void;
+  openPanel?: () => Promise<void> | void;
+  openQuizPractice?: () => void;
+  /** 按范围 / 牌组开始本轮（bz-review v8；返回 started=false 表示只打开了面板或没有可复习项） */
+  startRound?: (opts: { scope?: string; deck?: string }) => Promise<{ started?: boolean; message?: string }> | { started?: boolean; message?: string };
 }
 
 interface ReviewPluginInstance {
@@ -455,8 +469,6 @@ function reviewInstance(app: unknown): ReviewPluginInstance | null {
   return plugins?.[PLUGIN_ID] ?? null;
 }
 
-const REVIEW_CMD_OPEN = 'bz-review:review-open';
-const REVIEW_CMD_START = 'bz-review:review-start';
 
 /** 纯界面动作：翻面 / 下一张 / 作答判分由组件本地状态完成，不碰插件数据 */
 const LOCAL_ACTIONS = new Set([
@@ -487,17 +499,34 @@ export async function actReview(
       const inst = reviewInstance(deps.app);
       const api = inst?.reviewApi;
       const key = str(payload.key).trim();
-      if (key && api?.focusCard) {
+      if (key) {
+        if (!api?.focusCard) return { ok: false, message: '请启用新版 bz Review' };
         await api.focusCard(key);
         return { ok: true, message: '已定位卡片' };
       }
-      if (deps.runCommand?.(REVIEW_CMD_OPEN)) return { ok: true, message: '已打开复习面板' };
-      return { ok: false, message: 'bz Review 未启用' };
+      if (!api?.openPanel) return { ok: false, message: '请启用新版 bz Review' };
+      await api.openPanel();
+      return { ok: true, message: '已打开复习面板' };
     }
 
     case 'start-session': {
-      if (deps.runCommand?.(REVIEW_CMD_START)) return { ok: true, message: '已开始本轮复习' };
-      return { ok: false, message: 'bz Review 未启用' };
+      const scope = str(payload.scope);
+      const deck = str(payload.deck);
+      const api = reviewInstance(deps.app)?.reviewApi;
+      const label = deck
+        ? `已开始复习「${deck}」`
+        : scope === 'overdue' ? '已开始本轮复习 · 从逾期开始'
+          : scope === 'today' ? '已开始本轮复习 · 今天要复习的'
+            : scope === 'future' ? '已打开复习面板 · 未来到期在「未来」列'
+              : '已开始本轮复习';
+      if (!api?.startRound) return { ok: false, message: '请启用新版 bz Review' };
+      try {
+        const res = await api.startRound({ ...(scope ? { scope } : {}), ...(deck ? { deck } : {}) });
+        if (res && res.started === false) return { ok: true, message: res.message || label };
+        return { ok: true, message: label };
+      } catch {
+        return { ok: false, message: '开始复习失败' };
+      }
     }
 
     case 'open-flow': {
@@ -566,20 +595,19 @@ export async function actReview(
 
     case 'open-quiz': {
       const api = reviewLink(deps.app);
-      if (api?.openQuizPractice) {
-        api.openQuizPractice();
-        return { ok: true };
-      }
-      if (deps.runCommand?.(REVIEW_CMD_OPEN)) return { ok: true };
-      return { ok: false, message: 'bz Review 未启用' };
+      if (!api?.openQuizPractice) return { ok: false, message: '请启用新版 bz Review' };
+      api.openQuizPractice();
+      return { ok: true };
     }
 
     case 'answer-quiz':
       return { ok: false, message: '请在做题练习中作答' };
 
     case 'plan': {
-      if (deps.runCommand?.(REVIEW_CMD_OPEN)) return { ok: true };
-      return { ok: false, message: 'bz Review 未启用' };
+      const api = reviewLink(deps.app);
+      if (!api?.openPanel) return { ok: false, message: '请启用新版 bz Review' };
+      await api.openPanel();
+      return { ok: true };
     }
 
     default:

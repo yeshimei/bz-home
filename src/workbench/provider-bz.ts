@@ -7,6 +7,7 @@
  * 数据目录：插件 data.json 的 storagePath → bz/storage → CONFIG/STORAGE；
  * 日记为 vault 内 markdown，目录取 data.json 的 diaryDirectory（空回落「我的/日记」）。
  * ============================================================ */
+import { bzLink } from './links';
 import type {
   ActionResult,
   BzBelongingCategory,
@@ -355,7 +356,7 @@ export function parseCinema(root: unknown): BzSnap['cinema'] {
   }
 
   recent.sort((a, b) => b.at.localeCompare(a.at));
-  return { want, doing, done, recent: recent.slice(0, 5) };
+  return { want, doing, done, recent: recent.slice(0, 40) };
 }
 
 /* ---------------- 知识盒 ---------------- */
@@ -591,6 +592,16 @@ export async function actBz(
     if (!cmd) return { ok: false, message: '未知入口' };
     if (!deps.runCommand) return { ok: false, message: '未配置命令执行' };
     return deps.runCommand(cmd) ? { ok: true } : { ok: false, message: '命令未找到' };
+  }
+  /* 备忘录行内勾选：走 bz 备忘录门面（与 bz 面板同一套落盘） */
+  if (action === 'memo-toggle') {
+    const id = str(payload.id);
+    const done = payload.done !== false;
+    if (!id) return { ok: false, message: '条目不存在' };
+    const memo = bzLink(deps.app)?.memo;
+    if (!memo?.toggle) return { ok: false, message: 'bz 未启用或版本过旧' };
+    const ok = await memo.toggle(id, done);
+    return ok ? { ok: true, message: done ? '已完成' : '已恢复' } : { ok: false, message: '条目不存在' };
   }
   return { ok: false, message: `未知动作 ${action}` };
 }

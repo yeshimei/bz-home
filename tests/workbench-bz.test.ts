@@ -403,13 +403,13 @@ function mount(id: string, snap: BzSnap, settings: Record<string, unknown> = {})
 describe('bz 组件挂载', () => {
   it('七个组件都在注册表且尺寸与 model 一致', () => {
     const sizes: Record<string, [number, number, number, number]> = {
-      'bz-memo': [4, 3, 3, 2],
-      'bz-diary': [4, 3, 3, 2],
-      'bz-favorites': [4, 3, 3, 2],
-      'bz-clipbook': [4, 2, 3, 2],
-      'bz-belongings': [4, 3, 3, 2],
-      'bz-cinema': [4, 3, 3, 2],
-      'bz-knowledge': [4, 2, 3, 2],
+      'bz-memo': [4, 3, 3, 3],
+      'bz-diary': [4, 3, 3, 3],
+      'bz-favorites': [4, 3, 3, 3],
+      'bz-clipbook': [4, 3, 3, 3],
+      'bz-belongings': [4, 3, 3, 3],
+      'bz-cinema': [4, 3, 3, 3],
+      'bz-knowledge': [4, 3, 3, 3],
     };
     for (const [id, [w, h, minW, minH]] of Object.entries(sizes)) {
       const def = BZ_WIDGETS.find((d) => d.id === id);
@@ -433,7 +433,7 @@ describe('bz 组件挂载', () => {
     const root = el.querySelector('.bzhm-wb-bz-root');
     expect(root).toBeTruthy();
     expect(el.textContent?.length).toBeGreaterThan(0);
-    root?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    (id === 'bz-favorites' ? el.querySelector('.bzhm-wb-bz-allbtn') : root)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(svc.act).toHaveBeenCalledWith('bz', 'open', { key });
   });
 
@@ -497,11 +497,11 @@ describe('bz 组件挂载', () => {
     const empty = okSnap();
     empty.favorites.recent = [];
     const a = mount('bz-favorites', empty);
-    a.el.querySelector('.bzhm-wb-state.is-action')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    a.el.querySelector('.bzhm-wb-bz-openbtn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(a.svc.act).toHaveBeenCalledWith('bz', 'open', { key: 'favorites' });
 
     const b = mount('bz-clipbook', emptyBzSnap('empty'));
-    b.el.querySelector('.bzhm-wb-state.is-action')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    b.el.querySelector('.bzhm-wb-bz-openbtn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(b.svc.act).toHaveBeenCalledWith('bz', 'open', { key: 'clipbook' });
   });
 

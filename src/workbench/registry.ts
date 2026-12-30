@@ -8,15 +8,18 @@ import { REVIEW_WIDGETS } from './widgets-review';
 import { BILL_WIDGETS } from './widgets-bill';
 import { HOME_WIDGETS } from './widgets-home';
 import { BZ_WIDGETS } from './widgets-bz';
+import { WIDGET_STATUS } from './status';
 
 const DOMAIN_ORDER: Domain[] = ['reader', 'review', 'bill', 'home', 'bz'];
 
 /** 付费域组件：没检测到对应插件高级版 / 赞助人码时只显示带锁提示 */
 const PAID_DOMAINS: readonly Domain[] = ['reader', 'review', 'bill'];
 
-function withRequires(def: WorkbenchWidgetDef): WorkbenchWidgetDef {
-  if (def.requires || !PAID_DOMAINS.includes(def.domain)) return def;
-  return { ...def, requires: def.domain as PaidDomain };
+function enrich(def: WorkbenchWidgetDef): WorkbenchWidgetDef {
+  const status = def.status ?? WIDGET_STATUS[def.id];
+  const requires = def.requires ?? (PAID_DOMAINS.includes(def.domain) ? (def.domain as PaidDomain) : undefined);
+  if (status === undefined && requires === undefined) return def;
+  return { ...def, ...(requires ? { requires } : {}), ...(status !== undefined ? { status } : {}) };
 }
 
 export const ALL_WIDGETS: WorkbenchWidgetDef[] = [
@@ -25,7 +28,7 @@ export const ALL_WIDGETS: WorkbenchWidgetDef[] = [
   ...BILL_WIDGETS,
   ...HOME_WIDGETS,
   ...BZ_WIDGETS,
-].map(withRequires);
+].map(enrich);
 
 const BY_ID = new Map<string, WorkbenchWidgetDef>();
 for (const def of ALL_WIDGETS) if (!BY_ID.has(def.id)) BY_ID.set(def.id, def);

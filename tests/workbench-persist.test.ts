@@ -34,15 +34,15 @@ describe('工作台持久化 · 归一化往返', () => {
         { iid: 'a', id: 'reader-continue', w: 6, h: 3 },
         { iid: 'b', id: 'no-such-widget', w: 4, h: 2 },
         { iid: 'c', id: 'bill-month', w: 99, h: 99 },
-        { iid: 'd', id: 'review-due', w: 0, h: 0 },
+        { iid: 'd', id: 'review-today', w: 0, h: 0 },
       ],
     };
     const norm = normalizeWorkbench(raw, KNOWN_WIDGET_IDS);
-    expect(norm.items.map((x) => x.id)).toEqual(['reader-continue', 'bill-month', 'review-due']);
+    expect(norm.items.map((x) => x.id)).toEqual(['reader-continue', 'bill-month', 'review-today']);
     const bill = norm.items.find((x) => x.id === 'bill-month');
     expect(bill!.w).toBeLessThanOrEqual(12);
     expect(bill!.h).toBeLessThanOrEqual(8);
-    const review = norm.items.find((x) => x.id === 'review-due');
+    const review = norm.items.find((x) => x.id === 'review-today');
     expect(review!.w).toBeGreaterThanOrEqual(1);
     expect(review!.h).toBeGreaterThanOrEqual(1);
   });
