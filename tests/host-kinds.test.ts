@@ -21,6 +21,7 @@ function makeApp() {
       getRightLeaf: vi.fn(() => null),
       revealLeaf: vi.fn(async () => {}),
       activeLeaf,
+      getMostRecentLeaf: vi.fn(() => activeLeaf),
       leftRibbon: { removeRibbonAction: vi.fn() },
     },
     vault: {

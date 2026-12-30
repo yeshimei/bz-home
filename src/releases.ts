@@ -29,6 +29,91 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '0.3.1',
+    date: '2026-12-30',
+    add: [
+      {
+        k: { zh: '深度联动', en: 'Deep integration' },
+        t: {
+          zh: '工作台卡片接入五个插件的统一接口，阅读、复习、记账、首页与 bz 卡片都能读取真实数据并直接操作。',
+          en: "Workbench cards now use the five plugins' unified interfaces, so reading, review, bookkeeping, home and bz cards read real data and act on it directly.",
+        },
+      },
+      {
+        k: { zh: '设置重做', en: 'Settings redesign' },
+        t: {
+          zh: '设置面板改为纸感单列布局，左侧无底色导航，右侧按卡片展示并标注真实设置项数量。',
+          en: 'Settings have a paper-like single-column layout, with borderless navigation on the left and cards on the right showing the real number of settings.',
+        },
+      },
+      {
+        k: { zh: '更新提示条', en: 'Update banner' },
+        t: {
+          zh: '有新版本时在主界面头行下方显示提示条，可以直接去市场下载、去 GitHub 下载或忽略这一版。',
+          en: 'When a new version is available, a banner appears below the header with options to download from the marketplace, download from GitHub or skip this release.',
+        },
+      },
+    ],
+    imp: [
+      {
+        k: { zh: '桌面浮窗', en: 'Desktop float' },
+        t: {
+          zh: '撤销顶部三页标签，按窗口宽度逐级并排入口、时间线与工作台，尽量早显示、晚隐藏。',
+          en: 'The top three-page tabs are gone; Entries, Timeline and Workbench sit side by side as width allows, showing as early and hiding as late as possible.',
+        },
+      },
+      {
+        k: { zh: '移动端工作台', en: 'Mobile workbench' },
+        t: {
+          zh: '修复面板重建后工作台空白，手机宽度下所有卡片也能正常加载与展示。',
+          en: 'Fixed a blank workbench after the panel is rebuilt, so every card loads and displays at phone width.',
+        },
+      },
+      {
+        k: { zh: '记一笔分类', en: 'Quick-add categories' },
+        t: {
+          zh: '工作台记一笔改用 bz bill 的真实分类，常用分类按本月支出自动排序。',
+          en: "Quick add on the workbench now uses bz bill's real categories, with frequent categories sorted by this month's spending.",
+        },
+      },
+      {
+        k: { zh: '卡片布局', en: 'Card layout' },
+        t: {
+          zh: '修复多张卡片数据溢出与按钮挤压，闪卡快测题目和评分按钮各归其位，首页概览与预算等卡片排版更稳。',
+          en: 'Fixed overflowing data and squeezed buttons across several cards; the quiz prompt and rating buttons now sit in place, and the home overview and budget cards lay out more reliably.',
+        },
+      },
+      {
+        k: { zh: '编辑态控件', en: 'Edit-only controls' },
+        t: {
+          zh: '卡片拖动手柄、菜单与缩放手柄只在编辑态出现，普通浏览更干净。',
+          en: 'Drag handles, menus and resize handles appear only while editing, leaving normal browsing cleaner.',
+        },
+      },
+      {
+        k: { zh: '书架与继续阅读', en: 'Shelf and continue reading' },
+        t: {
+          zh: '卡片显示真实书封，去掉章节箭头并让标题贴左对齐。',
+          en: 'Cards show real book covers, the chapter arrow is removed and titles align left.',
+        },
+      },
+      {
+        k: { zh: '内测激活', en: 'Beta activation' },
+        t: {
+          zh: '输入正确内测码后浮窗直接留在屏幕上，不再需要重新打开。',
+          en: 'After entering a valid beta code, the floating window stays on screen without needing to reopen it.',
+        },
+      },
+      {
+        k: { zh: '切换方案', en: 'Switching layouts' },
+        t: {
+          zh: '应用默认布局覆盖当前布局前会先二次确认，避免误覆盖。',
+          en: 'Applying the default layout now asks for confirmation before replacing the current layout, preventing accidental overwrites.',
+        },
+      },
+    ],
+  },
+  {
     version: '0.3.0',
     date: '2026-12-28',
     add: [

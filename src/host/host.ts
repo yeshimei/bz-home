@@ -1540,15 +1540,14 @@ export class HostManager {
     }
   }
 
-  /** 主区域最近的 leaf；activeLeaf 可能是侧栏书签/搜索页，页眉图标在那儿看不见 */
+  /** 主区域最近的 leaf；最近活跃的可能是侧栏书签/搜索页，页眉图标在那儿看不见 */
   private mainLeaf(): WorkspaceLeaf | null {
-    // activeLeaf 已弃用：改从 workspace 的内部读当前 leaf，行为不变
-    const active = (this.app.workspace as unknown as { activeLeaf?: WorkspaceLeaf | null }).activeLeaf;
-    if (active && this.sideOf(active) === null) return active;
     const ws = this.app.workspace as unknown as {
       rootSplit?: unknown;
       getMostRecentLeaf?: (root?: unknown) => WorkspaceLeaf | null;
     };
+    const active = ws.getMostRecentLeaf?.();
+    if (active && this.sideOf(active) === null) return active;
     const recent = ws.getMostRecentLeaf?.(ws.rootSplit);
     if (recent && this.sideOf(recent) === null) return recent;
     return null;
