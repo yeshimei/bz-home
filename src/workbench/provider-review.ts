@@ -12,7 +12,7 @@
  *  - <storagePath>/review.json：排期条目数组（或 { items: [] }）
  *  - <storagePath>/review-quiz.json：按卡片钥匙索引的选择题库
  * ============================================================ */
-import { reviewLink } from './links';
+import { invokeDomainApi, reviewLink } from './links';
 import type {
   ActionResult,
   ProviderDeps,
@@ -610,8 +610,10 @@ export async function actReview(
       return { ok: true };
     }
 
-    default:
+    default: {
       if (LOCAL_ACTIONS.has(action)) return { ok: true };
-      return { ok: false, message: '未知动作' };
+      const res = await invokeDomainApi(reviewLink(deps.app), action, payload);
+      return res ?? { ok: false, message: '未知动作' };
+    }
   }
 }

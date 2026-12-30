@@ -7,7 +7,7 @@
  * 数据目录：插件 data.json 的 storagePath → bz/storage → CONFIG/STORAGE；
  * 日记为 vault 内 markdown，目录取 data.json 的 diaryDirectory（空回落「我的/日记」）。
  * ============================================================ */
-import { bzLink } from './links';
+import { bzLink, invokeDomainApi } from './links';
 import type {
   ActionResult,
   BzBelongingCategory,
@@ -603,5 +603,6 @@ export async function actBz(
     const ok = await memo.toggle(id, done);
     return ok ? { ok: true, message: done ? '已完成' : '已恢复' } : { ok: false, message: '条目不存在' };
   }
-  return { ok: false, message: `未知动作 ${action}` };
+  const res = await invokeDomainApi(bzLink(deps.app), action, payload);
+  return res ?? { ok: false, message: `未知动作 ${action}` };
 }

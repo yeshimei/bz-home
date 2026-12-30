@@ -563,6 +563,8 @@ export interface WorkbenchData {
 export interface ActionResult {
   ok: boolean;
   message?: string;
+  /** 域插件通用 invoke 返回的数据（新工作台组件可自由读取，不改变现有动作） */
+  data?: unknown;
 }
 
 /**

@@ -54,10 +54,56 @@ interface BzLinkMemoApi {
   open?: () => void;
 }
 
-export interface BzLinkApi {
+export interface DomainInvokeResult {
+  ok: boolean;
+  message?: string;
+  data?: unknown;
+}
+
+/** 四个域插件统一门面契约：除各自结构化接口外，都提供命令清单与通用 invoke。
+ *  以后工作台新增组件可直接用 invoke 调域插件能力，不必修改 provider / 域插件代码。 */
+export interface DomainApiSurface {
+  version?: number;
+  invoke?: (action: string, payload?: Record<string, unknown>) => unknown;
+  commands?: () => Array<{ id: string; name?: string }>;
+  command?: (id: string) => boolean | Promise<boolean>;
+  manifest?: () => string[];
+}
+
+export interface BzLinkApi extends DomainApiSurface {
   version?: number;
   pomodoro?: BzLinkPomodoroApi;
   memo?: BzLinkMemoApi;
+}
+
+/**
+ * 通用门面调用：新组件传任意 action/payload 给域插件统一 invoke。
+ * 插件没有 invoke 时返回 null（调用方按「不支持」处理）；异常收拢成失败结果。
+ */
+export async function invokeDomainApi(
+  api: DomainApiSurface | null | undefined,
+  action: string,
+  payload: Record<string, unknown> = {},
+): Promise<DomainInvokeResult | null> {
+  if (!api || typeof api.invoke !== 'function') return null;
+  try {
+    const raw = await api.invoke(action, payload);
+    if (raw && typeof raw === 'object') {
+      const r = raw as { ok?: unknown; message?: unknown; data?: unknown };
+      if (typeof r.ok === 'boolean') {
+        return {
+          ok: r.ok,
+          ...(typeof r.message === 'string' && r.message ? { message: r.message } : {}),
+          ...(r.data !== undefined ? { data: r.data } : {}),
+        };
+      }
+      return { ok: true, data: raw };
+    }
+    if (typeof raw === 'boolean') return { ok: raw, data: raw };
+    return raw === undefined ? { ok: true } : { ok: true, data: raw };
+  } catch (e: unknown) {
+    return { ok: false, message: e instanceof Error && e.message ? e.message : '操作失败' };
+  }
 }
 
 /* ---------------- 通用探测 ---------------- */
@@ -81,7 +127,7 @@ export function bzLink(app: unknown): BzLinkApi | null {
 
 /* ---------------- bz-reader ---------------- */
 
-export interface ReaderLinkApi {
+export interface ReaderLinkApi extends DomainApiSurface {
   openBookById?: (bookId: string) => Promise<boolean> | boolean;
   openHighlight?: (bookId: string, highlightId: string) => Promise<boolean> | boolean;
   openBookmark?: (bookId: string, bookmarkId: string) => Promise<boolean> | boolean;
@@ -115,7 +161,7 @@ export interface ReviewStartResult {
   message?: string;
 }
 
-export interface ReviewLinkApi {
+export interface ReviewLinkApi extends DomainApiSurface {
   startRound?: (opts: { scope?: string; deck?: string }) => Promise<ReviewStartResult>;
   rateCard?: (cardId: string, rating: ReviewRating) => Promise<ReviewRateResult>;
   openQuizPractice?: () => void;
@@ -138,7 +184,8 @@ export interface BillImportFile {
   bytes: Uint8Array;
 }
 
-export interface BillLinkApi {
+export interface BillLinkApi extends DomainApiSurface {
+  billApi?: DomainApiSurface;
   importFiles?: (files: BillImportFile[]) => Promise<{ stats?: { parsed?: number } }>;
   importFromBytes?: (name: string, bytes: Uint8Array) => Promise<{ stats?: { parsed?: number } }>;
   openReview?: () => Promise<void> | void;
@@ -153,7 +200,11 @@ export interface BillLinkApi {
 /** bz-bill 的公开能力直接挂在插件实例上（main.ts 顶部方法），这里包成显式门面 */
 export function billLink(app: unknown): BillLinkApi | null {
   const inst = pluginInstance<BillLinkApi>(app, 'bz-bill');
-  return inst && (typeof inst.openHome === 'function' || typeof inst.importManualEntry === 'function') ? inst : null;
+  return inst && (
+    typeof inst.openHome === 'function'
+    || typeof inst.importManualEntry === 'function'
+    || typeof inst.billApi?.invoke === 'function'
+  ) ? inst : null;
 }
 
 /* ---------------- 域数据变更广播 ---------------- */

@@ -15,7 +15,7 @@
  *   <root>/inbox/               账单信箱待导入文件
  * ============================================================
  */
-import { billLink } from './links';
+import { billLink, invokeDomainApi, type DomainApiSurface } from './links';
 import type {
   ActionResult,
   BillBudgetProgress,
@@ -812,6 +812,8 @@ interface BillPlugin {
   importManualEntry?: (input: ManualInput, opts?: { open?: boolean }) => Promise<ManualResult>;
   confirmPending?: (id?: unknown) => Promise<boolean> | boolean;
   ignorePending?: (id?: unknown) => Promise<boolean> | boolean;
+  billApi?: DomainApiSurface;
+  invoke?: DomainApiSurface['invoke'];
 }
 
 function pluginOf(app: AppInternals): BillPlugin {
@@ -946,7 +948,10 @@ export async function actBill(
       const ok = await instance.ignorePending(id);
       return ok === true ? { ok: true, message: '已忽略这笔流水' } : { ok: false, message: '这笔待审核流水不存在或已处理' };
     }
-    default:
-      return { ok: false, message: '未知动作' };
+    default: {
+      const surface = instance.billApi ?? (typeof instance.invoke === 'function' ? instance : null);
+      const res = await invokeDomainApi(surface, action, payload);
+      return res ?? { ok: false, message: '未知动作' };
+    }
   }
 }

@@ -10,7 +10,7 @@
  *  - 插件读不到 → missing；插件在但没有书 / 没有数据文件 → empty
  *  - JSON 解析失败 / 结构损坏 → error + message；字段拿不到给零值 / 空数组，不编造
  * ============================================================ */
-import { readerLink } from './links';
+import { invokeDomainApi, readerLink } from './links';
 import type {
   ActionResult,
   ProviderDeps,
@@ -579,7 +579,9 @@ export async function actReader(
     case 'ai-explain':
       return { ok: false, message: 'AI 伴读请在阅读器内使用' };
 
-    default:
-      return { ok: false, message: `不支持的动作：${action}` };
+    default: {
+      const res = await invokeDomainApi(api, action, p);
+      return res ?? { ok: false, message: `不支持的动作：${action}` };
+    }
   }
 }
