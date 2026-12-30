@@ -376,80 +376,59 @@ describe('工作台页签记忆', () => {
   });
 });
 
-describe('浮窗宽度策略：按页组合响应式 / 移动端标签切换', () => {
+describe('浮窗宽度策略：尽量早显示、晚隐藏，一列一列收放 / 移动端标签切换', () => {
   const three: PageId[] = ['entries', 'timeline', 'workspace'];
   const ew: PageId[] = ['entries', 'workspace'];
   const tw: PageId[] = ['timeline', 'workspace'];
 
-  it('三页组合：够三栏宽（≥1272）三栏并排，不够切三页标签、不隐藏任何一页', () => {
-    expect(resolvePanelNarrow(1320, three, false)).toEqual({
-      tabs: false, narrow: false, pages: three,
-    });
-    expect(resolvePanelNarrow(1272, three, false)).toEqual({
-      tabs: false, narrow: false, pages: three,
-    });
-    expect(resolvePanelNarrow(1271, three, false)).toEqual({
-      tabs: true, narrow: false, pages: three,
-    });
-    expect(resolvePanelNarrow(900, three, false)).toEqual({
-      tabs: true, narrow: false, pages: three,
+  it('三页：各列最小可用宽之和 720 就并排三栏；再窄先收工作台，不会拖到很宽才显示', () => {
+    expect(resolvePanelNarrow(1320, three, false)).toEqual({ tabs: false, narrow: false, pages: three });
+    expect(resolvePanelNarrow(900, three, false)).toEqual({ tabs: false, narrow: false, pages: three });
+    expect(resolvePanelNarrow(720, three, false)).toEqual({ tabs: false, narrow: false, pages: three });
+    expect(resolvePanelNarrow(719, three, false)).toEqual({
+      tabs: false, narrow: false, pages: ['entries', 'timeline'],
     });
     expect(resolvePanelNarrow(600, three, false)).toEqual({
-      tabs: true, narrow: false, pages: three,
+      tabs: false, narrow: false, pages: ['entries', 'timeline'],
     });
   });
 
-  it('入口 + 工作台两页：≥992 并排，不够切两页标签，工作台始终在场', () => {
-    expect(resolvePanelNarrow(1120, ew, false)).toEqual({
-      tabs: false, narrow: false, pages: ew,
+  it('入口 + 时间线两栏并排门槛 478；再窄才隐藏时间线只留入口并铺满', () => {
+    expect(resolvePanelNarrow(478, three, false)).toEqual({
+      tabs: false, narrow: false, pages: ['entries', 'timeline'],
     });
-    expect(resolvePanelNarrow(992, ew, false)).toEqual({
-      tabs: false, narrow: false, pages: ew,
+    expect(resolvePanelNarrow(477, three, false)).toEqual({
+      tabs: false, narrow: false, pages: ['entries'],
     });
-    expect(resolvePanelNarrow(991, ew, false)).toEqual({
-      tabs: true, narrow: false, pages: ew,
+    expect(resolvePanelNarrow(320, three, false)).toEqual({
+      tabs: false, narrow: false, pages: ['entries'],
     });
-    expect(resolvePanelNarrow(795, ew, false)).toEqual({
-      tabs: true, narrow: false, pages: ew,
-    });
-  });
-
-  it('时间线 + 工作台两页：≥1032 并排，不够切两页标签，不会把工作台藏到只剩时间线', () => {
-    expect(resolvePanelNarrow(1120, tw, false)).toEqual({
-      tabs: false, narrow: false, pages: tw,
-    });
-    expect(resolvePanelNarrow(1032, tw, false)).toEqual({
-      tabs: false, narrow: false, pages: tw,
-    });
-    expect(resolvePanelNarrow(1031, tw, false)).toEqual({
-      tabs: true, narrow: false, pages: tw,
-    });
-    expect(resolvePanelNarrow(500, tw, false)).toEqual({
-      tabs: true, narrow: false, pages: tw,
-    });
-  });
-
-  it('单页组合：不切标签、不进入堆叠，页内容直接铺满（不再按 46% 只占一角）', () => {
-    for (const p of ['entries', 'timeline', 'workspace'] as PageId[]) {
-      expect(resolvePanelNarrow(1200, [p], false)).toEqual({ tabs: false, narrow: false, pages: [p] });
-      expect(resolvePanelNarrow(795, [p], false)).toEqual({ tabs: false, narrow: false, pages: [p] });
-      expect(resolvePanelNarrow(320, [p], false)).toEqual({ tabs: false, narrow: false, pages: [p] });
-    }
-  });
-
-  it('入口 + 时间线两页保持原规则：≥760 并排、<760 纵向堆叠、<560 只留入口', () => {
     expect(resolvePanelNarrow(800, ['entries', 'timeline'], false)).toEqual({
       tabs: false, narrow: false, pages: ['entries', 'timeline'],
     });
-    expect(resolvePanelNarrow(700, ['entries', 'timeline'], false)).toEqual({
-      tabs: false, narrow: true, pages: ['entries', 'timeline'],
+    expect(resolvePanelNarrow(477, ['entries', 'timeline'], false)).toEqual({
+      tabs: false, narrow: false, pages: ['entries'],
     });
-    expect(resolvePanelNarrow(560, ['entries', 'timeline'], false)).toEqual({
-      tabs: false, narrow: true, pages: ['entries', 'timeline'],
-    });
-    expect(resolvePanelNarrow(559, ['entries', 'timeline'], false)).toEqual({
-      tabs: false, narrow: true, pages: ['entries'],
-    });
+  });
+
+  it('入口 + 工作台两页：480 就并排，再窄只留入口', () => {
+    expect(resolvePanelNarrow(900, ew, false)).toEqual({ tabs: false, narrow: false, pages: ew });
+    expect(resolvePanelNarrow(480, ew, false)).toEqual({ tabs: false, narrow: false, pages: ew });
+    expect(resolvePanelNarrow(479, ew, false)).toEqual({ tabs: false, narrow: false, pages: ['entries'] });
+  });
+
+  it('时间线 + 工作台两页：520 就并排，再窄只留时间线（全宽）', () => {
+    expect(resolvePanelNarrow(900, tw, false)).toEqual({ tabs: false, narrow: false, pages: tw });
+    expect(resolvePanelNarrow(520, tw, false)).toEqual({ tabs: false, narrow: false, pages: tw });
+    expect(resolvePanelNarrow(519, tw, false)).toEqual({ tabs: false, narrow: true, pages: ['timeline'] });
+  });
+
+  it('桌面端单页：入口任意宽度都铺满，时间线 / 工作台单页走全宽窄布局', () => {
+    for (const w of [1200, 795, 320]) {
+      expect(resolvePanelNarrow(w, ['entries'], false)).toEqual({ tabs: false, narrow: false, pages: ['entries'] });
+      expect(resolvePanelNarrow(w, ['timeline'], false)).toEqual({ tabs: false, narrow: true, pages: ['timeline'] });
+      expect(resolvePanelNarrow(w, ['workspace'], false)).toEqual({ tabs: false, narrow: true, pages: ['workspace'] });
+    }
   });
 
   it('移动端含工作台的多页始终用顶部标签切换，不按宽度走逐级降级', () => {
@@ -461,6 +440,9 @@ describe('浮窗宽度策略：按页组合响应式 / 移动端标签切换', (
     });
     expect(resolvePanelNarrow(390, ew, true)).toEqual({
       tabs: true, narrow: false, pages: ew,
+    });
+    expect(resolvePanelNarrow(390, ['entries', 'timeline'], true)).toEqual({
+      tabs: false, narrow: true, pages: ['entries', 'timeline'],
     });
   });
 

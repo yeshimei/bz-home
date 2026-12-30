@@ -534,19 +534,6 @@ button.bzhm-wb-hbtn {
 .bzhm-p-body:not([data-pages~="workspace"]) .bzhm-wb-col { display: none; }
 .bzhm-p-body:not([data-pages~="timeline"]) .bzhm-p-split { display: none; }
 
-/* 单页非标签模式：那一页直接吃满浮窗宽度，不再按 46% 分割或固定窄列只占一角 */
-.bzhm-p-body[data-pages="entries"]:not(.bzhm-p-body--tabs) .bzhm-p-entries {
-  flex: 1 1 auto;
-  width: auto;
-  max-width: none;
-  min-width: 0;
-}
-.bzhm-p-body[data-pages="timeline"]:not(.bzhm-p-body--tabs) .bzhm-p-tl {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-}
-
 /* 顶部三页切换条：只在窄宽三页模式出现 */
 .bzhm-p-tabs { display: none; }
 .bzhm-p-tab {
@@ -575,34 +562,40 @@ button.bzhm-wb-hbtn {
 .bzhm-p-tab:hover { color: var(--ink); background: var(--line2); }
 .bzhm-p-tab.is-on { background: var(--accent-soft); color: var(--ink); }
 
-/* 宽规格（≥ ~1180 内容宽）：入口 240 / 时间线 280 / 工作台吃满余量，细竖线分隔 */
+/* 宽规格：入口 240 / 时间线 280 / 工作台吃满余量，细竖线分隔。
+   列可收缩到各自最小可用宽（200 / 240 / 280，与 panel.ts FLOAT_COL_MIN_WIDTH 对齐），
+   空间一够就并排、窄到实在放不下才由正文收起某一列，不再等很宽才显示 */
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) {
   padding: 12px 0 8px;
 }
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-entries-col {
-  flex: 0 0 240px;
+  flex: 0 1 240px;
   width: 240px;
-  min-width: 0;
+  min-width: 200px;
   padding: 0 14px 0 16px;
 }
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-p-tl {
-  flex: 0 0 280px;
+  flex: 0 1 280px;
   width: 280px;
-  min-width: 0;
+  min-width: 240px;
   padding: 0 16px;
   border-left: 1px solid var(--line2);
 }
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-wb-col {
   flex: 1 1 0;
+  min-width: 280px;
   padding: 0 16px;
   border-left: 1px solid var(--line2);
 }
-/* 只有工作台一面时独占整窗，左侧不该有分隔竖线 */
-.bzhm-p-body[data-pages="workspace"]:not(.bzhm-p-body--tabs) .bzhm-wb-col {
-  border-left: 0;
-}
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-p-split {
   display: none;
+}
+/* 只剩入口一页（其余列被收掉或配置里只留入口）：入口铺满整窗，不按 46% 只占一角 */
+.bzhm-p-body[data-pages="entries"]:not(.bzhm-p-body--tabs) .bzhm-entries-col {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
 }
 /* 三栏、三页与单页窄面板：时间线不再单独套圆角卡片，与另两栏同底 */
 .bzhm-p-body[data-pages~="workspace"] .bzhm-tl-card,
@@ -695,8 +688,20 @@ button.bzhm-wb-hbtn {
   .bzhm-p-body--tabs[data-pages][data-active="timeline"] .bzhm-p-tl { display: flex; flex: 1 1 auto; min-height: 0; }
   .bzhm-p-body--narrow[data-pages~="timeline"]:not([data-pages="timeline"]) .bzhm-p-tl { display: flex; flex: none; height: 46vh; }
   .bzhm-p-body--narrow[data-pages="timeline"] .bzhm-p-tl { display: flex; flex: 1 1 auto; height: auto; min-height: 0; }
-  .bzhm-p-body[data-pages="timeline"]:not(.bzhm-p-body--tabs) .bzhm-p-tl { display: flex; flex: 1 1 auto; width: 100%; min-height: 0; }
   .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) { padding: 12px 0 8px; }
+  /* 入口 + 时间线两栏并排已下沉到 478px 才收时间线：559 档旧的「藏时间线 + 竖排」不再适用 */
+  .bzhm-p-body[data-pages~="entries"][data-pages~="timeline"]:not(.bzhm-p-body--tabs):not(.bzhm-p-body--narrow) {
+    flex-direction: row;
+    gap: 0;
+    padding: 12px 12px 10px;
+  }
+  .bzhm-p-body[data-pages~="entries"][data-pages~="timeline"]:not(.bzhm-p-body--tabs):not(.bzhm-p-body--narrow) .bzhm-p-tl { display: flex; }
+  .bzhm-p-body[data-pages~="entries"][data-pages~="timeline"]:not(.bzhm-p-body--tabs):not(.bzhm-p-body--narrow) .bzhm-p-split { display: flex; }
+  .bzhm-p-body[data-pages~="entries"][data-pages~="timeline"]:not(.bzhm-p-body--tabs):not(.bzhm-p-body--narrow) .bzhm-p-entries {
+    flex: 0 0 clamp(200px, var(--bzhm-p-left, 46%), calc(100% - 254px));
+    min-width: 200px;
+    min-height: 0;
+  }
 }
 
 /* ---------------- 标签页 / 笔记：全宽工作台画布 ---------------- */

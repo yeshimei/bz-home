@@ -128,21 +128,6 @@ describe('浮窗生命周期', () => {
     expect(panel.panel.style.height).toBe('820px');
   });
 
-  it('含工作台的两页组合没有记忆尺寸：默认宽度按该组合给足并排宽度', () => {
-    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(900);
-    for (const order of [['entries', 'workspace'], ['workspace', 'timeline']]) {
-      const wbCfg = { pages: { float: { order, hidden: [] } } };
-      const { host, panel } = makeHost({
-        workbenchConfig: vi.fn(() => wbCfg),
-        getCopyData: vi.fn(() => ({ kind: 'float', float: null, floatSize: null })),
-      });
-      host.showFloat();
-      expect(panel.panel.style.width).toBe('1120px');
-      expect(panel.panel.style.height).toBe('720px');
-    }
-  });
-
   it('从标签页（笔记）形态切回浮窗时，重建骨架后仍装上左右两个缩放把手', () => {
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(900);

@@ -543,22 +543,17 @@ export class HostManager {
     panel.style.removeProperty('height');
   }
 
-  /** 浮窗尺寸按视口收一下：没有记忆尺寸时按当前页组合给合适的默认宽——
-      三页 1320×820；含工作台的两页 1120×720；单页 / 两页无工作台沿用预设 840×600 或 720×520。
-      用户拖窄过的尺寸原样保留（宽度变化由正文按组合响应式接管）。 */
+  /** 浮窗尺寸按视口收一下：桌面默认 840×600；首次使用且含工作台时按三栏原型 1320×820。
+      用户拖窄过的尺寸原样保留（窄宽由正文逐级降级接管，不再抬回宽规格）。 */
   private displayFloatSize(): { w: number; h: number } {
     // 移动端浮窗就是整屏：别把桌面存的 840×600 或内联尺寸带进来
     if (Platform.isMobile) return { w: window.innerWidth, h: window.innerHeight };
     const preset = this.plugin.sizePreset;
     const floatCfg = typeof this.plugin.workbenchConfig === 'function' ? this.plugin.workbenchConfig(this.copyId) : null;
-    const pages = floatCfg ? visiblePages(floatCfg, 'float') : [];
-    const withWb = pages.includes('workspace');
-    const comboSize = withWb
-      ? (pages.length >= 3 ? { w: 1320, h: 820 } : pages.length === 2 ? { w: 1120, h: 720 } : null)
-      : null;
+    const withWb = floatCfg ? visiblePages(floatCfg, 'float').includes('workspace') : false;
+    const WB_FLOAT = { w: 1320, h: 820 };
     const stored = this.floatSize;
-    const base = stored ?? comboSize
-      ?? (preset === '720' ? { w: 720, h: 520 } : { w: 840, h: 600 });
+    const base = stored ?? (withWb ? WB_FLOAT : (preset === '720' ? { w: 720, h: 520 } : { w: 840, h: 600 }));
     // 留出关闭/设置钮与右下 resize 把手的余量：左右各 24，上下 72
     const maxW = Math.max(300, window.innerWidth - 48);
     const maxH = Math.max(260, window.innerHeight - 72);

@@ -227,12 +227,14 @@ function weekdayAria(index: number): string {
 const SPLIT_KEY = 'bzhm-host-panel-split';
 const TAB_KEY = 'bzhm-host-panel-tab';
 const DEFAULT_SPLIT = 0.46;
-/** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
+/** 移动端面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
 const NARROW_WIDTH = 760;
-/** 桌面浮窗含工作台：右侧工作台栏一直保留到再窄于此处才隐藏（宽度期间网格自己收成竖列） */
-const WB_HIDE_WIDTH = 900;
-/** 只剩入口 + 时间线后再窄到此处隐藏时间线（与样式表 559px 容器查询对齐） */
-const ENTRIES_ONLY_WIDTH = 560;
+/** 各页栏并排所需的最小可用宽（与 workbench.css 三栏模式里各列 min-width 对齐）：
+    入口 200、时间线 240、工作台 280。列在到达这个宽度前可自由收缩，不提前收列。 */
+export const FLOAT_COL_MIN_WIDTH: Record<PageId, number> = { entries: 200, timeline: 240, workspace: 280 };
+/** 入口 + 时间线两栏之间的竖线把手宽（panel-add.css .bzhm-p-split flex-basis）与正文左右内边距（<779 容器档 12×2） */
+const SPLIT_HANDLE_WIDTH = 14;
+const TWO_COL_BODY_PAD_X = 24;
 
 export interface PanelNarrowState {
   tabs: boolean;
@@ -240,31 +242,38 @@ export interface PanelNarrowState {
   pages: PageId[];
 }
 
+/** 一组页并排所需的最小正文内宽：各列最小可用宽之和；入口 + 时间线两栏还要加上把手与内边距。 */
+function sideBySideMinWidth(pages: readonly PageId[]): number {
+  const cols = pages.reduce((sum, p) => sum + FLOAT_COL_MIN_WIDTH[p], 0);
+  const withSplit = pages.includes('entries') && pages.includes('timeline') && !pages.includes('workspace');
+  return cols + (withSplit ? SPLIT_HANDLE_WIDTH + TWO_COL_BODY_PAD_X : 0);
+}
+
 /**
- * 浮窗正文宽度策略（纯函数，方便单测）：
+ * 浮窗正文宽度策略（纯函数，方便单测）：尽量早显示、晚隐藏，一列一列地收放。
  * - 移动端含工作台且不止一页：不按宽度切布局，始终三页标签切换；
- * - 桌面端含工作台且不止一页：右侧工作台栏常驻，随面板变窄由工作台网格自然收成竖列；
- *   正文窄于 900 才隐藏工作台；
- *   只剩入口 + 时间线后再窄于 560 隐藏时间线，只留入口；
- * - 其余（入口 + 时间线）：<760 纵向堆叠。
+ * - 桌面端按各列真实最小可用宽之和决定：三页放得下（≥720）就三栏并排，够早；放不下先收工作台，
+ *   剩入口 + 时间线（≥478 并排）；两页含工作台的组合 480 / 520 起就并排；再窄才藏时间线只留入口；
+ * - 桌面端只剩一页时铺满整窗（入口靠样式铺满，时间线 / 工作台走 --narrow 全宽规则）。
  */
 export function resolvePanelNarrow(width: number, pages: readonly PageId[], mobile: boolean): PanelNarrowState {
   const all = [...pages];
-  const three = all.includes('workspace') && all.length > 1;
+  const hasWb = all.includes('workspace');
+  const multi = all.length > 1;
   if (width <= 0) return { tabs: false, narrow: false, pages: all };
   if (mobile) {
-    const tabs = three;
+    const tabs = hasWb && multi;
     return { tabs, narrow: !tabs && width < NARROW_WIDTH, pages: all };
   }
   let effective = all;
-  if (three && width < WB_HIDE_WIDTH) {
-    const rest = all.filter((p) => p !== 'workspace');
-    if (rest.length) effective = rest;
+  if (hasWb && multi && width < sideBySideMinWidth(all)) {
+    effective = all.filter((p) => p !== 'workspace');
   }
-  if (width < ENTRIES_ONLY_WIDTH && effective.includes('entries') && effective.includes('timeline')) {
+  if (effective.includes('entries') && effective.includes('timeline')
+      && width < sideBySideMinWidth(['entries', 'timeline'])) {
     effective = effective.filter((p) => p !== 'timeline');
   }
-  const narrow = width < NARROW_WIDTH;
+  const narrow = effective.length === 1 && effective[0] !== 'entries';
   return { tabs: false, narrow, pages: effective };
 }
 
