@@ -125,7 +125,7 @@ describe('更新提示', () => {
     expect((root.querySelector('[data-upd]') as HTMLElement).hidden).toBe(true);
   });
 
-  it('有新版本显示版本号，两个按钮回调', () => {
+  it('有新版本显示版本号，三个按钮回调', () => {
     const updateAction = vi.fn();
     const { panel, root } = mount({
       update: () => ({ latest: '1.2.0', current: '1.1.0' }),
@@ -134,11 +134,12 @@ describe('更新提示', () => {
     panel.renderUpdate();
     const box = root.querySelector('[data-upd]') as HTMLElement;
     expect(box.hidden).toBe(false);
-    expect(box.textContent).toContain('1.2.0');
-    expect(box.textContent).toContain('1.1.0');
-    (box.querySelector('[data-upd-notes]') as HTMLElement).click();
+    expect(box.textContent).toContain('有新版本 v1.2.0');
+    expect(box.textContent).toContain('当前 v1.1.0');
+    (box.querySelector('[data-upd-market]') as HTMLElement).click();
+    (box.querySelector('[data-upd-github]') as HTMLElement).click();
     (box.querySelector('[data-upd-ignore]') as HTMLElement).click();
-    expect(updateAction.mock.calls).toEqual([['notes'], ['ignore']]);
+    expect(updateAction.mock.calls).toEqual([['market'], ['github'], ['ignore']]);
   });
 });
 

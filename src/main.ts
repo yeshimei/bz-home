@@ -61,6 +61,7 @@ import { hasRelease } from './releases';
 import { showAnnouncement } from './announcement';
 import {
   REPO_URL,
+  RELEASES_URL,
   ensureLatestVersion,
   fetchLatestVersion,
   hasUpdate,
@@ -71,6 +72,7 @@ import {
   shouldNotify,
   writeUpdateState,
 } from './data/plugin-update';
+import { openPluginMarket } from './plugin-market';
 import {
   currentAnnouncement,
   currentBzrData,
@@ -558,23 +560,27 @@ export default class BzHomePlugin extends Plugin {
     return { latest, current };
   }
 
-  /** 提示条动作：看日志 / 忽略这一版 */
-  updateBannerAction(kind: 'notes' | 'ignore'): void {
-    const latest = this.updateLatest;
-    if (kind === 'ignore' && latest) {
-      ignoreVersion(latest);
-      this.renderAll();
+  /**
+   * 提示条动作：去市场下载 / 去 GitHub 下载 / 忽略这一版。
+   *
+   * 与 bz Reader / bz Review / bz Bill 同一套口径（2026-12-30 作者定）：
+   * 提示条只给能走的出口，不再挂「看日志」——本地日志只有已装版本，
+   * 拿它冒充新版更新内容会撒谎，用户想更新还是得自己摸去设置页。
+   */
+  updateBannerAction(kind: 'market' | 'github' | 'ignore'): void {
+    if (kind === 'ignore') {
+      const latest = this.updateLatest;
+      if (latest) {
+        ignoreVersion(latest);
+        this.renderAll();
+      }
       return;
     }
-    if (kind === 'notes') {
-      /* 本地更新日志只到当前版本；提示条说的是尚未安装的新版本，
-         本机没有那一版日志时直接开对应 Release，别让用户点进旧版日志。 */
-      if (latest && !hasRelease(latest)) {
-        window.open(`${REPO_URL}/releases/tag/${encodeURIComponent(latest)}`, '_blank', 'noopener');
-        return;
-      }
-      this.activeRuntime()?.paper.openAbout('log');
+    if (kind === 'market') {
+      openPluginMarket(this.app, 'bz home');
+      return;
     }
+    void this.openExternal(RELEASES_URL);
   }
 
   /** 升级后首开：新装只记账；同版不弹；降级也只记账 */

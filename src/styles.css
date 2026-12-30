@@ -2916,39 +2916,50 @@ a.bzhm-fb-link:hover { color: var(--accent); }
 .bzhm-pg-sup .bzhm-sup-list-body { flex: 1; min-height: 0; }
 .bzhm-pg-sup .bzhm-sup-code-box { width: 168px; height: 168px; }
 
-/* ---------- 面板顶部更新提示条 ---------- */
+/* ---------- 面板顶部更新提示条（2026-12-30，与 bz Reader / bz Review / bz Bill 同形制） ----------
+   头行下面一条细提示：有新版本才占位；三颗按钮 = 去市场下载 / 去 GitHub 下载 / 忽略这一版。 */
 .bzhm-upd {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  flex-wrap: wrap;
   flex: none;
-  margin: 0 10px 6px;
-  padding: 5px 8px 5px 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line2));
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  font-size: 10.5px;
+  padding: 8px 14px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line2);
+  font-size: 12px;
   line-height: 1.5;
-  color: var(--ink2);
+  color: var(--ink);
 }
 .bzhm-upd[hidden] { display: none; }
-.bzhm-upd-t { min-width: 0; }
-.bzhm-upd-cur { margin-left: 6px; font-family: var(--mono); font-size: 9.5px; color: var(--dim); }
+.bzhm-upd-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.bzhm-upd-t { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.bzhm-upd-title { font-weight: 600; font-size: 13px; }
+.bzhm-upd-cur { font-family: var(--mono); font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.bzhm-upd-acts { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 button.bzhm-upd-btn,
 button.bzhm-upd-ignore {
   margin: 0;
-  padding: 2px 7px;
-  border: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
   border-radius: 6px;
-  background: transparent;
-  font-size: 10px;
+  background: var(--surface);
+  color: var(--ink2);
+  font-size: 11px;
+  line-height: 1;
   cursor: pointer;
   box-shadow: none;
 }
-button.bzhm-upd-btn { margin-left: auto; color: var(--accent); background: var(--accent-soft); }
-button.bzhm-upd-btn:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-button.bzhm-upd-ignore { color: var(--dim); }
+button.bzhm-upd-btn:hover { color: var(--ink); }
+button.bzhm-upd-btn.bzhm-upd-btn--pri { border-color: transparent; background: var(--accent); color: var(--surface); }
+button.bzhm-upd-btn.bzhm-upd-btn--pri:hover { filter: brightness(1.06); }
+/* 「忽略」是三级动作：不加背景，免得和「去下载」抢注意力 */
+button.bzhm-upd-ignore { background: transparent; border-color: transparent; color: var(--dim); }
 button.bzhm-upd-ignore:hover { color: var(--ink); }
+@media (max-width: 640px) {
+  .bzhm-upd-acts { width: 100%; justify-content: flex-end; }
+}
 
 /* ---------- 公告 ---------- */
 .bzhm-ann-card {
@@ -2996,8 +3007,6 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
   .bzhm-pg-views { width: 100%; margin-left: 0; }
   .bzhm-pg-nav { flex-wrap: wrap; }
 }
-.bzhm-upd-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
-
 /* 设置层在 1024 宽屏上略放大：关于页的更新日志要并排放下版本栏与正文 */
 .bzhm-mdl-card--set {
   width: min(880px, calc(100vw - 32px));
@@ -3009,8 +3018,6 @@ button.bzhm-upd-ignore:hover { color: var(--ink); }
 .bzhm-pg-sup .bzhm-sup-list-body { overflow-y: auto; padding-bottom: 6px; }
 .bzhm-pg-sup .bzhm-pg-foot-note { margin-top: 2px; }
 .bzhm-pg-facts span:first-child i { display: none; }
-.bzhm-upd-t { display: flex; flex-direction: column; gap: 1px; line-height: 1.35; }
-.bzhm-upd-cur { margin-left: 0; }
 
 /* 眉题前的小横线：分区标题不做短横线装饰 */
 .bzhm-chgn-eyebrow::before { display: none; }

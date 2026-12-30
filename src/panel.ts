@@ -15,7 +15,7 @@ import { t, tn, locale } from './i18n';
 import { setHtml, replaceHtml } from './ui/dom';
 import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
 import type { PageId } from './workbench/types';
-import { PAGE_NAME, floatSideBySideMinWidth, singlePageFor, visiblePages } from './workbench/model';
+import { PAGE_NAME, singlePageFor, visiblePages } from './workbench/model';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -84,8 +84,8 @@ export interface PanelApi {
   add?(panelEl: HTMLElement): void;
   /** 顶部更新提示：有新版本才返回；没有就不占位 */
   update?(): { latest: string; current: string } | null;
-  /** 更新提示上的动作：看日志 / 忽略这一版 */
-  updateAction?(kind: 'notes' | 'ignore'): void;
+  /** 更新提示上的动作：去市场下载 / 去 GitHub 下载 / 忽略这一版 */
+  updateAction?(kind: 'market' | 'github' | 'ignore'): void;
   /** 右上角齿轮：纸感设置层 */
   settings?(panelEl: HTMLElement): void;
   /** 最近打开过的入口（最多 4 条；时间线缺数据时回退用） */
@@ -229,6 +229,8 @@ const TAB_KEY = 'bzhm-host-panel-tab';
 const DEFAULT_SPLIT = 0.46;
 /** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
 const NARROW_WIDTH = 760;
+/** 桌面浮窗含工作台：右侧工作台栏一直保留到再窄于此处才隐藏（宽度期间网格自己收成竖列） */
+const WB_HIDE_WIDTH = 900;
 /** 只剩入口 + 时间线后再窄到此处隐藏时间线（与样式表 559px 容器查询对齐） */
 const ENTRIES_ONLY_WIDTH = 560;
 
@@ -239,28 +241,26 @@ export interface PanelNarrowState {
 }
 
 /**
- * 浮窗正文宽度策略（纯函数，方便单测）：按实际页组合各给各的响应式排法。
- * - 移动端含工作台且不止一页：不按宽度切换，始终顶部标签单页；
- * - 桌面端单页（入口 / 时间线 / 工作台任一）：不切标签、不堆叠，页内容直接铺满；
- * - 桌面端含工作台且多于一面：宽度达到该组合的并排门槛就同屏并排（工作台拿到 12 列足够宽度），
- *   不够则切成顶部标签单页全宽，任何一页都不藏掉；
- * - 桌面端只有入口 + 时间线：≥760 并排、<760 纵向堆叠、<560 只留入口（入口铺满）。
+ * 浮窗正文宽度策略（纯函数，方便单测）：
+ * - 移动端含工作台且不止一页：不按宽度切布局，始终三页标签切换；
+ * - 桌面端含工作台且不止一页：右侧工作台栏常驻，随面板变窄由工作台网格自然收成竖列；
+ *   正文窄于 900 才隐藏工作台；
+ *   只剩入口 + 时间线后再窄于 560 隐藏时间线，只留入口；
+ * - 其余（入口 + 时间线）：<760 纵向堆叠。
  */
 export function resolvePanelNarrow(width: number, pages: readonly PageId[], mobile: boolean): PanelNarrowState {
   const all = [...pages];
+  const three = all.includes('workspace') && all.length > 1;
   if (width <= 0) return { tabs: false, narrow: false, pages: all };
-  const hasWb = all.includes('workspace');
-  const multi = all.length > 1;
   if (mobile) {
-    const tabs = hasWb && multi;
+    const tabs = three;
     return { tabs, narrow: !tabs && width < NARROW_WIDTH, pages: all };
   }
-  if (hasWb && multi) {
-    const tabs = width < floatSideBySideMinWidth(all);
-    return { tabs, narrow: false, pages: all };
-  }
-  if (all.length <= 1) return { tabs: false, narrow: false, pages: all };
   let effective = all;
+  if (three && width < WB_HIDE_WIDTH) {
+    const rest = all.filter((p) => p !== 'workspace');
+    if (rest.length) effective = rest;
+  }
   if (width < ENTRIES_ONLY_WIDTH && effective.includes('entries') && effective.includes('timeline')) {
     effective = effective.filter((p) => p !== 'timeline');
   }
@@ -978,9 +978,12 @@ export class Panel {
     }
     box.hidden = false;
     setHtml(box, `<span class="bzhm-upd-dot" aria-hidden="true"></span>
-      <span class="bzhm-upd-t">${t('新版本 v{latest} 可用', { latest: escapeHtml(info.latest) })}<span class="bzhm-upd-cur">${t('当前 v{current}', { current: escapeHtml(info.current) })}</span></span>
-      <button type="button" class="bzhm-upd-btn" data-upd-notes>${t('看日志')}</button>
-      <button type="button" class="bzhm-upd-ignore" data-upd-ignore>${t('忽略这一版')}</button>`);
+      <span class="bzhm-upd-t"><b class="bzhm-upd-title">${t('有新版本 v{latest}', { latest: escapeHtml(info.latest) })}</b><span class="bzhm-upd-cur">${t('当前 v{current}', { current: escapeHtml(info.current) })}</span></span>
+      <span class="bzhm-upd-acts">
+        <button type="button" class="bzhm-upd-btn bzhm-upd-btn--pri" data-upd-market>${t('去市场下载')}</button>
+        <button type="button" class="bzhm-upd-btn" data-upd-github>${t('去 GitHub 下载')}</button>
+        <button type="button" class="bzhm-upd-ignore" data-upd-ignore>${t('忽略这一版')}</button>
+      </span>`);
   }
 
   private timelineItemHtml(it: PanelTimelineItem, fresh = false): string {
@@ -1338,8 +1341,12 @@ export class Panel {
         if (page) this.setActiveTab(page);
         return;
       }
-      if (target.closest('[data-upd-notes]')) {
-        this.api.updateAction?.('notes');
+      if (target.closest('[data-upd-market]')) {
+        this.api.updateAction?.('market');
+        return;
+      }
+      if (target.closest('[data-upd-github]')) {
+        this.api.updateAction?.('github');
         return;
       }
       if (target.closest('[data-upd-ignore]')) {
