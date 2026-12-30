@@ -15,7 +15,7 @@ import { t, tn, locale } from './i18n';
 import { setHtml, replaceHtml } from './ui/dom';
 import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
 import type { PageId } from './workbench/types';
-import { PAGE_NAME, singlePageFor, visiblePages } from './workbench/model';
+import { PAGE_NAME, floatSideBySideMinWidth, singlePageFor, visiblePages } from './workbench/model';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -229,8 +229,6 @@ const TAB_KEY = 'bzhm-host-panel-tab';
 const DEFAULT_SPLIT = 0.46;
 /** 面板内宽低于此值时两栏（入口 + 时间线）纵向堆叠 */
 const NARROW_WIDTH = 760;
-/** 桌面浮窗含工作台：右侧工作台栏一直保留到再窄于此处才隐藏（宽度期间网格自己收成竖列） */
-const WB_HIDE_WIDTH = 900;
 /** 只剩入口 + 时间线后再窄到此处隐藏时间线（与样式表 559px 容器查询对齐） */
 const ENTRIES_ONLY_WIDTH = 560;
 
@@ -241,26 +239,28 @@ export interface PanelNarrowState {
 }
 
 /**
- * 浮窗正文宽度策略（纯函数，方便单测）：
- * - 移动端含工作台且不止一页：不按宽度切布局，始终三页标签切换；
- * - 桌面端含工作台且不止一页：右侧工作台栏常驻，随面板变窄由工作台网格自然收成竖列；
- *   正文窄于 900 才隐藏工作台；
- *   只剩入口 + 时间线后再窄于 560 隐藏时间线，只留入口；
- * - 其余（入口 + 时间线）：<760 纵向堆叠。
+ * 浮窗正文宽度策略（纯函数，方便单测）：按实际页组合各给各的响应式排法。
+ * - 移动端含工作台且不止一页：不按宽度切换，始终顶部标签单页；
+ * - 桌面端单页（入口 / 时间线 / 工作台任一）：不切标签、不堆叠，页内容直接铺满；
+ * - 桌面端含工作台且多于一面：宽度达到该组合的并排门槛就同屏并排（工作台拿到 12 列足够宽度），
+ *   不够则切成顶部标签单页全宽，任何一页都不藏掉；
+ * - 桌面端只有入口 + 时间线：≥760 并排、<760 纵向堆叠、<560 只留入口（入口铺满）。
  */
 export function resolvePanelNarrow(width: number, pages: readonly PageId[], mobile: boolean): PanelNarrowState {
   const all = [...pages];
-  const three = all.includes('workspace') && all.length > 1;
   if (width <= 0) return { tabs: false, narrow: false, pages: all };
+  const hasWb = all.includes('workspace');
+  const multi = all.length > 1;
   if (mobile) {
-    const tabs = three;
+    const tabs = hasWb && multi;
     return { tabs, narrow: !tabs && width < NARROW_WIDTH, pages: all };
   }
-  let effective = all;
-  if (three && width < WB_HIDE_WIDTH) {
-    const rest = all.filter((p) => p !== 'workspace');
-    if (rest.length) effective = rest;
+  if (hasWb && multi) {
+    const tabs = width < floatSideBySideMinWidth(all);
+    return { tabs, narrow: false, pages: all };
   }
+  if (all.length <= 1) return { tabs: false, narrow: false, pages: all };
+  let effective = all;
   if (width < ENTRIES_ONLY_WIDTH && effective.includes('entries') && effective.includes('timeline')) {
     effective = effective.filter((p) => p !== 'timeline');
   }
