@@ -673,6 +673,12 @@ export class Panel {
       host?.replaceChildren();
       return;
     }
+    // 面板骨架被重建（移动端切布局 / 视图重挂）后 host 会换成新节点；
+    // 旧 wbView 还挂在已脱离文档的旧 host 上，必须销毁重建，否则界面空白。
+    if (this.wbView && this.wbView.hostEl !== host) {
+      this.wbView.destroy();
+      this.wbView = null;
+    }
     if (!this.wbView) {
       this.wbView = new WorkbenchView(host, wb);
     } else {

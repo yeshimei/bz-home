@@ -273,7 +273,7 @@ function mountTodo(ctx: WidgetContext): void {
     setHtml(listEl, todos.length
       ? todos.map((t) => {
         const dl = dueLabel(t);
-        return `<div class="bzhm-wb-home-todo-item${t.done ? ' is-done' : ''}${t.overdue ? ' is-overdue' : ''}" data-id="${ctx.esc(t.id)}">` +
+        return `<div class="bzhm-wb-home-todo-item${t.done ? ' is-done' : ''}${t.overdue ? ' is-overdue' : ''}" data-id="${ctx.esc(t.id)}" data-due="${ctx.esc(t.due || '')}">` +
           '<button class="bzhm-wb-home-todo-check" data-act="toggle" title="完成">' +
             '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5 8.5 14 15 6.5"/></svg>' +
           '</button>' +
@@ -327,12 +327,13 @@ function mountTodo(ctx: WidgetContext): void {
     if (!item) return;
     const id = item.getAttribute('data-id') || '';
     const text = item.querySelector('.bzhm-wb-home-todo-text')?.textContent || '';
+    const due = item.getAttribute('data-due') || undefined;
     if (action === 'toggle') {
       void ctx.svc.act('home', 'toggle-todo', { id, done: true }).then(() => ctx.rerender());
     } else if (action === 'del') {
       void ctx.svc.act('home', 'remove-todo', { id }).then((res) => {
         if (res.ok) {
-          undoSlot = { text, at: Date.now() };
+          undoSlot = { text, ...(due ? { due } : {}), at: Date.now() };
           window.setTimeout(() => { if (undoSlot && Date.now() - undoSlot.at >= 7900) { undoSlot = null; paintUndo(); } }, 8100);
         }
         ctx.rerender();
@@ -471,14 +472,17 @@ function mountCountdown(ctx: WidgetContext): void {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   const root = makeRoot(ctx, 'bzhm-wb-home-count');
+  const defaultLabel = String(ctx.settings.label ?? '').trim().slice(0, 20);
+  const defaultDateRaw = String(ctx.settings.date ?? '').trim();
+  const defaultDate = /^\d{4}-\d{2}-\d{2}$/.test(defaultDateRaw) ? defaultDateRaw : '';
 
   const render = (): void => {
     if (!targets.length || cdFormOpen) {
       setHtml(root,
         '<div class="bzhm-wb-home-count-empty">' +
           '<div class="bzhm-wb-home-count-form">' +
-            '<input class="bzhm-wb-home-count-lab" type="text" maxlength="12" placeholder="目标名称（如：考试）">' +
-            '<input class="bzhm-wb-home-count-date" type="date">' +
+            `<input class="bzhm-wb-home-count-lab" type="text" maxlength="12" placeholder="目标名称（如：考试）" value="${ctx.esc(defaultLabel)}">` +
+            `<input class="bzhm-wb-home-count-date" type="date" value="${ctx.esc(defaultDate)}">` +
             '<button type="button" class="bzhm-wb-home-count-add" data-act="add">添加目标</button>' +
           '</div>' +
           (targets.length ? '<button type="button" class="bzhm-wb-home-count-cancel" data-act="cancel">取消</button>' : '<div class="bzhm-wb-home-count-hint">选一个日期，开始倒计时</div>') +
@@ -628,8 +632,8 @@ export const HOME_WIDGETS: WorkbenchWidgetDef[] = [
   {
     id: 'home-countdown', domain: 'home', name: '倒计时', desc: '多目标日期倒计时，过期显示已过天数', w: 4, h: 3, minW: 3, minH: 3, mount: mountCountdown,
     settings: [
-      { key: 'label', label: '目标名称', type: 'text', default: '', maxLength: 20, placeholder: '自定义目标' },
-      { key: 'date', label: '目标日期', type: 'date', default: '' },
+      { key: 'label', label: '新目标默认名称', type: 'text', default: '', maxLength: 20, placeholder: '添加目标时的默认名称' },
+      { key: 'date', label: '新目标默认日期', type: 'date', default: '' },
     ],
   },
   { id: 'home-today', domain: 'home', name: '今日动静', desc: '今天的活动时间线，点击按域下钻', w: 4, h: 3, minW: 4, minH: 3, mount: mountToday },

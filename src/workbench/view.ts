@@ -239,6 +239,11 @@ export class WorkbenchView {
     this.build();
   }
 
+  /** 当前挂载的宿主元素：面板重建骨架后据此判断旧视图是否还挂在活 DOM 上 */
+  get hostEl(): HTMLElement {
+    return this.host;
+  }
+
   /* ---------------- 构建 ---------------- */
 
   private build(): void {

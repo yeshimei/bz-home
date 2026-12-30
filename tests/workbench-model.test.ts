@@ -71,7 +71,7 @@ describe('常量与字典', () => {
     expect(SINGLE_FORMS).toEqual(['left', 'right', 'edge-left', 'edge-right']);
     expect(TRIGGER_KEYS).toEqual(['ribbon', 'statusbar', 'header', 'island', 'bottom', 'edge-left', 'edge-right']);
     expect(WIDGET_IDS).toHaveLength(46);
-    expect(MAX_ITEMS).toBe(40);
+    expect(MAX_ITEMS).toBe(64);
     expect(MAX_W).toBe(12);
     expect(MAX_H).toBe(8);
     expect(WB_SCHEMA).toBe(2);
@@ -247,8 +247,8 @@ describe('normalizeWorkbench', () => {
     expect(new Set(n.items.map((x) => x.iid)).size).toBe(4);
   });
 
-  it('超过 MAX_ITEMS(40) 截断到 40', () => {
-    const raw = makeRaw(Array.from({ length: 42 }, (_, i) => ({ id: WIDGET_IDS[i % WIDGET_IDS.length] })));
+  it('超过 MAX_ITEMS(64) 截断到 64', () => {
+    const raw = makeRaw(Array.from({ length: MAX_ITEMS + 6 }, (_, i) => ({ id: WIDGET_IDS[i % WIDGET_IDS.length] })));
     const n = normalizeWorkbench(raw);
     expect(n.items).toHaveLength(MAX_ITEMS);
   });
@@ -419,9 +419,9 @@ describe('addItem', () => {
     expect(addItem(defaultWorkbench(), 'reader-stats', undefined)).toBeNull();
   });
 
-  it('满 40 张时返回 null', () => {
+  it('满 MAX_ITEMS 张时返回 null', () => {
     const full = normalizeWorkbench({
-      items: Array.from({ length: 42 }, (_, i) => ({ id: WIDGET_IDS[i % WIDGET_IDS.length] })),
+      items: Array.from({ length: MAX_ITEMS + 2 }, (_, i) => ({ id: WIDGET_IDS[i % WIDGET_IDS.length] })),
     });
     expect(full.items).toHaveLength(MAX_ITEMS);
     expect(addItem(full, 'reader-stats', { w: 4, h: 2 })).toBeNull();
@@ -458,9 +458,9 @@ describe('duplicateItem', () => {
     expect(duplicateItem(defaultWorkbench(), 'nope')).toBeNull();
   });
 
-  it('满 40 张返回 null', () => {
+  it('满 MAX_ITEMS 张返回 null', () => {
     const full = normalizeWorkbench({
-      items: Array.from({ length: 40 }, (_, i) => ({ id: WIDGET_IDS[i % WIDGET_IDS.length] })),
+      items: Array.from({ length: MAX_ITEMS }, (_, i) => ({ id: WIDGET_IDS[i % WIDGET_IDS.length] })),
     });
     expect(duplicateItem(full, full.items[0].iid)).toBeNull();
   });

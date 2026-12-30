@@ -95,8 +95,11 @@ function mountMemo(ctx: WidgetContext): void {
   const count = Math.max(3, Math.min(12, Math.round(Number(ctx.settings.count) || 5)));
 
   let list = snap.items;
-  if (scope === 'today') list = list.filter((x) => !x.overdue && x.due);
-  else if (scope === 'overdue') list = list.filter((x) => x.overdue);
+  if (scope === 'today') {
+    const d = new Date(ctx.data.loadedAt || Date.now());
+    const todayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    list = list.filter((x) => !x.overdue && x.due === todayKey);
+  } else if (scope === 'overdue') list = list.filter((x) => x.overdue);
   list = list.slice(0, count);
 
   if (!list.length) {
@@ -178,9 +181,11 @@ function mountDiary(ctx: WidgetContext): void {
     `<div class="bzhm-wb-bz-foot">点今天这一柱写日记</div>`);
 
   root.addEventListener('click', (e: MouseEvent) => {
-    const day = (e.target as HTMLElement).closest('.bzhm-wb-bz-day');
+    const day = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-bz-day');
+    const todayDate = snap.days.length ? snap.days[snap.days.length - 1].date : '';
     if (day) {
-      void openKey(ctx, 'diary');
+      if ((day.dataset.day || '') === todayDate) void openKey(ctx, 'diary-write');
+      else void openKey(ctx, 'diary');
       return;
     }
     void openKey(ctx, 'diary');

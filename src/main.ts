@@ -1327,11 +1327,49 @@ export default class BzHomePlugin extends Plugin {
     const host = new HostManager(this, panel, copy.id);
     const rt: CopyRuntime = { data: copy, panel, host, paper, wbService, wbBridge };
     this.copies.set(copy.id, rt);
+    void this.migrateLegacyHomeTodos(copy, wbService);
     this.registerView(
       this.viewTypeOf(copy.id),
       (leaf) => new HomeView(leaf, host, this.viewTypeOf(copy.id), () => this.copyName(copy.id)),
     );
     return rt;
+  }
+
+  /**
+   * 旧版首页待办（copy.home.todos）升级迁移：写入 bz 备忘录后清空本地遗留列表。
+   * 只在 bzApi.memo 可用时迁移；bz 未安装/接口不可用则原样保留，等下次启动再试。
+   */
+  private async migrateLegacyHomeTodos(copy: CopyData, wbService: WorkbenchService): Promise<void> {
+    const legacy = (copy.home?.todos ?? []).filter((t) => t && !t.done && String(t.text ?? '').trim());
+    if (!legacy.length) return;
+    const plugins = (this.app as unknown as { plugins?: { plugins?: Record<string, unknown> } }).plugins?.plugins;
+    const api = (plugins?.bz as {
+      bzApi?: {
+        memo?: {
+          list?: () => Promise<Array<{ title?: string }>>;
+          add?: (text: string) => Promise<unknown>;
+        };
+      };
+    } | undefined)?.bzApi?.memo;
+    if (!api || typeof api.list !== 'function' || typeof api.add !== 'function') return;
+    try {
+      const existing = await api.list();
+      const seen = new Set((Array.isArray(existing) ? existing : []).map((x) => String(x?.title ?? '').trim()));
+      const remaining: typeof legacy = [];
+      for (const todo of legacy) {
+        const text = String(todo.text ?? '').trim().slice(0, 200);
+        if (!text || seen.has(text)) continue;
+        const added = await api.add(text);
+        if (added) seen.add(text);
+        else remaining.push(todo);
+      }
+      copy.home = copy.home ?? { todos: [], note: '', countdown: { label: '', date: '' }, pomo: null };
+      copy.home.todos = remaining;
+      this.scheduleSave();
+      await wbService.refresh();
+    } catch {
+      /* 迁移失败不伤人：保留 copy.home.todos，下次启动重试 */
+    }
   }
 
   /** 整份重画：不可见副本只标脏，下次 show 时由宿主流程再画；不做全量 innerHTML 重建 */

@@ -560,6 +560,19 @@ describe('reader-continue', () => {
     expect(svc.openEntry).toHaveBeenCalledWith('reader');
   });
 
+  it('章节字段兼容「第一章」与纯数字，不重复拼「第」', () => {
+    const full = okSnap();
+    full.book!.chapter = '第一章';
+    const a = mount('reader-continue', full);
+    expect(a.el.textContent).toContain('第一章');
+    expect(a.el.textContent).not.toContain('第 第');
+
+    const numeric = okSnap();
+    numeric.book!.chapter = '12';
+    const b = mount('reader-continue', numeric);
+    expect(b.el.textContent).toContain('第 12 章');
+  });
+
   it('不再带上一章 / 下一章箭头，只剩「接着读」', () => {
     const { el } = mount('reader-continue', okSnap());
     expect(el.querySelector('[data-action="prev"]')).toBeNull();

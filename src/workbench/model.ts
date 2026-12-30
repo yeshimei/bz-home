@@ -75,7 +75,7 @@ export const WIDGET_IDS: readonly string[] = [
   'bz-cinema', 'bz-knowledge',
 ];
 
-export const MAX_ITEMS = 40;
+export const MAX_ITEMS = 64;
 export const MAX_W = 12;
 export const MAX_H = 8;
 

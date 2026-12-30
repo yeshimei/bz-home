@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { ROW_H, GAP, WorkbenchView, type WorkbenchBridge } from '../src/workbench/view';
 import { WorkbenchService } from '../src/workbench/service';
-import { defaultWorkbench } from '../src/workbench/model';
+import { defaultWorkbench, MAX_ITEMS } from '../src/workbench/model';
 import { widgetDef, KNOWN_WIDGET_IDS, ALL_WIDGETS } from '../src/workbench/registry';
 import { emptyEntitlement, unlockedEntitlement } from '../src/workbench/entitlement';
 import type { WorkbenchConfig, WorkbenchEntitlement } from '../src/workbench/types';
@@ -373,11 +373,11 @@ describe('WorkbenchView 组件库（真实预览）', () => {
     expect(layer().querySelector<HTMLInputElement>('[data-pick-search]')?.value).toBe('番茄');
   });
 
-  it('全部加满（40 张）时添加按钮禁用', () => {
+  it(`全部加满（${MAX_ITEMS} 张）时添加按钮禁用`, () => {
     view.closePicker();
     const full = defaultWorkbench();
     const clock = widgetDef('home-clock')!;
-    full.items = Array.from({ length: 40 }, (_, i) => ({
+    full.items = Array.from({ length: MAX_ITEMS }, (_, i) => ({
       iid: 'w' + (i + 1), id: 'home-clock', w: clock.w, h: clock.h,
     }));
     const made = makeBridge(full);

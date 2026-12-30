@@ -804,7 +804,7 @@ interface ManualResult {
 /** bz-bill 插件实例上本域会用到的方法签名（与 src/main.ts 公开方法对齐） */
 interface BillPlugin {
   openHome?: () => Promise<void> | void;
-  openBills?: () => Promise<void> | void;
+  openBills?: (opts?: { categoryId?: string; merchant?: string; id?: string }) => Promise<void> | void;
   openReview?: () => Promise<void> | void;
   openQuickEntry?: () => void;
   pickFile?: () => void;
@@ -839,8 +839,13 @@ export async function actBill(
       return runCommand('bz-bill:open-home') ? { ok: true } : { ok: false, message: '打开记账主界面失败' };
     }
     case 'open-bills': {
+      const deep = {
+        ...(str(payload.categoryId) ? { categoryId: str(payload.categoryId) } : {}),
+        ...(str(payload.merchant) ? { merchant: str(payload.merchant) } : {}),
+        ...(str(payload.id) ? { id: str(payload.id) } : {}),
+      }
       if (typeof instance.openBills === 'function') {
-        await instance.openBills();
+        await instance.openBills(deep);
         return { ok: true };
       }
       return runCommand('bz-bill:open-bills') ? { ok: true } : { ok: false, message: '打开账单列表失败' };

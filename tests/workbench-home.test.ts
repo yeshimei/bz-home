@@ -658,6 +658,18 @@ describe('home-todo', () => {
     expect(h.act).toHaveBeenLastCalledWith('home', 'add-todo', { text: '新待办' });
   });
 
+  it('删除后撤销恢复原到期日', async () => {
+    const h = harness(defOf('home-todo'), todosData());
+    defOf('home-todo').mount(h.ctx);
+    click(h.el.querySelector('.bzhm-wb-home-todo-item [data-act="del"]'));
+    await Promise.resolve();
+    await Promise.resolve();
+    const undo = h.el.querySelector<HTMLButtonElement>('[data-act="undo"]')!;
+    expect(undo.hidden).toBe(false);
+    click(undo);
+    expect(h.act).toHaveBeenLastCalledWith('home', 'add-todo', { text: '写周报', due: '2026-12-16' });
+  });
+
   it('空清单仍保留输入框', () => {
     const h = harness(defOf('home-todo'), todosData({ todos: [] }));
     defOf('home-todo').mount(h.ctx);
@@ -801,6 +813,16 @@ describe('home-countdown', () => {
     dateEl.value = '2027-06-30';
     click(h.el.querySelector('[data-act="add"]'));
     expect(h.act).toHaveBeenCalledWith('home', 'set-countdown', { label: '目标', date: '2027-06-30' });
+  });
+
+  it('空态表单用组件设置里的默认名称与日期预填', () => {
+    const data = makeData({ countdown: { label: '', date: '', days: 0 } });
+    const h = harness(defOf('home-countdown'), data, { label: '考试', date: '2027-06-30' });
+    defOf('home-countdown').mount(h.ctx);
+    expect((h.el.querySelector('.bzhm-wb-home-count-lab') as HTMLInputElement).value).toBe('考试');
+    expect((h.el.querySelector('.bzhm-wb-home-count-date') as HTMLInputElement).value).toBe('2027-06-30');
+    click(h.el.querySelector('[data-act="add"]'));
+    expect(h.act).toHaveBeenCalledWith('home', 'set-countdown', { label: '考试', date: '2027-06-30' });
   });
 
   it('过期目标显示已过 n 天', () => {

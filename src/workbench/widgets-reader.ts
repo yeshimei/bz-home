@@ -153,7 +153,14 @@ function mountContinue(ctx: WidgetContext): void {
   const progress = Math.round(book.progress);
   const today = book.minutesToday ?? snap.minutesToday;
   const last = relTime(book.lastReadAt, ctx.data.loadedAt);
-  const chapter = book.chapter ? `第 ${book.chapter.replace(/^第/, '').replace(/章$/, '')} 章` : '';
+  const chapterRaw = (book.chapter || '').trim();
+  const chapter = !chapterRaw
+    ? ''
+    : /^第.+章$/.test(chapterRaw)
+      ? chapterRaw
+      : /^\d+$/.test(chapterRaw)
+        ? `第 ${chapterRaw} 章`
+        : chapterRaw;
 
   const root = createDiv();
   root.className = 'bzhm-wb-reader-stack bzhm-wb-reader-continue bzhm-wb-reader-click';

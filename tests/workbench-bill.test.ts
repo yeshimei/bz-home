@@ -418,12 +418,15 @@ describe('actBill 动作', () => {
     expect(pickFile).toHaveBeenCalled();
   });
 
-  it('open-bills 走插件实例方法', async () => {
+  it('open-bills 走插件实例方法，并透传分类 / 商户 / 流水下钻条件', async () => {
     const openBills = vi.fn();
     const app = makeApp({}, { plugin: { openBills } });
     const res = await actBill(makeDeps(app), 'open-bills');
     expect(res.ok).toBe(true);
-    expect(openBills).toHaveBeenCalled();
+    expect(openBills).toHaveBeenCalledWith({});
+
+    await actBill(makeDeps(app), 'open-bills', { categoryId: 'food', merchant: '面馆', id: 'e1' });
+    expect(openBills).toHaveBeenLastCalledWith({ categoryId: 'food', merchant: '面馆', id: 'e1' });
   });
 
   it('确认 / 忽略：实例方法存在时直接调用并检查返回值', async () => {

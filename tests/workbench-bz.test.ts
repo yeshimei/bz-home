@@ -7,6 +7,7 @@ import {
   loadBz,
   parseBelongings,
   parseCinema,
+  parseCinemaNotes,
   parseClipbook,
   parseFavorites,
   parseKnowledge,
@@ -235,6 +236,35 @@ describe('日记解析', () => {
     const snap = buildDiary(days, NOW);
     expect(snap.written).toBe(false);
     expect(snap.streak).toBe(2);
+  });
+
+  it('近 7 天之外仍有日记文件时连续天数继续累加', () => {
+    const days = new Map<string, { words: number; title: string }>();
+    const present = new Set<string>();
+    const d = (offset: number): string => {
+      const t = new Date(NOW);
+      t.setDate(t.getDate() - offset);
+      return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    };
+    // 近 7 天只读今天正文；更早的日期只进 present 集合
+    days.set(d(0), { words: 20, title: '今天' });
+    for (let i = 0; i <= 9; i += 1) present.add(d(i));
+    const snap = buildDiary(days, NOW, present);
+    expect(snap.streak).toBe(10);
+    expect(snap.days).toHaveLength(7);
+  });
+});
+
+describe('parseCinemaNotes', () => {
+  it('按状态分组统计想看 / 在看 / 看过并按日期倒序', () => {
+    const snap = parseCinemaNotes([
+      { name: '甲', status: '想看', rating: 0, at: '2026-12-01' },
+      { name: '乙', status: '在看', rating: 0, at: '2026-12-03' },
+      { name: '丙', status: '看过', rating: 9, at: '2026-12-02' },
+    ]);
+    expect(snap).toMatchObject({ want: 1, doing: 1, done: 1 });
+    expect(snap.recent.map((x) => x.name)).toEqual(['乙', '丙', '甲']);
+    expect(snap.recent[1].stars).toBe(5);
   });
 });
 
