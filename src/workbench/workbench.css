@@ -163,6 +163,7 @@ body.theme-dark .bzhm-panel--wb {
 }
 
 .bzhm-wb.is-editing .bzhm-wb-hd-handle {
+  display: grid;
   opacity: 1;
   color: var(--wb-accent2);
   pointer-events: auto;
@@ -190,7 +191,7 @@ body.theme-dark .bzhm-panel--wb {
 
 .bzhm-wb-hd-handle {
   flex: none;
-  display: grid;
+  display: none;
   place-items: center;
   width: 18px;
   height: 22px;
@@ -200,10 +201,6 @@ body.theme-dark .bzhm-panel--wb {
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--bzhm-dur-1, 120ms) ease, background var(--bzhm-dur-1, 120ms) ease, color var(--bzhm-dur-1, 120ms) ease;
-}
-
-.bzhm-wb-hd-handle:focus-visible {
-  opacity: 1;
 }
 
 .bzhm-wb-hd-handle:hover {

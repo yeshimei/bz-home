@@ -560,12 +560,12 @@ describe('reader-continue', () => {
     expect(svc.openEntry).toHaveBeenCalledWith('reader');
   });
 
-  it('上一章 / 下一章动作', () => {
-    const { el, svc } = mount('reader-continue', okSnap());
-    click(el, '[data-action="prev"]');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'prev-chapter');
-    click(el, '[data-action="next"]');
-    expect(svc.act).toHaveBeenCalledWith('reader', 'next-chapter');
+  it('不再带上一章 / 下一章箭头，只剩「接着读」', () => {
+    const { el } = mount('reader-continue', okSnap());
+    expect(el.querySelector('[data-action="prev"]')).toBeNull();
+    expect(el.querySelector('[data-action="next"]')).toBeNull();
+    expect(el.querySelector('.bzhm-wb-reader-nav')).toBeNull();
+    expect(el.querySelector('[data-action="open"]')).toBeTruthy();
   });
 
   it('有书封时渲染封面图（走 vault 资源地址）；没有封面仍是书名色块', () => {

@@ -251,7 +251,7 @@ button.bzhm-wb-reader-iconbtn {
 }
 
 .bzhm-wb-reader-actions {
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: nowrap;
   gap: 6px;
 }

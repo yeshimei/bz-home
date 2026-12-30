@@ -160,10 +160,6 @@ function mountContinue(ctx: WidgetContext): void {
       `</div>` +
     `</div>` +
     `<div class="bzhm-wb-reader-row bzhm-wb-reader-actions">` +
-      `<div class="bzhm-wb-reader-nav">` +
-        `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="prev" title="上一章">${ic('prev')}</button>` +
-        `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next" title="下一章">${ic('next')}</button>` +
-      `</div>` +
       `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-primary" data-action="open">接着读</button>` +
     `</div>`,
   );
@@ -176,10 +172,6 @@ function mountContinue(ctx: WidgetContext): void {
       void act(ctx, 'open-book', { id: book.id }).then((res) => {
         if (res.ok) ctx.svc.openEntry('reader');
       });
-    } else if (action === 'prev') {
-      void act(ctx, 'prev-chapter');
-    } else if (action === 'next') {
-      void act(ctx, 'next-chapter');
     }
   });
   ctx.el.replaceChildren(root);
