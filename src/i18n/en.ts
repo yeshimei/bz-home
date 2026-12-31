@@ -19,6 +19,8 @@ export const EN: Record<string, string> = {
   '关于': 'About',
   '版本': 'Version',
   '当前': 'current',
+  '自带': 'Built-in',
+  'BZ': 'BZ',
   '当前版本': 'Current version',
   '检查更新': 'Check for updates',
   '检查中…': 'Checking…',
