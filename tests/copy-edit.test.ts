@@ -25,11 +25,12 @@ function copyData(over: Record<string, unknown> = {}) {
   return { name: '侧栏', icon: '', color: undefined, kind: 'float', floatSize: undefined, ...over };
 }
 
-function pluginStub(data = copyData(), renameError = '') {
+function pluginStub(data = copyData(), renameError = '', floatOrder: string[] = ['entries', 'timeline', 'workspace']) {
   return {
     sizePreset: '840',
     getCopyData: vi.fn(() => data),
     copySplit: vi.fn(() => 0.46),
+    workbenchConfig: vi.fn(() => ({ pages: { float: { order: floatOrder, hidden: [] } } })),
     renameCopy: vi.fn(() => renameError),
     setCopyIcon: vi.fn(),
     setCopyColor: vi.fn(),
@@ -191,6 +192,17 @@ describe('副本设置弹层', () => {
     expect(document.querySelector('[data-copy-split-out]')?.textContent).toBe(t('入口 {a}% · 时间线 {b}%', { a: 80, b: 20 }));
     (document.querySelector('[data-copy-edit-save]') as HTMLElement).click();
     expect(plugin.setCopySplit).toHaveBeenCalledWith('main', 0.8);
+  });
+
+  it('时间线排在入口前面时，比例文案按左栏（时间线）读', () => {
+    const plugin = pluginStub(copyData(), '', ['timeline', 'entries', 'workspace']);
+    const overlay = new CopyEditOverlay({} as never, plugin as never, 'main', vi.fn());
+    overlay.open();
+    const range = document.querySelector('[data-copy-edit-split]') as HTMLInputElement;
+    range.value = '70';
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(document.querySelector('[data-copy-split-out]')?.textContent).toBe(t('时间线 {a}% · 入口 {b}%', { a: 70, b: 30 }));
+    overlay.close();
   });
 
   it('调色盘点选 / 自定义颜色 / 跟随形态三条路', () => {

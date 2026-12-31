@@ -455,6 +455,78 @@ describe('浮窗宽度策略：尽量早显示、晚隐藏，一列一列收放 
       tabs: false, narrow: false, pages: three,
     });
   });
+
+  it('自定义顺序：放不下时从排在最后的那一栏开始收，不按固定页序', () => {
+    const ewt: PageId[] = ['entries', 'workspace', 'timeline'];
+    expect(resolvePanelNarrow(720, ewt, false)).toEqual({ tabs: false, narrow: false, pages: ewt });
+    expect(resolvePanelNarrow(719, ewt, false)).toEqual({ tabs: false, narrow: false, pages: ['entries', 'workspace'] });
+    expect(resolvePanelNarrow(480, ewt, false)).toEqual({ tabs: false, narrow: false, pages: ['entries', 'workspace'] });
+    expect(resolvePanelNarrow(479, ewt, false)).toEqual({ tabs: false, narrow: false, pages: ['entries'] });
+
+    const te: PageId[] = ['timeline', 'entries'];
+    expect(resolvePanelNarrow(478, te, false)).toEqual({ tabs: false, narrow: false, pages: te });
+    expect(resolvePanelNarrow(477, te, false)).toEqual({ tabs: false, narrow: true, pages: ['timeline'] });
+
+    const wt: PageId[] = ['workspace', 'timeline'];
+    expect(resolvePanelNarrow(520, wt, false)).toEqual({ tabs: false, narrow: false, pages: wt });
+    expect(resolvePanelNarrow(519, wt, false)).toEqual({ tabs: false, narrow: true, pages: ['workspace'] });
+  });
+});
+
+describe('浮窗页面编排顺序落到实际栏位', () => {
+  function mountFloat(order: PageId[], hidden: PageId[] = []) {
+    const cfg = defaultWorkbench();
+    cfg.pages.float = { order: [...order], hidden: [...hidden] };
+    const service = new WorkbenchService({ app: null, entitlement: unlockedEntitlement(), toast: vi.fn() });
+    const wb: WorkbenchBridge = { config: () => cfg, service, onChange: vi.fn(), onEditChange: vi.fn() };
+    const mounted = mount({ workbench: wb, split: 0.5 });
+    return { ...mounted, cfg, service };
+  }
+
+  it('三栏按编排顺序从左到右排列，编排变化后重新渲染跟着换', async () => {
+    const { panel, root, cfg, service } = mountFloat(['entries', 'workspace', 'timeline']);
+    const body = root.querySelector<HTMLElement>('.bzhm-p-body')!;
+    const ord = (sel: string) => Number(body.querySelector<HTMLElement>(sel)!.style.order);
+    expect(body.dataset.pages).toBe('entries workspace timeline');
+    expect(body.dataset.firstCol).toBe('entries');
+    expect(body.classList.contains('bzhm-p-body--swap')).toBe(false);
+    expect(ord('.bzhm-entries-col')).toBe(0);
+    expect(ord('.bzhm-wb-col')).toBe(2);
+    expect(ord('.bzhm-p-tl')).toBe(4);
+
+    cfg.pages.float = { order: ['timeline', 'workspace', 'entries'], hidden: [] };
+    panel.render();
+    expect(body.dataset.pages).toBe('timeline workspace entries');
+    expect(body.dataset.firstCol).toBe('timeline');
+    expect(ord('.bzhm-p-tl')).toBe(0);
+    expect(ord('.bzhm-wb-col')).toBe(2);
+    expect(ord('.bzhm-entries-col')).toBe(4);
+    await service.load();
+  });
+
+  it('时间线排到入口前面：分隔条夹在两者之间，比例文案按左栏（时间线）读', async () => {
+    const { root, service } = mountFloat(['timeline', 'entries', 'workspace'], ['workspace']);
+    const body = root.querySelector<HTMLElement>('.bzhm-p-body')!;
+    const ord = (sel: string) => Number(body.querySelector<HTMLElement>(sel)!.style.order);
+    expect(body.dataset.pages).toBe('timeline entries');
+    expect(body.classList.contains('bzhm-p-body--swap')).toBe(true);
+    expect(body.dataset.firstCol).toBe('timeline');
+    expect(ord('.bzhm-p-tl')).toBe(0);
+    expect(ord('.bzhm-p-split')).toBe(1);
+    expect(ord('.bzhm-entries-col')).toBe(2);
+    const split = body.querySelector<HTMLElement>('.bzhm-p-split')!;
+    expect(split.getAttribute('aria-valuetext')).toBe(t('时间线 {a}% · 入口 {b}%', { a: 50, b: 50 }));
+    await service.load();
+  });
+
+  it('默认顺序不镜像，比例文案仍是入口在前', async () => {
+    const { root, service } = mountFloat(['entries', 'timeline', 'workspace'], ['workspace']);
+    const body = root.querySelector<HTMLElement>('.bzhm-p-body')!;
+    expect(body.classList.contains('bzhm-p-body--swap')).toBe(false);
+    const split = body.querySelector<HTMLElement>('.bzhm-p-split')!;
+    expect(split.getAttribute('aria-valuetext')).toBe(t('入口 {a}% · 时间线 {b}%', { a: 50, b: 50 }));
+    await service.load();
+  });
 });
 
 describe('头行形态与销毁', () => {

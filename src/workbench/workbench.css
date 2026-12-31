@@ -599,6 +599,7 @@ button.bzhm-wb-hbtn {
   width: 240px;
   min-width: 200px;
   padding: 0 14px 0 16px;
+  border-left: 1px solid var(--line2);
 }
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-p-tl {
   flex: 0 1 280px;
@@ -615,6 +616,12 @@ button.bzhm-wb-hbtn {
 }
 .bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs) .bzhm-p-split {
   display: none;
+}
+/* 三栏并排时按编排顺序排在最左的那一栏不画左侧分隔线（顺序可变，不能写死入口） */
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs)[data-first-col="entries"] .bzhm-entries-col,
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs)[data-first-col="timeline"] .bzhm-p-tl,
+.bzhm-p-body[data-pages~="workspace"]:not(.bzhm-p-body--tabs)[data-first-col="workspace"] .bzhm-wb-col {
+  border-left: 0;
 }
 /* 只剩入口一页（其余列被收掉或配置里只留入口）：入口铺满整窗，不按 46% 只占一角 */
 .bzhm-p-body[data-pages="entries"]:not(.bzhm-p-body--tabs) .bzhm-entries-col {
@@ -728,6 +735,17 @@ button.bzhm-wb-hbtn {
     min-width: 200px;
     min-height: 0;
   }
+}
+
+/* 入口 + 时间线两栏并排、时间线排到入口前面：比例落到左侧的时间线上，分隔条拖动方向随位置镜像 */
+.bzhm-p-body--swap[data-pages~="entries"][data-pages~="timeline"]:not([data-pages~="workspace"]):not(.bzhm-p-body--tabs):not(.bzhm-p-body--narrow) .bzhm-p-tl {
+  flex: 0 0 clamp(240px, var(--bzhm-p-left, 46%), calc(100% - 214px));
+  min-width: 240px;
+}
+.bzhm-p-body--swap[data-pages~="entries"][data-pages~="timeline"]:not([data-pages~="workspace"]):not(.bzhm-p-body--tabs):not(.bzhm-p-body--narrow) .bzhm-p-entries {
+  flex: 1 1 auto;
+  min-width: 200px;
+  min-height: 0;
 }
 
 /* ---------------- 标签页 / 笔记：全宽工作台画布 ---------------- */

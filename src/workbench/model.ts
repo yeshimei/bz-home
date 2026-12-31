@@ -451,6 +451,13 @@ export function visiblePages(cfg: WorkbenchConfig, form: MultiFormKey | 'tab'): 
   return order.length ? order : [...allowed];
 }
 
+/** 入口与时间线并排时，时间线是否排在入口前面（两栏比例按左栏算，时间线在前要镜像） */
+export function timelineLeadsEntries(order: PageOrder): boolean {
+  const ie = order.order.indexOf('entries');
+  const it = order.order.indexOf('timeline');
+  return ie >= 0 && it >= 0 && it < ie;
+}
+
 /** 拖拽排序：只收该形态允许的页；hidden 不变；缺页按原序补齐。标签页固定，不改 */
 export function setPageOrder(cfg: WorkbenchConfig, form: MultiFormKey | 'tab', newOrder: readonly PageId[]): WorkbenchConfig {
   if (form === 'tab') return cfg;

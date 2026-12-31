@@ -51,6 +51,7 @@ import {
   setSingle,
   setTrigger,
   singlePageFor,
+  timelineLeadsEntries,
   togglePage,
   visiblePages,
 } from './workbench/model';
@@ -1024,6 +1025,10 @@ export class PaperOverlay {
 
   private generalPaneHTML(): string {
     const pct = this.currentSplitPct();
+    const floatOrder = this.wbBridge()?.config().pages.float;
+    const splitText = floatOrder && timelineLeadsEntries(floatOrder)
+      ? t('时间线 {a}% · 入口 {b}%', { a: pct, b: 100 - pct })
+      : t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct });
     const form = this.plugin.defaultForm;
     const clamp = (n: number): number => Math.max(0, Math.min(100, n));
     return `${this.setPaneHead('GENERAL', t('常规'))}
@@ -1077,7 +1082,7 @@ export class PaperOverlay {
           { v: 'last', n: t('跟随上次') },
         ], this.plugin.sizePreset, t('默认尺寸预设')))}
         <div class="bzhm-set-row bzhm-set-row--split">
-          <div class="bzhm-set-l"><b>${t('两栏比例')}</b><span>${escapeHtml(t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }))}</span></div>
+          <div class="bzhm-set-l"><b>${t('两栏比例')}</b><span>${escapeHtml(splitText)}</span></div>
           <div class="bzhm-split">
             <div class="bzhm-split-bar"><i style="width:${clamp(pct)}%"></i></div>
             <button type="button" class="bzhm-mdl-link" data-split-reset>${t('复位')}</button>

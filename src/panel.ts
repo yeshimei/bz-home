@@ -252,8 +252,9 @@ function sideBySideMinWidth(pages: readonly PageId[]): number {
 /**
  * 浮窗正文宽度策略（纯函数，方便单测）：尽量早显示、晚隐藏，一列一列地收放。
  * - 移动端含工作台且不止一页：不按宽度切布局，始终三页标签切换；
- * - 桌面端按各列真实最小可用宽之和决定：三页放得下（≥720）就三栏并排，够早；放不下先收工作台，
- *   剩入口 + 时间线（≥478 并排）；两页含工作台的组合 480 / 520 起就并排；再窄才藏时间线只留入口；
+ * - 桌面端按各列真实最小可用宽之和决定：放得下就并排；放不下按当前编排从最后一栏开始收，
+ *   收到并排放得下或只剩一栏（默认编排下：三栏 ≥720，入口 + 时间线 ≥478，入口 + 工作台 ≥480，
+ *   时间线 + 工作台 ≥520）；
  * - 桌面端只剩一页时铺满整窗（入口靠样式铺满，时间线 / 工作台走 --narrow 全宽规则）。
  */
 export function resolvePanelNarrow(width: number, pages: readonly PageId[], mobile: boolean): PanelNarrowState {
@@ -266,12 +267,8 @@ export function resolvePanelNarrow(width: number, pages: readonly PageId[], mobi
     return { tabs, narrow: !tabs && width < NARROW_WIDTH, pages: all };
   }
   let effective = all;
-  if (hasWb && multi && width < sideBySideMinWidth(all)) {
-    effective = all.filter((p) => p !== 'workspace');
-  }
-  if (effective.includes('entries') && effective.includes('timeline')
-      && width < sideBySideMinWidth(['entries', 'timeline'])) {
-    effective = effective.filter((p) => p !== 'timeline');
+  while (effective.length > 1 && width < sideBySideMinWidth(effective)) {
+    effective = effective.slice(0, -1);
   }
   const narrow = effective.length === 1 && effective[0] !== 'entries';
   return { tabs: false, narrow, pages: effective };
@@ -634,6 +631,45 @@ export class Panel {
     return ['entries', 'timeline'];
   }
 
+  /**
+   * 把页面编排顺序落到实际栏位：各栏用 flex order 从左到右（窄屏堆叠从上到下）跟着编排走，
+   * 首栏标记供样式去掉多余的分隔线，时间线排到入口前面时给 body 标镜像（两栏比例落到左栏）。
+   */
+  private applyColumnOrder(): void {
+    const body = this.root?.querySelector<HTMLElement>('.bzhm-p-body');
+    if (!body) return;
+    const at = (p: PageId): number => {
+      const i = this.pages.indexOf(p);
+      return i < 0 ? 99 : i * 2;
+    };
+    const cols: Array<[string, PageId]> = [
+      ['.bzhm-entries-col', 'entries'],
+      ['.bzhm-p-tl', 'timeline'],
+      ['.bzhm-wb-col', 'workspace'],
+    ];
+    for (const [sel, page] of cols) {
+      const el = body.querySelector<HTMLElement>(sel);
+      if (el) el.style.order = String(at(page));
+    }
+    const split = body.querySelector<HTMLElement>('.bzhm-p-split');
+    if (split) {
+      const ie = this.pages.indexOf('entries');
+      const it = this.pages.indexOf('timeline');
+      split.style.order = String(ie < 0 || it < 0 ? 99 : Math.min(ie, it) * 2 + 1);
+    }
+    const first = this.pages[0];
+    if (first) body.dataset.firstCol = first;
+    else delete body.dataset.firstCol;
+    body.classList.toggle('bzhm-p-body--swap', this.splitReversed());
+  }
+
+  /** 入口与时间线并排时，两栏比例按左栏算；时间线排到入口前面时左栏是时间线 */
+  private splitReversed(): boolean {
+    const ie = this.pages.indexOf('entries');
+    const it = this.pages.indexOf('timeline');
+    return ie >= 0 && it >= 0 && it < ie;
+  }
+
   /** 整份重画：入口 + 时间线 + meta。宿主 show 流程调用 */
   render(): void {
     const root = this.root;
@@ -642,6 +678,8 @@ export class Panel {
     root.dataset.pages = this.pages.join(' ');
     const body = root.querySelector<HTMLElement>('.bzhm-p-body');
     if (body) body.dataset.pages = this.pages.join(' ');
+    this.applyColumnOrder();
+    this.applySplit();
     this.syncNarrow();
     // 先把后台采集踢起来，再画时间线：这一帧就能显示「正在汇入…」而不是先闪一下空态
     this.api.timelineKick?.();
@@ -1409,7 +1447,9 @@ export class Panel {
     if (split) {
       const pct = Math.round(this.split * 100);
       split.setAttribute('aria-valuenow', String(pct));
-      split.setAttribute('aria-valuetext', t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }));
+      split.setAttribute('aria-valuetext', this.splitReversed()
+        ? t('时间线 {a}% · 入口 {b}%', { a: pct, b: 100 - pct })
+        : t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }));
     }
   }
 
@@ -1449,8 +1489,12 @@ export class Panel {
     const body = this.splitBody;
     if (!body || cache.content <= 0) return;
     const x = cache.x - cache.left - cache.padL;
-    const min = 200 / cache.content;
-    const max = (cache.content - 240 - 14) / cache.content;
+    // 左栏最窄：默认入口 200 / 时间线排前面时左栏是时间线 240；右栏同理镜像
+    const rev = this.splitReversed();
+    const leftMin = rev ? 240 : 200;
+    const rightMin = rev ? 200 : 240;
+    const min = leftMin / cache.content;
+    const max = (cache.content - rightMin - 14) / cache.content;
     const next = Math.min(Math.max(x / cache.content, Math.max(min, 0.2)), Math.min(max, 0.8));
     this.split = next;
     this.applySplit();

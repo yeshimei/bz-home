@@ -195,6 +195,7 @@ export const EN: Record<string, string> = {
   '已添加': 'Added',
   '分配入口与时间线的宽度': 'Resize the entries and timeline columns',
   '入口 {a}% · 时间线 {b}%': 'Entries {a}% · timeline {b}%',
+  '时间线 {a}% · 入口 {b}%': 'Timeline {a}% · entries {b}%',
   '拖动分配两栏宽度 · 双击复位': 'Drag to resize · double-click to reset',
 
   /* ---------- 关于 / 更新日志 ---------- */

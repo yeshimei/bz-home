@@ -771,6 +771,19 @@ describe('设置 · 工作台 · 默认布局', () => {
     return layers.length > 1 ? layers[layers.length - 1].querySelector<HTMLElement>('.bzhm-host-confirm-modal') : null;
   }
 
+  it('两栏比例文案跟随浮窗编排：时间线排在入口前面时按时间线在左显示', () => {
+    const base = env();
+    const cfg = defaultWorkbench();
+    cfg.pages.float = { order: ['timeline', 'entries', 'workspace'], hidden: [] };
+    (base.copies.get('main') as unknown as Record<string, unknown>).wbBridge = { config: () => cfg, onChange: vi.fn() };
+    const overlay = new PaperOverlay(base.app as never, base.plugin as never, 'main');
+    overlay.openSettings('general');
+    const row = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-set-l'))
+      .find((el) => el.querySelector('b')?.textContent === t('两栏比例'));
+    expect(row?.querySelector('span')?.textContent).toBe(t('时间线 {a}% · 入口 {b}%', { a: 50, b: 50 }));
+    overlay.close();
+  });
+
   it('9 套默认方案以缩略卡墙列出，当前匹配的那套高亮；左侧工作台计数取当前组件数', () => {
     const { overlay } = mountWorkbench();
     expect(layer()!.querySelector('[data-set-tab="workbench"] .bzhm-set-count')?.textContent)

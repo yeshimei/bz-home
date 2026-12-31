@@ -12,6 +12,7 @@ import { allIconIds, hydrateIconSlots, iconSlotHtml } from './icon-catalog';
 import { setHtml } from './ui/dom';
 import { kindLabel, type HostKind } from './host/host';
 import { bindMaskDismiss } from './mask-dismiss';
+import { timelineLeadsEntries } from './workbench/model';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const PALETTE = ['#E67341', '#C9A46B', '#7C5CD6', '#5F7F57', '#3F6FA8', '#B4553F', '#8A7A5E', '#6E56CF'];
@@ -163,6 +164,14 @@ export class CopyEditOverlay {
     this.onDone = onDone;
   }
 
+  /** 两栏比例文案跟着浮窗编排走：时间线排到入口前面时左栏是时间线 */
+  private splitText(v: number): string {
+    const order = this.plugin.workbenchConfig?.(this.copyId)?.pages?.float;
+    return order && timelineLeadsEntries(order)
+      ? t('时间线 {a}% · 入口 {b}%', { a: v, b: 100 - v })
+      : t('入口 {a}% · 时间线 {b}%', { a: v, b: 100 - v });
+  }
+
   open(focusName = false): void {
     const data = this.plugin.getCopyData(this.copyId);
     this.name = data.name;
@@ -263,7 +272,7 @@ export class CopyEditOverlay {
         <div class="bzhm-il-field"><span>${t('两栏比例')}</span>
           <div class="bzhm-copy-split">
             <input type="range" min="20" max="80" step="1" data-copy-edit-split value="${this.split}" aria-label="${t('两栏比例')}">
-            <output data-copy-split-out>${t('入口 {a}% · 时间线 {b}%', { a: this.split, b: 100 - this.split })}</output>
+            <output data-copy-split-out>${this.splitText(this.split)}</output>
           </div>
         </div>
       </div>
@@ -429,7 +438,7 @@ export class CopyEditOverlay {
     if (el.matches('[data-copy-edit-split]')) {
       this.split = Math.max(20, Math.min(80, Number(el.value) || 46));
       const out = this.layer?.querySelector<HTMLElement>('[data-copy-split-out]');
-      if (out) out.textContent = t('入口 {a}% · 时间线 {b}%', { a: this.split, b: 100 - this.split });
+      if (out) out.textContent = this.splitText(this.split);
       return;
     }
     if (el.matches('[data-copy-color-input]')) {
