@@ -1373,7 +1373,8 @@ export class HostManager {
   /** 触发物点击：默认打开本副本入口面板；改成命令 / 资源 / bz 功能后执行该目标 */
   private triggerAction(kind: HostKind): void {
     if (!this.clickAllowed()) return;
-    const link = this.plugin.getIconLink(this.copyId);
+    const rawLink = this.plugin.getIconLink(this.copyId);
+    const link = rawLink && !this.plugin.isSelfOpenLink(rawLink) ? rawLink : undefined;
     if (!link) {
       // 入口行为：mode=page 时弹层只显示指定页；mode=float 保持旧的并排页
       const trigger = this.plugin.workbenchTrigger(this.copyId, kind);
@@ -1512,7 +1513,8 @@ export class HostManager {
   /** 触发物的标题 / 图标：改了图标链接或副本名都要重刷（多份副本靠标题名区分） */
   refreshIconTrigger(): void {
     const data = this.plugin.getCopyData(this.copyId);
-    const link = this.plugin.getIconLink(this.copyId);
+    const rawLink = this.plugin.getIconLink(this.copyId);
+    const link = rawLink && !this.plugin.isSelfOpenLink(rawLink) ? rawLink : undefined;
     const resolved = link ? this.plugin.resolveIconLink(link) : null;
     const title = resolved?.name || t('入口 · {name}', { name: this.plugin.copyName(this.copyId) });
     const copyIcon = String(data.icon || '').trim();
@@ -1722,6 +1724,9 @@ export class HostManager {
     if (this.escHandler) return;
     this.escHandler = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
+      // 多副本各管各的：Esc 只关当前活动（最近点过）的那份，不能一下把所有副本全关了
+      const activeId = (this.plugin as unknown as { activeId?: string }).activeId;
+      if (typeof activeId === 'string' && activeId && activeId !== this.copyId) return;
       const root = this.panel.get();
       if (!root) return;
       // 有模态框开着（安装窗 / 别的插件的引导窗）时，Esc 归它，别顺带把面板也关了
