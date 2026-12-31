@@ -371,9 +371,11 @@ describe('公告', () => {
     expect(a.blocks.map((b) => b.type)).toEqual(['text', 'image', 'link', 'video']);
   });
 
-  it('没有 id / 一块都不剩 → null', () => {
+  it('没有 id / 一块都不剩 → null；块文案缺 zh 也丢', () => {
     expect(parseBzrAnnouncement({ blocks: [{ type: 'text', text: l10n('x') }] })).toBeNull();
-    expect(parseBzrAnnouncement({ id: 'a', blocks: [{ type: 'text', text: { zh: 'x' } }] })).toBeNull();
+    // 公告块文案：zh 必填，en 可缺；缺 zh 的块丢弃后一块不剩 → null
+    expect(parseBzrAnnouncement({ id: 'a', blocks: [{ type: 'text', text: { en: 'only en' } }] })).toBeNull();
+    expect(parseBzrAnnouncement({ id: 'a', blocks: [{ type: 'text', text: { zh: 'x' } }] })).not.toBeNull();
     expect(parseBzrAnnouncement(null)).toBeNull();
   });
 
@@ -388,20 +390,20 @@ describe('公告', () => {
     expect(a.blocks.every((b) => b.type === 'image')).toBe(true);
   });
 
-  it('插件白名单只留小写短 id，最多 8 个', () => {
+  it('插件白名单只留六个已知插件 id，未知值丢弃', () => {
     const a = parseBzrAnnouncement({
       id: 'a',
-      plugins: ['bz-home', 'Bad Id', 3, ...Array.from({ length: 10 }, (_, i) => `p${i}`)],
+      plugins: ['bz-home', 'bz-reader', 'Bad Id', 3, ...Array.from({ length: 10 }, (_, i) => `p${i}`)],
       blocks: [{ type: 'text', text: l10n('x') }],
     })!;
-    expect(a.plugins).toHaveLength(8);
-    expect(a.plugins).not.toContain('Bad Id');
+    expect(a.plugins).toEqual(['bz-home', 'bz-reader']);
   });
 
-  it('到期判断：当天仍显示，次日结束才算过期', () => {
+  it('到期判断：北京时间当天 23:59:59.999 前仍显示，过后才算过期', () => {
     const a = parseBzrAnnouncement({ id: 'a', until: '2026-12-14', blocks: [{ type: 'text', text: l10n('x') }] })!;
-    expect(announcementExpired(a, new Date(2026, 11, 14, 23, 59))).toBe(false);
-    expect(announcementExpired(a, new Date(2026, 11, 15, 0, 0))).toBe(true);
+    // 2026-12-14 23:59:59.999 +08 = 2026-12-14 15:59:59.999Z
+    expect(announcementExpired(a, new Date('2026-12-14T15:59:59.999Z'))).toBe(false);
+    expect(announcementExpired(a, new Date('2026-12-14T16:00:00.000Z'))).toBe(true);
     expect(announcementExpired({ ...a, until: undefined })).toBe(false);
     expect(announcementExpired({ ...a, until: '乱写' })).toBe(false);
   });
@@ -529,8 +531,8 @@ describe('内存 / 缓存 / 刷新', () => {
   it('没有公告 / 公告过期 / 定向别的插件时返回 null', async () => {
     _setBzrHttpForTests(async () => JSON.stringify(sampleDoc()));
     await refreshBzrData({ force: true });
-    expect(currentAnnouncement(new Date(2026, 11, 19))).toBeTruthy();
-    expect(currentAnnouncement(new Date(2026, 11, 21))).toBeNull();
+    expect(currentAnnouncement(new Date('2026-12-19T10:00:00Z'))).toBeTruthy();
+    expect(currentAnnouncement(new Date('2026-12-21T10:00:00Z'))).toBeNull();
 
     _setBzrHttpForTests(async () => JSON.stringify(sampleDoc({
       announcement: { id: 'b', plugins: ['bz-reader'], blocks: [{ type: 'text', text: l10n('x') }] },

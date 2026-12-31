@@ -75,11 +75,20 @@ import {
 } from './data/plugin-update';
 import { openPluginMarket } from './plugin-market';
 import {
-  currentAnnouncement,
   currentBzrData,
   onBzrDataChange,
   refreshBzrData,
+  resolveAnnouncement,
+  type AnnouncementAction,
+  type AnnouncementTier,
 } from './data/bzr-data';
+import {
+  isAnnouncementSeen,
+  readAnnouncementSeenIds,
+  recordAnnouncementSeen,
+  type AnnouncementSeenAdapter,
+} from './data/announcement-seen';
+import { loadEntitlement } from './workbench/entitlement';
 import { currentPatrons, onPatronsChange, refreshPatrons } from './data/patrons';
 import { probeSources } from './data/remote-source';
 import { HomeSettingsTab } from './settings-tab';
@@ -291,6 +300,8 @@ export default class BzHomePlugin extends Plugin {
   private saveTimer: number | null = null;
   /** 启动后延迟跑的几个一次性动作：卸载时要一起撤掉 */
   private bootTimers: number[] = [];
+  /** 公告：同一会话只检查一次（用户打开浮窗 / 设置层时触发，不在 onload 定时弹） */
+  private announcementChecked = false;
   /** 卸载标记：布局就绪等外部回调可能在卸载后才到 */
   private unloaded = false;
   /** 内测激活卡：未激活时只开它，激活后置空 */
@@ -466,8 +477,6 @@ export default class BzHomePlugin extends Plugin {
     const refreshAboutPages = (): void => this.refreshAboutPages();
     this.register(onBzrDataChange(() => {
       refreshAboutPages();
-      // 在线数据可能晚于首屏到达：公告随数据一起补一次（id 已记账就不会重弹）
-      this.maybeShowAnnouncement();
     }));
     this.register(onPatronsChange(() => refreshAboutPages()));
     /* 延迟动作统一登记：卸载时能撤，回调里也要认 unloaded */
@@ -483,7 +492,6 @@ export default class BzHomePlugin extends Plugin {
       this.refreshAboutPages();
     }), 1500);
     boot(() => this.maybeShowChangelog(), 700);
-    boot(() => this.maybeShowAnnouncement(), 1800);
   }
 
   /** 查一次线上版本；force 用于设置页「立即检查」 */
@@ -599,19 +607,69 @@ export default class BzHomePlugin extends Plugin {
     if (hasRelease(version)) this.activeRuntime()?.paper.openAbout('log');
   }
 
-  /** 公告：按 id 只弹一次，过期由 currentAnnouncement 过滤 */
-  private maybeShowAnnouncement(): void {
-    const data = currentAnnouncement();
-    if (!data || !data.id || data.id === this.data.announcementSeen) return;
-    this.data.announcementSeen = data.id;
+  /**
+   * 公告：用户打开工作台浮窗 / 设置层时触发，同一会话只检查一次。
+   * 不在 onload / 定时器里弹；时间窗 / 插件 / 档位 / 语言过滤在 resolveAnnouncement 里做。
+   */
+  checkAnnouncementOnSurface(): void {
+    if (this.unloaded || this.announcementChecked) return;
+    this.announcementChecked = true;
+    void this.runAnnouncementCheck();
+  }
+
+  private async runAnnouncementCheck(): Promise<void> {
+    const parsed = currentBzrData().announcement;
+    if (!parsed) return;
+    const tier = await this.announcementTier();
+    if (this.unloaded) return;
+    const resolved = resolveAnnouncement(parsed, {
+      now: new Date(),
+      plugin: 'bz-home',
+      tier,
+      locale: locale(),
+    });
+    if (!resolved) return;
+    const adapter = (this.app.vault as { adapter?: AnnouncementSeenAdapter }).adapter;
+    const configDir = typeof this.app.vault.configDir === 'string' ? this.app.vault.configDir : '';
+    const ids = await readAnnouncementSeenIds(adapter, configDir);
+    if (this.unloaded) return;
+    if (isAnnouncementSeen(ids, resolved.id, this.data.announcementSeen || '')) return;
+    // 弹之前先记账：共享列表 + 本插件自己的 announcementSeen 兜底
+    this.data.announcementSeen = resolved.id;
     this.scheduleSave();
+    await recordAnnouncementSeen(adapter, configDir, ids, resolved.id);
     showAnnouncement({
       app: this.app,
-      data,
+      data: resolved,
       onClose: () => {
         /* 关闭只记账，不重弹 */
       },
+      onAction: (action) => this.runAnnouncementAction(action),
     });
+  }
+
+  /** bz-home 档位：四域全 free → basic；任一域 pro → pro；任一域 / home 自身 patron → sponsor；拿不到算 basic */
+  private async announcementTier(): Promise<AnnouncementTier> {
+    try {
+      const ent = await loadEntitlement(this.app, { patron: this.activationInfo()?.kind === 'patron' });
+      if (ent.patron) return 'sponsor';
+      if (ent.reader === 'pro' || ent.review === 'pro' || ent.bill === 'pro' || ent.sync === 'pro') return 'pro';
+      return 'basic';
+    } catch {
+      return 'basic';
+    }
+  }
+
+  /** 公告站内动作：settings 打开本插件设置；changelog 打开本插件更新日志 */
+  private runAnnouncementAction(action: AnnouncementAction): void {
+    const rt = this.mainRuntime() ?? this.activeRuntime();
+    if (action === 'settings') {
+      if (rt) rt.paper.openSettings('general');
+      else this.openHomeSettings();
+      return;
+    }
+    if (rt) rt.paper.openAbout('log');
+    else new Notice(t('先在入口面板里打开设置'));
   }
 
   /** 界面语言：auto 跟随 Obsidian，zh / en 强制 */

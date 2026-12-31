@@ -151,24 +151,54 @@ export interface BzrLinks {
   qqGroup: string;
 }
 
-/** 公告内容块：文字 / 图片 / 带链接的文字 / 视频 */
+/** 公告档位 / 语言枚举（与 announcement-spec 第 1 节一致） */
+export type AnnouncementTier = 'basic' | 'pro' | 'sponsor';
+export type AnnouncementLang = 'zh' | 'non-zh';
+export type AnnouncementAction = 'settings' | 'changelog';
+
+/** 公告内容块：文字 / 图片 / 带链接的文字 / 视频 / 站内动作 */
 export type BzrAnnouncementBlock =
   | { type: 'text'; text: BzrL10n }
   | { type: 'image'; src: string }
   | { type: 'link'; text: BzrL10n; href: string }
-  | { type: 'video'; href: string };
+  | { type: 'video'; href: string }
+  | { type: 'action'; action: AnnouncementAction; text: BzrL10n };
 
-/** 一条公告；`until` 当天过后不再显示，按 id 只弹一次 */
+/** 一条公告；时间窗按北京时间，按 id 只弹一次 */
 export interface BzrAnnouncement {
   id: string;
+  /** YYYY-MM-DD，当天 00:00:00.000（北京时间）起显示 */
+  from?: string;
+  /** YYYY-MM-DD，当天 23:59:59.999（北京时间）止显示 */
   until?: string;
   /** 定向插件 id；缺省/空 = 全部插件都显示 */
   plugins?: string[];
+  /** 定向档位；缺省/空 = 全部档位都显示 */
+  tiers?: AnnouncementTier[];
+  /** 定向语言；缺省/空 = 全部语言都显示 */
+  langs?: AnnouncementLang[];
   /** 大标题；缺省时用通用「公告」 */
   title?: BzrL10n;
   /** 标题下的一句摘要 */
   summary?: BzrL10n;
   blocks: BzrAnnouncementBlock[];
+}
+
+/** 解析后、选文过滤完毕的扁平公告块（弹窗渲染 / 对照用例共用） */
+export type FlatAnnouncementBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; src: string }
+  | { type: 'link'; text: string; href: string }
+  | { type: 'video'; href: string }
+  | { type: 'action'; action: AnnouncementAction; text: string };
+
+/** resolveAnnouncement 的输出：已选文、已过滤，可直接喂弹窗 */
+export interface ResolvedAnnouncement {
+  id: string;
+  lang: 'zh' | 'en';
+  title: string | null;
+  summary: string | null;
+  blocks: FlatAnnouncementBlock[];
 }
 
 export interface BzrData {
@@ -474,11 +504,56 @@ function nonneg(raw: unknown): number {
 /** 群号兜底：线上没配 / 没拉到 / 没联网时用它（与 entitlement.GROUP_ID 同值） */
 const QQ_GROUP_FALLBACK = '1130883117';
 
-/** 公告里的媒体与跳转只收 https，长度封顶 */
-function safeMediaUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string' || !raw.trim()) return null;
+/** QQ 群号：只认 5–12 位数字 */
+export function parseQqGroup(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
   const s = raw.trim();
-  if (s.length > 2048) return null;
+  return /^\d{5,12}$/.test(s) ? s : '';
+}
+
+/* ── 公告解析（独立于更新日志用的 l10n()，见 announcement-spec 第 1 / 8.2 节） ── */
+
+/** 公告文案封顶 2000 字，URL 封顶 2048 字 */
+const ANN_MAX_TEXT = 2000;
+const ANN_MAX_URL = 2048;
+
+const ANNOUNCEMENT_PLUGINS = new Set(['bz', 'bz-reader', 'bz-review', 'bz-bill', 'bz-home', 'bz-sync']);
+const ANNOUNCEMENT_TIERS = new Set<AnnouncementTier>(['basic', 'pro', 'sponsor']);
+const ANNOUNCEMENT_LANGS = new Set<AnnouncementLang>(['zh', 'non-zh']);
+const ANNOUNCEMENT_ACTIONS = new Set<AnnouncementAction>(['settings', 'changelog']);
+const QQ_GROUP_HREF_RE = /^qq-group:\d{5,12}$/;
+const ANN_ID_RE = /^[a-z0-9._-]{1,60}$/;
+
+/** 公告文案归一：控制字符换空格、连续空白压一、首尾 trim、封顶 */
+function cleanAnnText(raw: unknown, max = ANN_MAX_TEXT): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(CONTROL_CHARS_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/** 公告块文案：zh 必须非空；en 可缺、可空白（归一为空串）。缺 zh → null */
+function annBlockL10n(raw: unknown): BzrL10n | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const zh = cleanAnnText(o.zh);
+  if (!zh) return null;
+  const en = cleanAnnText(typeof o.en === 'string' ? o.en : '');
+  return { zh, en };
+}
+
+/** 标题 / 摘要：zh、en 至少一侧有内容；两侧都空 → null */
+function annOptionalL10n(raw: unknown): BzrL10n | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const zh = cleanAnnText(o.zh);
+  const en = cleanAnnText(typeof o.en === 'string' ? o.en : '');
+  return zh || en ? { zh, en } : null;
+}
+
+/** 只收 https：new URL(s).protocol === 'https:'，返回规范串；长度封顶 2048 */
+function httpsUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || s.length > ANN_MAX_URL) return null;
   try {
     const u = new URL(s);
     return u.protocol === 'https:' ? u.toString() : null;
@@ -487,52 +562,86 @@ function safeMediaUrl(raw: unknown): string | null {
   }
 }
 
-/** QQ 群号：只认 5–12 位数字 */
-export function parseQqGroup(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
+/** qq-group:<5~12 位数字>，原样保留（trim 后） */
+function qqGroupHref(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
   const s = raw.trim();
-  return /^\d{5,12}$/.test(s) ? s : '';
+  return QQ_GROUP_HREF_RE.test(s) ? s : null;
+}
+
+/** YYYY-MM-DD 且是真实日历日（2027-02-30 / 2027-13-01 一律忽略）；不合法返回 null */
+function realAnnDate(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? raw : null;
+}
+
+/** 枚举白名单：只留白名单内的值并去重；空数组 = 没写（不限） */
+function enumList<T extends string>(raw: unknown, allow: Set<T>): T[] {
+  if (!Array.isArray(raw)) return [];
+  const out: T[] = [];
+  for (const v of raw) {
+    if (typeof v === 'string' && allow.has(v as T) && !out.includes(v as T)) out.push(v as T);
+  }
+  return out;
 }
 
 function announcementBlock(raw: unknown): BzrAnnouncementBlock | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
-  if (o.type === 'text') {
-    const text = l10n(o.text);
-    return text ? { type: 'text', text } : null;
+  switch (o.type) {
+    case 'text': {
+      const text = annBlockL10n(o.text);
+      return text ? { type: 'text', text } : null;
+    }
+    case 'image': {
+      const src = httpsUrl(o.src);
+      return src ? { type: 'image', src } : null;
+    }
+    case 'link': {
+      const text = annBlockL10n(o.text);
+      const href = httpsUrl(o.href) ?? qqGroupHref(o.href);
+      return text && href ? { type: 'link', text, href } : null;
+    }
+    case 'video': {
+      const href = httpsUrl(o.href);
+      return href ? { type: 'video', href } : null;
+    }
+    case 'action': {
+      if (typeof o.action !== 'string' || !ANNOUNCEMENT_ACTIONS.has(o.action as AnnouncementAction)) return null;
+      const text = annBlockL10n(o.text);
+      return text ? { type: 'action', action: o.action as AnnouncementAction, text } : null;
+    }
+    default:
+      return null;
   }
-  if (o.type === 'image') {
-    const src = safeMediaUrl(o.src);
-    return src ? { type: 'image', src } : null;
-  }
-  if (o.type === 'link') {
-    const text = l10n(o.text);
-    const href = safeMediaUrl(o.href);
-    return text && href ? { type: 'link', text, href } : null;
-  }
-  if (o.type === 'video') {
-    const href = safeMediaUrl(o.href);
-    return href ? { type: 'video', href } : null;
-  }
-  return null;
 }
 
 /** 一条公告：id 必填，坏块丢掉；一块不剩就当没有 */
 export function parseBzrAnnouncement(raw: unknown): BzrAnnouncement | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
-  const id = typeof o.id === 'string' ? clean(o.id, 60) : '';
-  if (!id) return null;
+  const id = typeof o.id === 'string' ? o.id.trim() : '';
+  if (!ANN_ID_RE.test(id)) return null;
   const out: BzrAnnouncement = { id, blocks: [] };
-  if (typeof o.until === 'string' && isIsoDate(o.until)) out.until = o.until;
-  const title = l10n(o.title);
+  const from = realAnnDate(o.from);
+  if (from) out.from = from;
+  const until = realAnnDate(o.until);
+  if (until) out.until = until;
+  const plugins = enumList(o.plugins, ANNOUNCEMENT_PLUGINS);
+  if (plugins.length) out.plugins = plugins;
+  const tiers = enumList(o.tiers, ANNOUNCEMENT_TIERS);
+  if (tiers.length) out.tiers = tiers;
+  const langs = enumList(o.langs, ANNOUNCEMENT_LANGS);
+  if (langs.length) out.langs = langs;
+  const title = annOptionalL10n(o.title);
   if (title) out.title = title;
-  const summary = l10n(o.summary);
+  const summary = annOptionalL10n(o.summary);
   if (summary) out.summary = summary;
-  if (Array.isArray(o.plugins)) {
-    const ps = o.plugins.filter((x): x is string => typeof x === 'string' && /^[a-z0-9-]{2,30}$/.test(x));
-    if (ps.length) out.plugins = ps.slice(0, 8);
-  }
   const list = Array.isArray(o.blocks) ? o.blocks : [];
   for (const it of list) {
     if (out.blocks.length >= 8) break;
@@ -542,13 +651,78 @@ export function parseBzrAnnouncement(raw: unknown): BzrAnnouncement | null {
   return out.blocks.length ? out : null;
 }
 
-/** 公告是否已过截止日（当天仍显示，按本地时区算到当天结束） */
+/** 北京时间（UTC+8）某天的 00:00:00.000 ~ 23:59:59.999 时间戳区间 */
+function beijingDayWindow(day: string): { start: number; end: number } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const start = Date.UTC(y, mo - 1, d) - 8 * 60 * 60 * 1000;
+  const end = start + 23 * 60 * 60 * 1000 + 59 * 60 * 1000 + 59 * 1000 + 999;
+  return { start, end };
+}
+
+/** 算 zh 界面：仅 zh / zh-CN / zh-Hans / zh-Hans-CN / zh-SG / zh-Hans-SG（忽略大小写、_ 等同 -） */
+const ZH_LOCALE_CODES = new Set(['zh', 'zh-cn', 'zh-hans', 'zh-hans-cn', 'zh-sg', 'zh-hans-sg']);
+export function isChineseLocale(locale: string): boolean {
+  const code = String(locale ?? '').trim().toLowerCase().replace(/_/g, '-');
+  return ZH_LOCALE_CODES.has(code);
+}
+
+/**
+ * 解析后按当前条件过滤 + 选文；不展示返回 null。
+ * 过滤顺序：时间窗（北京时间）→ plugins → tiers → langs。已读在调用方判。
+ */
+export function resolveAnnouncement(
+  parsed: BzrAnnouncement | null,
+  opts: { now: Date; plugin: string; tier: AnnouncementTier; locale: string },
+): ResolvedAnnouncement | null {
+  if (!parsed) return null;
+  const now = opts.now.getTime();
+  if (parsed.from) {
+    const w = beijingDayWindow(parsed.from);
+    if (w && now < w.start) return null;
+  }
+  if (parsed.until) {
+    const w = beijingDayWindow(parsed.until);
+    if (w && now > w.end) return null;
+  }
+  if (parsed.plugins?.length && !parsed.plugins.includes(opts.plugin)) return null;
+  if (parsed.tiers?.length && !parsed.tiers.includes(opts.tier)) return null;
+  const zh = isChineseLocale(opts.locale);
+  const lang: 'zh' | 'en' = zh ? 'zh' : 'en';
+  if (parsed.langs?.length) {
+    const want: AnnouncementLang = zh ? 'zh' : 'non-zh';
+    if (!parsed.langs.includes(want)) return null;
+  }
+  const pick = (l: BzrL10n): string => (zh ? (l.zh || l.en) : (l.en || l.zh));
+  const blocks: FlatAnnouncementBlock[] = parsed.blocks.map((b) => {
+    switch (b.type) {
+      case 'text':
+        return { type: 'text', text: pick(b.text) };
+      case 'image':
+        return { type: 'image', src: b.src };
+      case 'link':
+        return { type: 'link', text: pick(b.text), href: b.href };
+      case 'video':
+        return { type: 'video', href: b.href };
+      case 'action':
+        return { type: 'action', action: b.action, text: pick(b.text) };
+    }
+  });
+  return {
+    id: parsed.id,
+    lang,
+    title: parsed.title ? pick(parsed.title) : null,
+    summary: parsed.summary ? pick(parsed.summary) : null,
+    blocks,
+  };
+}
+
+/** 公告是否已过截止日（北京时间当天结束；保留给老调用方 / 兜底） */
 export function announcementExpired(a: BzrAnnouncement, now: Date = new Date()): boolean {
   if (!a.until) return false;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(a.until);
-  if (!m) return false;
-  const end = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
-  return now.getTime() > end.getTime();
+  const w = beijingDayWindow(a.until);
+  return w ? now.getTime() > w.end : false;
 }
 
 /**

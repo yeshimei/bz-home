@@ -248,6 +248,7 @@ export class PaperOverlay {
     this.settingsScroll = 0;
     if (tab === 'island') this.plugin.copies.get(this.copyId)?.host.collapseIsland();
     this.mount(this.settingsHTML(), opts);
+    this.plugin.checkAnnouncementOnSurface?.();
   }
 
   /** 设置页开着时，副本数据变化后只重画当前页 */

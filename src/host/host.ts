@@ -511,6 +511,7 @@ export class HostManager {
     this.panel.render();
     this.armGripHint();
     this.enter('float');
+    this.plugin.checkAnnouncementOnSurface?.();
   }
 
   private hideFloat(): void {
@@ -2047,6 +2048,7 @@ export class HostManager {
     this.panel.render();
     this.armGripHint();
     this.bindPopOutside();
+    this.plugin.checkAnnouncementOnSurface?.();
   }
 
   private hidePop(): void {

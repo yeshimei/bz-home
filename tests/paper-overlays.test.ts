@@ -3,6 +3,7 @@ import { __setRequestUrlHandler } from 'obsidian';
 import { PaperModal } from '../src/paper-modal';
 import { ConfirmModal } from '../src/confirm-modal';
 import { showAnnouncement } from '../src/announcement';
+import type { ResolvedAnnouncement } from '../src/data/bzr-data';
 import { CompanionInstallModal } from '../src/install-modal';
 import { COMPANIONS } from '../src/companions';
 import { t } from '../src/i18n';
@@ -199,15 +200,16 @@ describe('ConfirmModal', () => {
 });
 
 describe('公告', () => {
-  const base = {
+  const base: ResolvedAnnouncement = {
     id: 'a1',
-    title: { zh: '新版本', en: 'New' },
-    summary: { zh: '一句摘要', en: 'Summary' },
+    lang: 'zh',
+    title: '新版本',
+    summary: '一句摘要',
     blocks: [
-      { type: 'text' as const, text: { zh: '正文', en: 'Body' } },
-      { type: 'image' as const, src: 'https://example.com/a.png' },
-      { type: 'link' as const, text: { zh: '看这里', en: 'Here' }, href: 'https://example.com/b' },
-      { type: 'video' as const, href: 'https://example.com/c' },
+      { type: 'text', text: '正文' },
+      { type: 'image', src: 'https://example.com/a.png' },
+      { type: 'link', text: '看这里', href: 'https://example.com/b' },
+      { type: 'video', href: 'https://example.com/c.mp4' },
     ],
   };
 
@@ -219,7 +221,7 @@ describe('公告', () => {
     expect(document.querySelectorAll('.bzhm-ann-p')).toHaveLength(1);
     expect(document.querySelector('.bzhm-ann-img')?.getAttribute('src')).toBe('https://example.com/a.png');
     expect(document.querySelector('.bzhm-ann-link')?.getAttribute('href')).toBe('https://example.com/b');
-    expect(document.querySelector('.bzhm-ann-video')?.getAttribute('href')).toBe('https://example.com/c');
+    expect(document.querySelector('video.bzhm-ann-video')?.getAttribute('src')).toBe('https://example.com/c.mp4');
 
     (document.querySelector('[data-ann-close]') as HTMLElement).click();
     expect(document.querySelector('.bzhm-ann-layer')).toBeNull();
@@ -227,27 +229,45 @@ describe('公告', () => {
   });
 
   it('没标题用「公告」，没摘要不渲染摘要', () => {
-    showAnnouncement({ app: {} as never, data: { id: 'b', blocks: [{ type: 'text', text: { zh: 'x', en: 'x' } }] }, onClose: vi.fn() });
+    showAnnouncement({
+      app: {} as never,
+      data: { id: 'b', lang: 'zh', title: null, summary: null, blocks: [{ type: 'text', text: 'x' }] },
+      onClose: vi.fn(),
+    });
     expect(document.querySelector('.bzhm-ann-card h3')?.textContent).toBe(t('公告'));
     expect(document.querySelector('.bzhm-ann-summary')).toBeNull();
   });
 
-  it('图片只认 https，链接只认 http(s)，坏的降级成文字', () => {
+  it('qq-group 块点一下复制群号；action 块触发站内动作并关闭公告', () => {
+    const onCopyGroup = vi.fn();
+    const onAction = vi.fn();
+    const onClose = vi.fn();
     showAnnouncement({
       app: {} as never,
       data: {
         id: 'c',
+        lang: 'zh',
+        title: null,
+        summary: null,
         blocks: [
-          { type: 'image', src: 'http://example.com/a.png' },
-          { type: 'link', text: { zh: '坏链接', en: 'bad' }, href: 'javascript:alert(1)' },
-          { type: 'video', href: 'javascript:alert(1)' },
+          { type: 'link', text: 'QQ 群', href: 'qq-group:1130883117' },
+          { type: 'action', action: 'settings', text: '去设置' },
         ],
       },
-      onClose: vi.fn(),
+      onClose,
+      onAction,
+      onCopyGroup,
     });
-    expect(document.querySelector('.bzhm-ann-img')).toBeNull();
-    expect(document.querySelectorAll('.bzhm-ann-p')[0].textContent).toBe('坏链接');
-    expect(document.querySelector('.bzhm-ann-video')).toBeNull();
+    const qq = document.querySelector<HTMLElement>('[data-ann-qq]');
+    expect(qq?.dataset.annQq).toBe('1130883117');
+    qq?.click();
+    expect(onCopyGroup).toHaveBeenCalledWith('1130883117');
+
+    const action = document.querySelector<HTMLElement>('[data-ann-action="settings"]');
+    action?.click();
+    expect(onAction).toHaveBeenCalledWith('settings');
+    expect(onClose).toHaveBeenCalled();
+    expect(document.querySelector('.bzhm-ann-layer')).toBeNull();
   });
 
   it('Esc 关闭，底部按钮也能关', () => {
@@ -275,7 +295,13 @@ describe('公告', () => {
   it('文本做 HTML 转义，标题里的尖括号不会注入', () => {
     showAnnouncement({
       app: {} as never,
-      data: { id: 'd', title: { zh: '<img src=x onerror=1>', en: 'x' }, blocks: [{ type: 'text', text: { zh: '<b>粗</b>', en: 'x' } }] },
+      data: {
+        id: 'd',
+        lang: 'zh',
+        title: '<img src=x onerror=1>',
+        summary: null,
+        blocks: [{ type: 'text', text: '<b>粗</b>' }],
+      },
       onClose: vi.fn(),
     });
     expect(document.querySelector('.bzhm-ann-card h3')?.textContent).toBe('<img src=x onerror=1>');
