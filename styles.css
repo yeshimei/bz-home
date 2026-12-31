@@ -9155,6 +9155,7 @@ body[data-bzhm-motion="lite"] .bzhm-minimal-orb {
   --wb-c-reader: #C9A46B;
   --wb-c-review: #7C5CD6;
   --wb-c-bill: #5F7F57;
+  --wb-c-sync: #2E7D8C;
   --wb-c-home: #8C7A5B;
   --wb-c-bz: #C0603C;
   --wb-pg-entries: #E67341;
@@ -9190,6 +9191,7 @@ body.theme-dark .bzhm-panel--wb {
   --wb-c-reader: #D8B480;
   --wb-c-review: #967EE8;
   --wb-c-bill: #7FA074;
+  --wb-c-sync: #4FA6B5;
   --wb-c-home: #B3A080;
   --wb-c-bz: #E08A63;
   --wb-pg-entries: #F08A5C;
@@ -9344,6 +9346,9 @@ body.theme-dark .bzhm-panel--wb {
 .bzhm-wb-card[data-domain="bill"] .bzhm-wb-dot,
 .bzhm-wb-expand-card[data-domain="bill"] .bzhm-wb-dot,
 .bzhm-wb-pick-card[data-domain="bill"] .bzhm-wb-dot { background: var(--wb-c-bill); }
+.bzhm-wb-card[data-domain="sync"] .bzhm-wb-dot,
+.bzhm-wb-expand-card[data-domain="sync"] .bzhm-wb-dot,
+.bzhm-wb-pick-card[data-domain="sync"] .bzhm-wb-dot { background: var(--wb-c-sync); }
 .bzhm-wb-card[data-domain="bz"] .bzhm-wb-dot,
 .bzhm-wb-expand-card[data-domain="bz"] .bzhm-wb-dot,
 .bzhm-wb-pick-card[data-domain="bz"] .bzhm-wb-dot,
@@ -10002,7 +10007,7 @@ body[data-bzhm-motion="off"] .bzhm-wb-menu { animation: none; }
   backdrop-filter: blur(2px);
 }
 
-.bzhm-wb-pick {
+.bzhm-wb-pick-layer > .bzhm-wb-pick {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -11439,10 +11444,12 @@ button.bzhm-wb-pick-set {
 .bzhm-wb-card[data-domain="reader"] .bzhm-wb-lock-ic { color: var(--wb-c-reader); background: color-mix(in srgb, var(--wb-c-reader) 16%, transparent); }
 .bzhm-wb-card[data-domain="review"] .bzhm-wb-lock-ic { color: var(--wb-c-review); background: color-mix(in srgb, var(--wb-c-review) 14%, transparent); }
 .bzhm-wb-card[data-domain="bill"] .bzhm-wb-lock-ic { color: var(--wb-c-bill); background: color-mix(in srgb, var(--wb-c-bill) 16%, transparent); }
+.bzhm-wb-card[data-domain="sync"] .bzhm-wb-lock-ic { color: var(--wb-c-sync); background: color-mix(in srgb, var(--wb-c-sync) 16%, transparent); }
 
 .bzhm-wb-pick-card[data-domain="reader"] .bzhm-wb-lock-ic { color: var(--wb-c-reader); background: color-mix(in srgb, var(--wb-c-reader) 16%, transparent); }
 .bzhm-wb-pick-card[data-domain="review"] .bzhm-wb-lock-ic { color: var(--wb-c-review); background: color-mix(in srgb, var(--wb-c-review) 14%, transparent); }
 .bzhm-wb-pick-card[data-domain="bill"] .bzhm-wb-lock-ic { color: var(--wb-c-bill); background: color-mix(in srgb, var(--wb-c-bill) 16%, transparent); }
+.bzhm-wb-pick-card[data-domain="sync"] .bzhm-wb-lock-ic { color: var(--wb-c-sync); background: color-mix(in srgb, var(--wb-c-sync) 16%, transparent); }
 
 .bzhm-wb-lock-t {
   font-family: var(--wb-sans);
@@ -11681,7 +11688,7 @@ input.bzhm-wb-inp {
   .bzhm-wb-expand-bd .bzhm-wb-review-deck-name { font-size: 14px; }
   .bzhm-wb-expand-bd .bzhm-wb-review-minibar { width: 48px; }
   .bzhm-wb-expand-bd .bzhm-wb-home-todo-text { font-size: 14px; }
-  .bzhm-wb-pick {
+  .bzhm-wb-pick-layer > .bzhm-wb-pick {
     width: calc(100vw - 16px);
     height: calc(100vh - 16px);
   }
@@ -11723,7 +11730,7 @@ body.is-mobile .bzhm-wb-wset-layer {
   bottom: var(--keyboard-height, 0px);
 }
 
-body.is-mobile .bzhm-wb-pick,
+body.is-mobile .bzhm-wb-pick-layer > .bzhm-wb-pick,
 body.is-mobile .bzhm-wb-expand-card,
 body.is-mobile .bzhm-wb-wset {
   max-height: calc(100% - 16px);
@@ -12135,7 +12142,7 @@ button.bzhm-wb-pcard.is-on {
   border-radius: 8px;
   background: var(--mini);
 }
-.bzhm-wb-seg .bzhm-wb-pick {
+.bzhm-mdl-layer .bzhm-mdl-card--set .bzhm-wb-seg .bzhm-wb-seg-pick {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -12154,13 +12161,13 @@ button.bzhm-wb-pcard.is-on {
   white-space: nowrap;
   cursor: pointer;
 }
-.bzhm-wb-seg .bzhm-wb-pick:hover { color: var(--ink); background: transparent; }
-.bzhm-wb-seg .bzhm-wb-pick.is-on {
+.bzhm-mdl-layer .bzhm-mdl-card--set .bzhm-wb-seg .bzhm-wb-seg-pick:hover { color: var(--ink); background: transparent; }
+.bzhm-mdl-layer .bzhm-mdl-card--set .bzhm-wb-seg .bzhm-wb-seg-pick.is-on {
   background: var(--accent);
   color: #FFF;
   font-weight: 600;
 }
-.bzhm-wb-seg .bzhm-wb-pick:disabled { opacity: .35; cursor: not-allowed; }
+.bzhm-mdl-layer .bzhm-mdl-card--set .bzhm-wb-seg .bzhm-wb-seg-pick:disabled { opacity: .35; cursor: not-allowed; }
 .bzhm-pgd {
   display: inline-block;
   width: 5px;
@@ -12533,13 +12540,6 @@ button.bzhm-wb-reader-iconbtn {
   width: 22px;
   padding: 0;
   justify-content: center;
-}
-
-/* 听书卡的上一章 / 下一章是带文字的按钮，不能套 22px 图标按钮宽度 */
-.bzhm-wb-reader-tts .bzhm-wb-reader-actions .bzhm-wb-reader-btn-ghost {
-  width: auto;
-  padding: 0 8px;
-  gap: 3px;
 }
 
 .bzhm-wb-reader-actions .bzhm-wb-reader-btn-primary {
@@ -15882,7 +15882,7 @@ button.bzhm-wb-bill-tab {
 .bzhm-wb-bill-today-top1 { font-size: 10.5px; line-height: 1.35; color: var(--wb-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 花给谁 v2 */
-.bzhm-wb-bill-top-row { padding: 3px 4px; margin: 0; border-radius: 8px; }
+.bzhm-wb-bill-top-row { padding: 3px 4px; margin: 0 -4px; border-radius: 8px; }
 .bzhm-wb-bill-top-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 1px 0 3px 20px; font-size: 9.5px; line-height: 1.2; color: var(--wb-dim); font-variant-numeric: tabular-nums; }
 
 /* 账单信箱 v2 */
@@ -15890,6 +15890,240 @@ button.bzhm-wb-bill-tab {
 .bzhm-wb-bill-import-zone .bzhm-wb-bill-mini-btn { margin-top: 4px; }
 .bzhm-wb-bill-import-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; font-size: 10px; color: var(--wb-dim); white-space: nowrap; }
 .bzhm-wb-bill-import-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- src/workbench/widgets-sync.css ---------- */
+/* ============================================================
+ * bz home · 工作台 · bz-sync（同步）域卡片样式
+ * 复用 workbench 设计令牌（--wb-*），域色走 --wb-c-sync。
+ * ============================================================ */
+
+/* ---------------- 通用 ---------------- */
+
+.bzhm-wb-sync-mini-btn {
+  appearance: none;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--wb-card);
+  color: var(--wb-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.bzhm-wb-sync-mini-btn:hover {
+  background: var(--wb-accent-soft);
+  border-color: var(--wb-accent);
+}
+
+.bzhm-wb-sync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.bzhm-wb-sync-chip.is-ok { color: var(--wb-green); background: color-mix(in srgb, var(--wb-green) 14%, transparent); }
+.bzhm-wb-sync-chip.is-warn { color: var(--wb-red); background: color-mix(in srgb, var(--wb-red) 14%, transparent); }
+.bzhm-wb-sync-chip.is-muted { color: var(--wb-dim); background: var(--background-modifier-hover); }
+
+.bzhm-wb-sync-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.bzhm-wb-sync-empty-t { font-size: 13px; color: var(--wb-ink); }
+.bzhm-wb-sync-empty-s { font-size: 11.5px; color: var(--wb-dim); }
+
+/* ---------------- 同步总览 ---------------- */
+
+.bzhm-wb-sync-ov {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.bzhm-wb-sync-ov-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bzhm-wb-sync-tier {
+  font-size: 11.5px;
+  color: var(--wb-dim);
+  margin-left: auto;
+}
+
+.bzhm-wb-sync-ov-meta {
+  display: flex;
+  gap: 20px;
+}
+
+.bzhm-wb-sync-ov-num {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-sync-ov-sub {
+  font-size: 11px;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-sync-ov-prog {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+  overflow: hidden;
+}
+
+.bzhm-wb-sync-ov-prog-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wb-c-sync, var(--wb-accent));
+}
+
+.bzhm-wb-sync-ov-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+/* ---------------- 待处理冲突 ---------------- */
+
+.bzhm-wb-sync-conf {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  height: 100%;
+  justify-content: center;
+}
+
+.bzhm-wb-sync-conf-num {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--wb-amber);
+}
+
+.bzhm-wb-sync-conf-t {
+  font-size: 12.5px;
+  color: var(--wb-ink2);
+}
+
+/* ---------------- 设备在线 ---------------- */
+
+.bzhm-wb-sync-dev {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.bzhm-wb-sync-dev-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.bzhm-wb-sync-dev-online {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--wb-green);
+}
+
+.bzhm-wb-sync-dev-total {
+  font-size: 12px;
+  color: var(--wb-dim);
+}
+
+.bzhm-wb-sync-dev-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bzhm-wb-sync-dev-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--wb-ink2);
+}
+
+.bzhm-wb-sync-dev-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wb-green);
+}
+
+/* ---------------- 最近同步记录 ---------------- */
+
+.bzhm-wb-sync-rec-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bzhm-wb-sync-rec-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.bzhm-wb-sync-rec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.bzhm-wb-sync-rec-dot.is-ok { background: var(--wb-green); }
+.bzhm-wb-sync-rec-dot.is-bad { background: var(--wb-red); }
+
+.bzhm-wb-sync-rec-time { color: var(--wb-ink2); min-width: 56px; }
+.bzhm-wb-sync-rec-files { color: var(--wb-dim); }
+.bzhm-wb-sync-rec-bytes { color: var(--wb-dim); margin-left: auto; }
+
+/* ---------------- 数据占用 ---------------- */
+
+.bzhm-wb-sync-storage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  height: 100%;
+  justify-content: center;
+}
+
+.bzhm-wb-sync-storage-num {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--wb-ink);
+}
+
+.bzhm-wb-sync-storage-row {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--wb-dim);
+}
 
 /* ---------- src/workbench/widgets-home.css ---------- */
 /* ============================================================
@@ -16377,14 +16611,13 @@ textarea.bzhm-wb-home-note-area {
 /* ---------------- 今日概览 ---------------- */
 
 .bzhm-wb-home-overview {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
+  flex-direction: row;
   align-items: stretch;
+  gap: 8px;
 }
 
 .bzhm-wb-home-overview-stat {
-  flex: none;
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -16392,26 +16625,9 @@ textarea.bzhm-wb-home-note-area {
   justify-content: center;
 }
 
-.bzhm-wb-home-overview-stat:nth-child(2n) {
+.bzhm-wb-home-overview-stat + .bzhm-wb-home-overview-stat {
   border-left: 1px solid var(--wb-line2);
-  padding-left: 12px;
-}
-
-@container (min-width: 440px) {
-  .bzhm-wb-home-overview {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .bzhm-wb-home-overview-stat:nth-child(2n) {
-    border-left: 0;
-    padding-left: 0;
-  }
-
-  .bzhm-wb-home-overview-stat:nth-child(n + 2) {
-    border-left: 1px solid var(--wb-line2);
-    padding-left: 10px;
-  }
+  padding-left: 10px;
 }
 
 .bzhm-wb-home-overview-lab {
@@ -16679,7 +16895,7 @@ input.bzhm-wb-home-todo-due { height: 24px; padding: 0 4px; border: 1px solid va
 .bzhm-wb-home-note-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--wb-ink3); }
 .bzhm-wb-home-note-done { color: var(--wb-ok); }
 .bzhm-wb-home-note-view { border: 0; background: transparent; box-shadow: none; color: var(--wb-accent); font-size: 11px; cursor: pointer; padding: 0; text-decoration: underline; }
-button.bzhm-wb-home-overview-stat { border: 0; background: transparent; box-shadow: none; font: inherit; color: inherit; cursor: pointer; text-align: left; border-radius: 10px; padding: 2px 0; margin: 0; transition: background 0.15s ease; }
+button.bzhm-wb-home-overview-stat { border: 0; background: transparent; box-shadow: none; font: inherit; color: inherit; cursor: pointer; text-align: left; border-radius: 10px; padding: 4px 6px; margin: -4px -6px; transition: background 0.15s ease; }
 button.bzhm-wb-home-overview-stat:hover { background: var(--wb-mini); }
 button.bzhm-wb-home-overview-stat:active { transform: scale(0.98); }
 .bzhm-wb-home-count-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }

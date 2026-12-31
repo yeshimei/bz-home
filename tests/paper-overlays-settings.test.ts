@@ -850,6 +850,17 @@ describe('设置 · 工作台 · 默认布局', () => {
     expect(layer()!.querySelector('.bzhm-wb-set')).toBeNull();
     overlay.close();
   });
+
+  it('形态行分段按钮不复用组件库弹窗的 bzhm-wb-pick 类名（同名会把按钮撑到整窗宽）', () => {
+    const { overlay } = mountWorkbench();
+    const picks = Array.from(layer()!.querySelectorAll<HTMLElement>('.bzhm-wb-seg button'));
+    expect(picks.length).toBeGreaterThan(0);
+    picks.forEach((b) => {
+      expect(b.classList.contains('bzhm-wb-pick')).toBe(false);
+      expect(b.classList.contains('bzhm-wb-seg-pick')).toBe(true);
+    });
+    overlay.close();
+  });
 });
 
 describe('设置 · 工作台 · 页面编排可视化', () => {
