@@ -930,12 +930,22 @@ export default class BzHomePlugin extends Plugin {
     return this.getCopyData(copyId).iconLink;
   }
 
+  /**
+   * 图标触发物链到本插件自己的「打开主面板」命令：命令本身固定开主副本，
+   * 但挂在某份副本的触发物上执行会跨副本开别人的窗。这种链接按默认行为
+   * （打开本副本入口窗）处理，读写数据时也静默清掉。
+   */
+  isSelfOpenLink(link: IconLink | undefined): boolean {
+    if (!link || link.target.kind !== 'command') return false;
+    return (link.target.command || '').trim() === `${this.manifest.id}:open`;
+  }
+
   /** 写入 / 清空图标自定义链接；null 或 undefined 恢复为打开入口面板 */
   setIconLink(copyId: string, link: IconLink | null): void {
     const rt = this.copies.get(copyId);
     if (!rt) return;
-    const clean = link ? normalizeIconLink(link) : undefined;
-    if (clean) rt.data.iconLink = clean;
+    const clean = normalizeIconLink(link);
+    if (clean && !this.isSelfOpenLink(clean)) rt.data.iconLink = clean;
     else delete rt.data.iconLink;
     this.scheduleSave();
   }
@@ -3230,6 +3240,8 @@ export default class BzHomePlugin extends Plugin {
            还会重复 registerView，直接跳过重复项。 */
         if (seenIds.has(item.id)) continue;
         seenIds.add(item.id);
+        const iconLink = normalizeIconLink(item.iconLink);
+        const keepIconLink = iconLink && !this.isSelfOpenLink(iconLink) ? iconLink : undefined;
         const name = String(item.name || '').trim();
         copies.push({
           id: item.id,
@@ -3256,7 +3268,7 @@ export default class BzHomePlugin extends Plugin {
           headerIndex: Number.isFinite(item.headerIndex) ? Math.floor(item.headerIndex as number) : undefined,
           statusIndex: Number.isFinite(item.statusIndex) ? Math.floor(item.statusIndex as number) : undefined,
           ribbonIndex: Number.isFinite(item.ribbonIndex) ? Math.floor(item.ribbonIndex as number) : undefined,
-          iconLink: normalizeIconLink(item.iconLink),
+          iconLink: keepIconLink,
           workbench: item.workbench ? normalizeWorkbench(item.workbench, KNOWN_WIDGET_IDS) : freshWorkbench(),
           home: normalizeHomePersist(item.home),
         });

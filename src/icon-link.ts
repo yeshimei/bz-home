@@ -612,12 +612,15 @@ export class IconLinkOverlay {
       list = Object.values(api.commands || {});
     }
     const needle = q.toLowerCase();
+    // 本插件的「打开主面板」固定开主副本，挂在副本触发物上会跨副本开别人的窗，不当图标链接候选
+    const ownId = (this.plugin as unknown as { manifest?: { id?: string } }).manifest?.id || 'bz-home';
+    const selfOpenId = `${ownId}:open`;
     const scored: Array<{ score: number; id: string; name: string; icon?: string }> = [];
     for (const raw of list) {
       const item = raw as { id?: unknown; name?: unknown; icon?: unknown };
       const id = typeof item?.id === 'string' ? item.id : '';
       const name = typeof item?.name === 'string' ? item.name : '';
-      if (!id || !name) continue;
+      if (!id || !name || id === selfOpenId) continue;
       const n = name.toLowerCase();
       const i = id.toLowerCase();
       let score = -1;
