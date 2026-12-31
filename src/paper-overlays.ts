@@ -1720,7 +1720,7 @@ export class PaperOverlay {
     const cur = singlePageFor(cfg, key);
     const label = t(SINGLE_FORM_NAME[key]);
     const picks = PAGE_IDS.map((pid) =>
-      `<button type="button" class="bzhm-wb-pick${pid === cur ? ' is-on' : ''}" data-wb-single-pick="${key}" data-value="${pid}" aria-pressed="${pid === cur}"><i class="bzhm-pgd" style="--c:${this.wbPageTint(pid)}"></i>${escapeHtml(PAGE_NAME[pid])}</button>`).join('');
+      `<button type="button" class="bzhm-wb-seg-pick${pid === cur ? ' is-on' : ''}" data-wb-single-pick="${key}" data-value="${pid}" aria-pressed="${pid === cur}"><i class="bzhm-pgd" style="--c:${this.wbPageTint(pid)}"></i>${escapeHtml(PAGE_NAME[pid])}</button>`).join('');
     return `<div class="bzhm-wb-row" data-wb-single-card="${key}">
       <span class="bzhm-wb-row-lbl">${iconHtml(key, 13)}<span class="bzhm-wb-row-n">${escapeHtml(label)}</span></span>
       <div class="bzhm-set-seg bzhm-wb-seg" role="group" aria-label="${escapeHtml(label)}">${picks}</div>
@@ -1734,7 +1734,7 @@ export class PaperOverlay {
     const picks = (['entries', 'timeline'] as PageId[]).map((pid) => {
       const on = !page.hidden.includes(pid);
       const only = on && visible.length <= 1;
-      return `<button type="button" class="bzhm-wb-pick${on ? ' is-on' : ''}" data-wb-multi-pick="${form}" data-value="${pid}" aria-pressed="${on}"${only ? ' disabled' : ''}><i class="bzhm-pgd" style="--c:${this.wbPageTint(pid)}"></i>${escapeHtml(PAGE_NAME[pid])}</button>`;
+      return `<button type="button" class="bzhm-wb-seg-pick${on ? ' is-on' : ''}" data-wb-multi-pick="${form}" data-value="${pid}" aria-pressed="${on}"${only ? ' disabled' : ''}><i class="bzhm-pgd" style="--c:${this.wbPageTint(pid)}"></i>${escapeHtml(PAGE_NAME[pid])}</button>`;
     }).join('');
     return `<div class="bzhm-wb-row" data-wb-multi-row="${form}">
       <span class="bzhm-wb-row-lbl">${iconHtml(form, 13)}<span class="bzhm-wb-row-n">${escapeHtml(label)}</span></span>
@@ -1762,7 +1762,7 @@ export class PaperOverlay {
     return `<div class="bzhm-wb-row" data-wb-trig-row="${key}">
       <span class="bzhm-wb-row-lbl">${iconHtml(key, 13)}<span class="bzhm-wb-row-n">${escapeHtml(label)}</span></span>
       <div class="bzhm-set-seg bzhm-wb-seg" role="group" aria-label="${escapeHtml(label)}">${opts.map((o) =>
-        `<button type="button" class="bzhm-wb-pick${o.v === cur ? ' is-on' : ''}" data-wb-trig-target="${key}" data-value="${o.v}" aria-pressed="${o.v === cur}">${o.v === 'float' ? '' : `<i class="bzhm-pgd" style="--c:${this.wbPageTint(o.v as PageId)}"></i>`}${escapeHtml(o.n)}</button>`).join('')}</div>
+        `<button type="button" class="bzhm-wb-seg-pick${o.v === cur ? ' is-on' : ''}" data-wb-trig-target="${key}" data-value="${o.v}" aria-pressed="${o.v === cur}">${o.v === 'float' ? '' : `<i class="bzhm-pgd" style="--c:${this.wbPageTint(o.v as PageId)}"></i>`}${escapeHtml(o.n)}</button>`).join('')}</div>
     </div>`;
   }
 

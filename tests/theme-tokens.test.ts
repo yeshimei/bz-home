@@ -65,6 +65,18 @@ describe('主题令牌跟随 Obsidian', () => {
     expect(block).toContain('min-height: 100%');
   });
 
+  it('组件库弹窗的尺寸规则限定在 pick-layer 内，不再裸挂 .bzhm-wb-pick 误伤同名元素', () => {
+    expect(workbench).toMatch(/\.bzhm-wb-pick-layer\s*>\s*\.bzhm-wb-pick\s*\{[^}]*width:\s*min\(1200px/);
+    expect(workbench).not.toMatch(/(?:^|\n)\.bzhm-wb-pick\s*\{/);
+    expect(workbench).not.toMatch(/(?:^|\n)\s{2}\.bzhm-wb-pick\s*\{\s*width:/);
+  });
+
+  it('形态行选中态以更高优先级压过设置弹层的通用分段按钮规则，显示紫色底白字', () => {
+    expect(workbench).toMatch(
+      /\.bzhm-mdl-layer\s+\.bzhm-mdl-card--set\s+\.bzhm-wb-seg\s+\.bzhm-wb-seg-pick\.is-on\s*\{[^}]*background:\s*var\(--accent\)[^}]*color:\s*#FFF/,
+    );
+  });
+
   it('移动端弹层底部让出键盘高度', () => {
     expect(workbench).toMatch(
       /body\.is-mobile\s+\.bzhm-wb-pick-layer,\s*body\.is-mobile\s+\.bzhm-wb-expand-layer,\s*body\.is-mobile\s+\.bzhm-wb-wset-layer\s*\{[^}]*bottom:\s*var\(--keyboard-height, 0px\)/,
