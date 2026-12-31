@@ -5,7 +5,15 @@
  * 「今天还差 12 分钟」），扫一眼卡头就知道整块在说什么。
  * 组件定义里显式声明 status 时以定义为准；这里集中放缺省映射，便于统一维护。
  * ============================================================ */
-import type { WidgetStatus, WidgetStatusFn, WorkbenchData } from './types';
+import { t } from '../i18n';
+import type { SyncSnap, WidgetStatus, WidgetStatusFn, WorkbenchData } from './types';
+
+/** 同步运行态的文案与色调（卡头摘要与卡片内 chip 共用一份优先级） */
+export function syncRunState(s: SyncSnap): { text: string; tone: 'ok' | 'warn' | 'muted' } {
+  if (s.syncing) return { text: t('同步中'), tone: 'ok' };
+  if (s.paused) return { text: t('已暂停'), tone: 'muted' };
+  return s.online ? { text: t('在线'), tone: 'ok' } : { text: t('离线'), tone: 'warn' };
+}
 
 const money = (n: number): string => `¥${Math.round(n).toLocaleString('en-US')}`;
 const pct = (a: number, b: number): string => (b > 0 ? `${Math.round((a / b) * 100)}%` : '0%');
@@ -189,9 +197,8 @@ const MAP: Record<string, WidgetStatusFn> = {
     if (s.status === 'missing') return { text: 'bz sync 未启用', tone: 'muted' };
     if (s.status === 'error') return { text: '读取失败', tone: 'warn' };
     if (s.status === 'empty') return { text: '还没同步', tone: 'muted' };
-    if (s.syncing) return { text: '同步中', tone: 'ok' };
-    if (s.paused) return { text: '已暂停', tone: 'muted' };
-    return s.online ? { text: '在线', tone: 'ok' } : { text: '离线', tone: 'warn' };
+    const run = syncRunState(s);
+    return { text: run.text, tone: run.tone };
   },
   'sync-conflicts': (d): WidgetStatus | null => {
     const n = d.sync.conflicts.count;

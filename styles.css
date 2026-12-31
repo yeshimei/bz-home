@@ -1972,11 +1972,12 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
 .bzhm-bz-chip .bzhm-bz-st { font-size: 9px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bzhm-bz-chip.is-off { opacity: .45; }
 .bzhm-bz-chip.is-off .bzhm-bz-n { text-decoration: line-through; }
-.bzhm-bz-chip.is-missing, .bzhm-bz-chip.is-disabled { border-style: dashed; background: transparent; }
+.bzhm-bz-chip.is-missing, .bzhm-bz-chip.is-disabled, .bzhm-bz-chip.is-soon { border-style: dashed; background: transparent; }
 .bzhm-bz-chip.is-missing .bzhm-bz-ic { filter: grayscale(1); }
 .bzhm-bz-chip.is-missing .bzhm-bz-st { color: var(--amber-ink); }
 .bzhm-bz-chip.is-disabled { border-style: dashed; background: transparent; }
 .bzhm-bz-chip.is-disabled .bzhm-bz-st { color: var(--dim); }
+.bzhm-bz-chip.is-soon .bzhm-bz-st { color: var(--dim); }
 /* BZ 专区标题右侧：状态汇总 + 虚线说明 */
 .bzhm-bz-sum {
   margin-left: auto;
@@ -1993,11 +1994,13 @@ body[data-bzhm-motion="off"] .bzhm-menu { animation: none; }
 .bzhm-bz-sum .bzhm-bz-sep { color: var(--dim); opacity: .5; }
 .bzhm-bz-sum .is-missing { color: var(--amber-ink); }
 .bzhm-bz-sum .is-disabled { color: var(--dim); }
+.bzhm-bz-sum .is-soon { color: var(--dim); }
 .bzhm-bz-sum-ok { color: var(--green); }
 .bzhm-bz-hint { margin: 10px 0 0; font-size: 11px; color: var(--dim); line-height: 1.55; }
 .bzhm-set-entry.is-missing, .bzhm-set-entry.is-disabled { cursor: pointer; }
 .bzhm-set-entry.is-missing .bzhm-set-ic { filter: grayscale(1); }
 .bzhm-set-entry.is-missing .bzhm-set-main span { color: var(--amber-ink); }
+.bzhm-set-entry.is-soon .bzhm-set-main span { color: var(--dim); }
 .bzhm-set-entries { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 10px; }
 .bzhm-set-entry { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 8px; transition: background var(--bzhm-dur-1); }
 .bzhm-set-entry:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
@@ -3835,6 +3838,7 @@ body.is-mobile .bzhm-ann-foot { padding: 12px 20px calc(16px + max(var(--safe-ar
 .bzhm-mdl-card--set .bzhm-bz-st { flex: none; font-size: 9px; color: var(--amber); }
 .bzhm-mdl-card--set .bzhm-bz-chip.is-missing .bzhm-bz-st { color: var(--amber); }
 .bzhm-mdl-card--set .bzhm-bz-chip.is-disabled .bzhm-bz-st { color: var(--dim); }
+.bzhm-mdl-card--set .bzhm-bz-chip.is-soon .bzhm-bz-st { color: var(--dim); }
 .bzhm-mdl-card--set .bzhm-set-entries { padding: 2px 18px; }
 .bzhm-mdl-card--set .bzhm-set-entry {
   display: flex;
@@ -3881,6 +3885,8 @@ body.is-mobile .bzhm-ann-foot { padding: 12px 20px calc(16px + max(var(--safe-ar
 .bzhm-mdl-card--set .bzhm-set-entry-state { font-size: 9.5px; color: var(--amber); flex: none; }
 .bzhm-mdl-card--set .bzhm-set-entry.is-disabled .bzhm-set-entry-state { color: var(--dim); }
 .bzhm-mdl-card--set .bzhm-set-entry.is-missing { opacity: .66; border-style: dashed; }
+.bzhm-mdl-card--set .bzhm-set-entry.is-soon { opacity: .74; border-style: dashed; }
+.bzhm-mdl-card--set .bzhm-set-entry.is-soon .bzhm-set-entry-state { color: var(--dim); }
 
 /* 副本 */
 .bzhm-mdl-card--set .bzhm-set-copies { padding: 2px 18px; }
@@ -4664,23 +4670,6 @@ body[data-bzhm-platform="mac"] .bzhm-host-edge-rail { backdrop-filter: blur(8px)
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
 .bzhm-host-bottom-item svg { width: calc(var(--bz-dock-item, 40px) * .5); height: calc(var(--bz-dock-item, 40px) * .5); }
-.bzhm-host-bottom-more {
-  min-width: 26px;
-  height: 28px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  font-family: var(--mono);
-  font-size: 13px;
-  letter-spacing: .04em;
-  color: var(--dim);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.bzhm-host-bottom-more:hover { color: var(--ink); background: var(--w-hover); }
 
 /* dock 悬停名签：原型 .tip--dock */
 .bzhm-host-bottom-item::after {
@@ -10240,6 +10229,7 @@ button.bzhm-wb-pick-add {
 }
 .bzhm-wb-pick-st.is-missing { color: var(--wb-amber); background: color-mix(in srgb, var(--wb-amber) 14%, transparent); }
 .bzhm-wb-pick-st.is-disabled { color: var(--wb-dim); background: var(--wb-bg2); }
+.bzhm-wb-pick-st.is-soon { color: var(--wb-dim); background: var(--wb-bg2); }
 
 .bzhm-wb-pick-empty {
   grid-column: 1 / -1;
@@ -11782,8 +11772,10 @@ button.bzhm-wb-plug {
 button.bzhm-wb-plug:hover { border-color: var(--wb-line-strong); background: var(--wb-bg2); }
 .bzhm-wb-plug em { font-style: normal; color: var(--wb-dim); }
 .bzhm-wb-plug.is-missing em { color: var(--wb-amber); }
+.bzhm-wb-plug.is-soon em { color: var(--wb-dim); }
 .bzhm-wb-pdot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--wb-dim); }
 .bzhm-wb-pdot.is-missing { background: transparent; border: 1px dashed var(--wb-amber); }
+.bzhm-wb-pdot.is-soon { background: transparent; border: 1px dashed var(--wb-dim); }
 .bzhm-wb-pdot.is-off { background: color-mix(in srgb, var(--wb-dim) 55%, transparent); }
 
 /* 整套卡都被缺插件 / 未启用挡住 */
@@ -12264,6 +12256,25 @@ button.bzhm-wb-set-add:hover { border-color: var(--accent); color: var(--accent)
   .bzhm-wb-pgrid { grid-template-columns: 1fr; }
   .bzhm-wb-row { align-items: flex-start; flex-direction: column; }
 }
+/* 浮窗内复用设置页图标徽章卡：把设置页纸感令牌映射到工作台令牌 */
+.bzhm-wb .bzhm-wb-pcard {
+  --line: var(--wb-line);
+  --line2: var(--wb-line2);
+  --line-strong: var(--wb-line-strong);
+  --card: var(--wb-card);
+  --ink: var(--wb-ink);
+  --ink2: var(--wb-ink2);
+  --dim: var(--wb-dim);
+  --accent: var(--wb-accent);
+  --accent-2: var(--wb-accent2);
+  --accent-soft: var(--wb-accent-soft);
+  --sans: var(--wb-sans);
+  --mono: var(--wb-mono);
+}
+.bzhm-wb-pcard--view .bzhm-wb-preset-status { display: block; width: 100%; margin-top: 6px; font-size: 10px; line-height: 1.35; white-space: normal; }
+.bzhm-wb-pcard--view .bzhm-wb-preset-status .bzhm-wb-preset-need,
+.bzhm-wb-pcard--view .bzhm-wb-preset-status .bzhm-wb-preset-ready { display: block; }
+
 @media (max-width: 700px) {
   .bzhm-wb-pgrid { grid-template-columns: 1fr; gap: 8px; }
   button.bzhm-wb-pcard {
@@ -12293,6 +12304,36 @@ button.bzhm-wb-set-add:hover { border-color: var(--accent); color: var(--accent)
   .bzhm-wb-ptags { flex-direction: row; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
   .bzhm-wb-pn { margin-left: 0; }
 }
+/* 移动端（只认 body.is-mobile，横屏与大屏平板同样单列） */
+body.is-mobile .bzhm-wb-pgrid { grid-template-columns: 1fr; gap: 8px; }
+body.is-mobile .bzhm-wb-pcard {
+  display: block;
+  min-height: 0;
+  padding: 10px 12px 9px 58px;
+}
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-ptop { display: block; width: auto; height: 0; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pic { position: absolute; left: 12px; top: 11px; width: 36px; height: 36px; margin: 0; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pright { position: absolute; right: 12px; top: 10px; display: flex; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pname { margin-top: 0; padding-right: 44px; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pdesc {
+  margin-top: 2px;
+  min-height: 0;
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-preset-status { margin-top: 3px; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pft {
+  width: auto;
+  margin-top: 4px;
+  padding: 0;
+  border-top: 0;
+  justify-content: flex-start;
+  gap: 6px;
+}
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-ptags { flex-direction: row; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pn { margin-left: 0; }
+
 /* ---------- src/workbench/widgets-reader.css ---------- */
 /* ============================================================
  * bz home · 工作台 · bz Reader（读书）域组件样式

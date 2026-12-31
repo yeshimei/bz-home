@@ -452,10 +452,14 @@ export function visiblePages(cfg: WorkbenchConfig, form: MultiFormKey | 'tab'): 
 }
 
 /** 入口与时间线并排时，时间线是否排在入口前面（两栏比例按左栏算，时间线在前要镜像） */
-export function timelineLeadsEntries(order: PageOrder): boolean {
-  const ie = order.order.indexOf('entries');
-  const it = order.order.indexOf('timeline');
+export function timelineLeadsList(order: readonly PageId[]): boolean {
+  const ie = order.indexOf('entries');
+  const it = order.indexOf('timeline');
   return ie >= 0 && it >= 0 && it < ie;
+}
+
+export function timelineLeadsEntries(order: PageOrder): boolean {
+  return timelineLeadsList(order.order);
 }
 
 /** 拖拽排序：只收该形态允许的页；hidden 不变；缺页按原序补齐。标签页固定，不改 */

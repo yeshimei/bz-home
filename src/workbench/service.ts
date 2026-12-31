@@ -1,18 +1,12 @@
 /* ============================================================
- * bz home · 工作台 · 数据服务（五域 provider 的聚合与动作总线）
+ * bz home · 工作台 · 数据服务（六域 provider 的聚合与动作总线）
  *
- * - load()：并发读读书 / 复习 / 记账 / BZ 工具 + 授权态，再带着它们算首页概览
+ * - load()：并发读读书 / 复习 / 记账 / 同步 / BZ 工具 + 授权态，再带着它们算首页概览
  * - act()：把组件动作转给对应域 provider，成功后写时间线并刷新
  * - 任何域读取抛错只影响该域（status:error），不拖垮其它域
  * ============================================================ */
 import type { App } from 'obsidian';
-import type {
-  ActionResult,
-  Domain,
-  WorkbenchData,
-  WorkbenchEntitlement,
-  WorkbenchServices,
-} from './types';
+import { DOMAIN_ORDER, type Domain, type ActionResult, type WorkbenchData, type WorkbenchEntitlement, type WorkbenchServices } from './types';
 import { emptyReaderSnap, loadReader, actReader } from './provider-reader';
 import { emptyReviewSnap, loadReview, actReview } from './provider-review';
 import { emptyBillSnap, loadBill, actBill } from './provider-bill';
@@ -23,8 +17,7 @@ import { emptyBzSnap, loadBz, actBz } from './provider-bz';
 import { emptyEntitlement, loadEntitlement } from './entitlement';
 import type { HomePersist } from './provider-home';
 
-/** 工作台的全部域（顺序固定）；新增域只改这一处，全量刷新与局部刷新的判断都跟着走 */
-export const ALL_DOMAINS: readonly Domain[] = ['reader', 'review', 'bill', 'sync', 'home', 'bz'];
+export { DOMAIN_ORDER } from './types';
 
 export interface ServiceOptions {
   app: unknown;
@@ -113,7 +106,7 @@ export class WorkbenchService implements WorkbenchServices {
       const home = await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)));
       this.ent = ent;
       this.data = { reader, review, bill, sync, home, bz, loadedAt: this.now() };
-      this.notify([...ALL_DOMAINS]);
+      this.notify([...DOMAIN_ORDER]);
       return this.data;
     })();
     this.inflight = p;

@@ -13,6 +13,7 @@ import { setHtml } from './ui/dom';
 import { kindLabel, type HostKind } from './host/host';
 import { bindMaskDismiss } from './mask-dismiss';
 import { timelineLeadsEntries } from './workbench/model';
+import { splitRatioText } from './workbench/split-text';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const PALETTE = ['#E67341', '#C9A46B', '#7C5CD6', '#5F7F57', '#3F6FA8', '#B4553F', '#8A7A5E', '#6E56CF'];
@@ -167,9 +168,7 @@ export class CopyEditOverlay {
   /** 两栏比例文案跟着浮窗编排走：时间线排到入口前面时左栏是时间线 */
   private splitText(v: number): string {
     const order = this.plugin.workbenchConfig?.(this.copyId)?.pages?.float;
-    return order && timelineLeadsEntries(order)
-      ? t('时间线 {a}% · 入口 {b}%', { a: v, b: 100 - v })
-      : t('入口 {a}% · 时间线 {b}%', { a: v, b: 100 - v });
+    return splitRatioText(v, !!order && timelineLeadsEntries(order));
   }
 
   open(focusName = false): void {

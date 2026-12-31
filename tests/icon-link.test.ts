@@ -196,6 +196,7 @@ function overlayEnv(opts: OverlayOpts = {}) {
     },
   };
   const plugin = {
+    manifest: { id: 'bz-home' },
     getIconLink: vi.fn(() => opts.preset || null),
     setIconLink: vi.fn(),
     getEntry: (id: string) => opts.entries?.[id],

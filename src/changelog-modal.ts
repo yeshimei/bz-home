@@ -7,6 +7,8 @@
 import { Notice } from 'obsidian';
 import { changelogModalHTML, type PageLinks } from './pages';
 import { setHtml } from './ui/dom';
+import { copyText } from './ui/clipboard';
+import { handleLayerKey } from './ui/paper-layer';
 import { t } from './i18n';
 
 export interface ChangelogModalOptions {
@@ -15,8 +17,6 @@ export interface ChangelogModalOptions {
   logIndex?: number;
   onSupport?: () => void;
 }
-
-const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 let active: ChangelogModal | null = null;
 
@@ -87,7 +87,7 @@ class ChangelogModal {
       if (key === 'qq') {
         const group = this.opts.links.qqGroup;
         if (!group) return;
-        void Promise.resolve(navigator.clipboard?.writeText(group)).then(
+        void copyText(group).then(
           () => new Notice(t('已复制 QQ 群号 {group}', { group })),
           () => new Notice(t('复制失败')),
         );
@@ -116,38 +116,7 @@ class ChangelogModal {
 
   private handleKey(e: KeyboardEvent): void {
     if (!this.layer) return;
-    const layers = Array.from(document.querySelectorAll<HTMLElement>('.bzhm-mdl-layer'));
-    if (layers.length && layers[layers.length - 1] !== this.layer) return;
-    if (document.querySelector('.modal-container.is-visible, .modal-container.mod-dim')) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      this.close();
-      return;
-    }
-    if (e.key !== 'Tab') return;
-    const items = Array.from(this.layer.querySelectorAll<HTMLElement>(FOCUSABLE))
-      .filter((el) => el === document.activeElement || el.offsetParent !== null);
-    if (!items.length) {
-      e.preventDefault();
-      return;
-    }
-    const activeEl = document.activeElement as HTMLElement | null;
-    const inside = !!activeEl && this.layer.contains(activeEl);
-    const first = items[0];
-    const last = items[items.length - 1];
-    const idx = activeEl ? items.indexOf(activeEl) : -1;
-    e.preventDefault();
-    if (e.shiftKey) {
-      if (!inside || idx <= 0) last.focus();
-      else items[idx - 1].focus();
-    } else if (!inside || idx === items.length - 1) {
-      first.focus();
-    } else if (idx < 0) {
-      first.focus();
-    } else {
-      items[idx + 1].focus();
-    }
+    handleLayerKey(e, this.layer, () => this.close());
   }
 
   close(): void {

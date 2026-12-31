@@ -174,6 +174,13 @@ describe('actSync 动作路由与降级', () => {
     expect(unpairDevice).not.toHaveBeenCalled();
   });
 
+  it('resolve-conflict 非法或缺失 choice 直接失败，不替用户按合并处理', async () => {
+    const resolveConflict = vi.fn(async () => ({ ok: true }));
+    const deps = makeDeps(appWith({ 'bz-sync': { syncApi: { resolveConflict } } }));
+    expect((await actSync(deps, 'resolve-conflict', { id: 'c1', choice: 'bogus' })).ok).toBe(false);
+    expect((await actSync(deps, 'resolve-conflict', { id: 'c1' })).ok).toBe(false);
+    expect(resolveConflict).not.toHaveBeenCalled();
+  });
   it('resolve-conflict 带 id 调 api 并透传选择', async () => {
     const resolveConflict = vi.fn(async () => ({ ok: true }));
     const api = { resolveConflict };
@@ -354,5 +361,21 @@ describe('BSP 保留 id 与颜色', () => {
     expect(isThirdParty('bz-sync')).toBe(false);
     expect(isReservedAccent('#2e7d8c')).toBe(true);
     expect(isReservedAccent('#2E7D8C')).toBe(true);
+  });
+});
+
+describe('sync 卡片监听清理', () => {
+  it('卡片重挂时旧点击监听随 cleanup 释放，点击动作只触发一次', () => {
+    const snap = { ...emptySyncSnap('ok'), ...okData() } as SyncSnap;
+    const harness = makeCtx(snap);
+    const cleanups: Array<() => void> = [];
+    (harness.ctx as unknown as { onCleanup: (fn: () => void) => void }).onCleanup = (fn) => { cleanups.push(fn); };
+    const def = SYNC_WIDGETS.find((d) => d.id === 'sync-overview')!;
+    def.mount(harness.ctx);
+    expect(cleanups.length).toBeGreaterThan(0);
+    for (const fn of cleanups.splice(0)) fn();
+    def.mount(harness.ctx);
+    harness.el.querySelector<HTMLButtonElement>('[data-act="sync-now"]')!.click();
+    expect(harness.svc.act).toHaveBeenCalledTimes(1);
   });
 });

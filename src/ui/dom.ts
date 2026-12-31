@@ -6,6 +6,28 @@
  * 模板全部由本插件生成、用户内容已过 escape。
  * ============================================================ */
 
+/** 全局事件与菜单跟随根元素所在的窗口（主窗或独立弹出窗口），不写死主窗 document */
+export function ownerDocumentOf(root: { ownerDocument?: Document | null } | null | undefined): Document {
+  return root?.ownerDocument ?? document;
+}
+
+/** 根元素所在窗口（菜单的 scroll / resize 等窗口级监听用它） */
+export function ownerWindowOf(root: { ownerDocument?: Document | null } | null | undefined): Window {
+  return ownerDocumentOf(root).defaultView ?? window;
+}
+
+/** 文本转义（HTML 文本节点与属性通用）；新增弹层一律从这里取，别再各写一份 */
+export function escapeHtml(s: unknown): string {
+  const text = typeof s === 'string' || typeof s === 'number' || typeof s === 'bigint' || typeof s === 'boolean'
+    ? String(s) : '';
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /** 把一段 HTML 换进节点（替代 `el.innerHTML = html`） */
 export function setHtml(node: HTMLElement, html: string): void {
   const doc = new DOMParser().parseFromString(html, 'text/html');

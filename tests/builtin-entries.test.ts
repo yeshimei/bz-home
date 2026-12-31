@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { __notices } from 'obsidian';
 import BzHomePlugin from '../src/main';
 import { PaperOverlay } from '../src/paper-overlays';
 import { isBzMainEntry, type BzHomeEntry } from '../src/registry';
@@ -260,6 +261,34 @@ describe('BZ 入口常驻', () => {
     });
     expect(priv(plugin).badgeKind(reader)).toBeUndefined();
     expect(priv(plugin).badgeAction(reader)).toBeUndefined();
+  });
+
+  it('bz sync 还没发布：配套入口标「即将上线」，点开只提示不弹安装窗', async () => {
+    const { plugin } = await boot();
+    await priv(plugin).refreshCompanions();
+    const sync = plugin.orderedEntries().find((e) => e.id === 'bz-sync')!;
+    expect(priv(plugin).badgeOf(sync)).toBe('即将上线');
+    expect(priv(plugin).badgeKind(sync)).toBeUndefined();
+    expect(priv(plugin).badgeAction(sync)).toBeUndefined();
+    expect(priv(plugin).isDim(sync)).toBe(true);
+    __notices.length = 0;
+    await plugin.runEntry(sync, 'main');
+    await vi.waitFor(() => expect(__notices.some((n) => n.message.includes('即将上线'))).toBe(true));
+    expect(document.querySelector('.bzhm-host-ext')).toBeNull();
+  });
+
+  it('设置入口页：bz sync 标「即将上线」虚线态，点击不触发安装引导', async () => {
+    const { app, plugin } = await boot();
+    await priv(plugin).refreshCompanions();
+    const overlay = new PaperOverlay(app as never, plugin as never, 'main');
+    overlay.openSettings('entries');
+    const chip = document.querySelector<HTMLElement>('[data-bz-chip="bz-sync"]')!;
+    expect(chip.classList.contains('is-soon')).toBe(true);
+    expect(chip.querySelector('.bzhm-bz-st')?.textContent).toBe('即将上线');
+    expect((document.querySelector('[data-entry-id="bz-sync"]') as HTMLElement).textContent).toContain('即将上线');
+    expect(document.querySelector('[data-bz-summary]')?.textContent).toContain('即将上线 1');
+    chip.click();
+    expect(document.querySelector('.bzhm-host-ext')).toBeNull();
   });
 
   it('图标「链接至 bz 功能」列出全部 20 条，点到未安装的也走安装引导', async () => {

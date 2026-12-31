@@ -49,9 +49,10 @@ describe('公告共用已读', () => {
   });
 
   it('记账：去重追加，裁剪到最近 50 条（FIFO）', async () => {
-    const { adapter, store } = memoryAdapter([SEEN_PATH, JSON.stringify({ ids: ['old'] })]);
+    const { adapter, store } = memoryAdapter({ [SEEN_PATH]: JSON.stringify({ ids: ['old'] }) });
     let ids = await recordAnnouncementSeen(adapter, CONFIG_DIR, ['old'], 'new');
     expect(ids).toEqual(['old', 'new']);
+    expect(JSON.parse(store[SEEN_PATH]).ids).toContain('old');
     // 重复记同一条不会重复入账
     ids = await recordAnnouncementSeen(adapter, CONFIG_DIR, ids, 'new');
     expect(ids).toEqual(['old', 'new']);
@@ -75,3 +76,4 @@ describe('公告共用已读', () => {
     expect(ids).toEqual(['x']);
   });
 });
+

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __notices } from 'obsidian';
 import {
   closeChangelogModal,
   isChangelogOpen,
@@ -144,4 +145,21 @@ describe('独立更新日志弹窗', () => {
     expect(isChangelogOpen()).toBe(false);
     closeChangelogModal();
   });
+
+  it('复制 QQ 群号在剪贴板不可用时走降级，失败如实提示不误报已复制', async () => {
+    const original = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    __notices.length = 0;
+    try {
+      openChangelogModal({ version: '0.3.0', links });
+      layer()!.querySelector<HTMLButtonElement>('[data-ext="qq"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(__notices.some((n) => n.message === '已复制 QQ 群号 1130883117')).toBe(false);
+      expect(__notices.some((n) => n.message === '复制失败')).toBe(true);
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { value: original, configurable: true });
+    }
+  });
 });
+

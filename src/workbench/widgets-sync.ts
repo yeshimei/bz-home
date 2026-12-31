@@ -7,10 +7,11 @@
  * ============================================================ */
 import { t } from '../i18n';
 import { setHtml } from '../ui/dom';
+import { syncRunState } from './status';
+import { createWidgetDef, runWidgetAction } from './widget-def';
 import type {
   SyncSnap,
   WidgetContext,
-  WidgetSettingDef,
   WorkbenchWidgetDef,
 } from './types';
 
@@ -40,24 +41,15 @@ function fmtBytes(bytes: number): string {
 }
 
 function statusLabel(s: SyncSnap): string {
-  if (s.syncing) return t('同步中');
-  if (s.paused) return t('已暂停');
-  return s.online ? t('在线') : t('离线');
+  return syncRunState(s).text;
 }
 
 function statusTone(s: SyncSnap): 'ok' | 'warn' | 'muted' {
-  if (s.syncing) return 'ok';
-  if (s.paused) return 'muted';
-  return s.online ? 'ok' : 'warn';
+  return syncRunState(s).tone;
 }
 
 function act(ctx: WidgetContext, action: string, payload?: Record<string, unknown>): void {
-  const call = payload === undefined
-    ? ctx.svc.act('sync', action)
-    : ctx.svc.act('sync', action, payload);
-  void call.then((res) => {
-    ctx.svc.toast(res.message ?? (res.ok ? t('已完成') : t('操作失败')));
-  });
+  runWidgetAction(ctx, 'sync', action, payload);
 }
 
 function mountState(ctx: WidgetContext, snap: SyncSnap): void {
@@ -105,11 +97,7 @@ function mountOverview(ctx: WidgetContext): void {
         <button type="button" class="bzhm-wb-sync-mini-btn" data-act="open-center">${t('打开同步中心')}</button>
       </div>
     </div>`);
-  ctx.el.addEventListener('click', (e: Event) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-    if (!el) return;
-    act(ctx, el.dataset.act ?? 'open-center');
-  });
+  bindActs(ctx, 'open-center');
 }
 
 /* ---------------- 2. 待处理冲突 ---------------- */
@@ -131,11 +119,7 @@ function mountConflicts(ctx: WidgetContext): void {
       <div class="bzhm-wb-sync-conf-t">${t('个冲突待处理')}</div>
       <button type="button" class="bzhm-wb-sync-mini-btn" data-act="open-conflicts">${t('查看冲突')}</button>
     </div>`);
-  ctx.el.addEventListener('click', (e: Event) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-    if (!el) return;
-    act(ctx, el.dataset.act ?? 'open-conflicts');
-  });
+  bindActs(ctx, 'open-conflicts');
 }
 
 /* ---------------- 3. 设备在线 ---------------- */
@@ -192,45 +176,29 @@ function mountStorage(ctx: WidgetContext): void {
       </div>
       <button type="button" class="bzhm-wb-sync-mini-btn" data-act="open-versions">${t('查看版本')}</button>
     </div>`);
-  ctx.el.addEventListener('click', (e: Event) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-    if (!el) return;
-    act(ctx, el.dataset.act ?? 'open-versions');
-  });
+  bindActs(ctx, 'open-versions');
 }
 
 /* ---------------- 定义 ---------------- */
 
-function def(
-  id: string,
-  name: string,
-  desc: string,
-  w: number,
-  h: number,
-  minW: number,
-  minH: number,
-  inner: (ctx: WidgetContext) => void,
-  settings?: WidgetSettingDef[],
-): WorkbenchWidgetDef {
-  return {
-    id,
-    domain: 'sync',
-    name,
-    desc,
-    w,
-    h,
-    minW,
-    minH,
-    settings,
-    mount: (ctx: WidgetContext) => {
-      if (ctx.data.sync.status !== 'ok') {
-        mountState(ctx, ctx.data.sync);
-        return;
-      }
-      inner(ctx);
-    },
+/** 卡片内 [data-act] 点击委托：一次绑定，默认动作由卡片自己给 */
+function bindActs(ctx: WidgetContext, fallback: string): void {
+  const onClick = (e: Event): void => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+    if (!el) return;
+    act(ctx, el.dataset.act ?? fallback);
   };
+  ctx.el.addEventListener('click', onClick);
+  ctx.onCleanup(() => ctx.el.removeEventListener('click', onClick));
 }
+
+const def = createWidgetDef('sync', (ctx) => {
+  if (ctx.data.sync.status !== 'ok') {
+    mountState(ctx, ctx.data.sync);
+    return true;
+  }
+  return false;
+});
 
 export const SYNC_WIDGETS: WorkbenchWidgetDef[] = [
   def('sync-overview', '同步总览', '在线状态、上次同步、冲突数与同步进度', 6, 2, 4, 2, mountOverview),

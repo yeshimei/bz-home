@@ -1,8 +1,8 @@
 /* ============================================================
  * bz home · 工作台 · 组件注册表
- * 五个域的组件定义汇总到一处；未知 id 永不注册。
+ * 六个域的组件定义汇总到一处；未知 id 永不注册。
  * ============================================================ */
-import type { Domain, PaidDomain, WorkbenchWidgetDef } from './types';
+import { DOMAIN_ORDER, PAID_DOMAINS, type Domain, type PaidDomain, type WorkbenchWidgetDef } from './types';
 import { READER_WIDGETS } from './widgets-reader';
 import { REVIEW_WIDGETS } from './widgets-review';
 import { BILL_WIDGETS } from './widgets-bill';
@@ -11,14 +11,11 @@ import { HOME_WIDGETS } from './widgets-home';
 import { BZ_WIDGETS } from './widgets-bz';
 import { WIDGET_STATUS } from './status';
 
-const DOMAIN_ORDER: Domain[] = ['reader', 'review', 'bill', 'sync', 'home', 'bz'];
-
-/** 付费域组件：没检测到对应插件高级版 / 赞助人码时只显示带锁提示 */
-const PAID_DOMAINS: readonly Domain[] = ['reader', 'review', 'bill', 'sync'];
+const PAID_SET: ReadonlySet<Domain> = new Set(PAID_DOMAINS);
 
 function enrich(def: WorkbenchWidgetDef): WorkbenchWidgetDef {
   const status = def.status ?? WIDGET_STATUS[def.id];
-  const requires = def.requires ?? (PAID_DOMAINS.includes(def.domain) ? (def.domain as PaidDomain) : undefined);
+  const requires = def.requires ?? (PAID_SET.has(def.domain) ? (def.domain as PaidDomain) : undefined);
   if (status === undefined && requires === undefined) return def;
   return { ...def, ...(requires ? { requires } : {}), ...(status !== undefined ? { status } : {}) };
 }

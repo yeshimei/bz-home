@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import BzHomePlugin from '../src/main';
+import { openSupportModal } from '../src/support-modal';
+import { showAnnouncement } from '../src/announcement';
 
 function makeApp() {
   return {
@@ -121,5 +123,16 @@ describe('启动', () => {
     const { plugin } = await boot();
     plugin.onunload();
     expect(() => plugin.onunload()).not.toThrow();
+  });
+
+  it('卸载时收掉支持作者与公告弹层，不留监听与残层', async () => {
+    const { plugin } = await boot();
+    openSupportModal({ links: { repo: '', video: '', releases: '', sponsor: '', qqGroup: '1130883117' } });
+    showAnnouncement({ app: {} as never, data: { id: 'a1', lang: 'zh', title: '公告', summary: null, blocks: [] }, onClose: () => {} });
+    expect(document.querySelector('.bzhm-sup-layer')).not.toBeNull();
+    expect(document.querySelector('.bzhm-ann-layer')).not.toBeNull();
+    plugin.onunload();
+    expect(document.querySelector('.bzhm-sup-layer')).toBeNull();
+    expect(document.querySelector('.bzhm-ann-layer')).toBeNull();
   });
 });

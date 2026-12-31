@@ -9,7 +9,7 @@ import type BzHomePlugin from './main';
 import { entryGlyphHtml, hasIcon, iconHtml } from './panel';
 import { ConfirmModal } from './confirm-modal';
 import { EntryDeleteDialog, EntryEditOverlay, EntryRepairDialog, EntryRowMenu } from './entry-edit-overlay';
-import { aboutPageHTML, type AboutState, type AboutView, type PageLinks } from './pages';
+import { aboutHomeHTML, type AboutState, type PageLinks } from './pages';
 import { openChangelogModal } from './changelog-modal';
 import { openSupportModal } from './support-modal';
 import { t } from './i18n';
@@ -65,6 +65,8 @@ import type {
 } from './workbench/types';
 import { widgetDef } from './workbench/registry';
 import type { WorkbenchBridge } from './workbench/view';
+import { splitRatioText } from './workbench/split-text';
+import { presetIconHtml, presetTagsHtml, presetVisual } from './workbench/preset-visual';
 import { iconSlotHtml } from './icon-catalog';
 import { CopyEditOverlay, CopyRowMenu } from './copy-edit-overlay';
 import {
@@ -154,39 +156,6 @@ const isMultiForm = (v: string | undefined): v is MultiFormKey =>
 const isPageId = (v: string | undefined): v is PageId =>
   !!v && (PAGE_IDS as readonly string[]).includes(v);
 
-/** 方案卡只用身份图标与领域标签表达差异，不再画布局缩略图 */
-const WB_PRESET_ICON: Record<string, string> = {
-  starter: '<path d="M12 21v-8"/><path d="M12 13c0-3.4 2.3-5.8 6-6 0 3.6-2.4 6-6 6Z"/><path d="M12 15c0-2.8-2-4.9-5.2-5 0 3 2 5 5.2 5Z"/>',
-  classic: '<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/>',
-  light: '<path d="M20 4c-6.2.2-10.8 3.8-12.4 9.2L6 18l4.8-1.6C16.2 14.8 19.8 10.2 20 4Z"/><path d="M4 20 13 11"/>',
-  record: '<path d="M6 3.5h10.5A1.5 1.5 0 0 1 18 5v15H6a1.8 1.8 0 0 1-1.8-1.8V5.3A1.8 1.8 0 0 1 6 3.5Z"/><path d="M8.5 8h5.5M8.5 12h4"/>',
-  focus: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
-  allday: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/>',
-  exam: '<path d="M6 21V4"/><path d="M6 4.2h11.6l-2.1 4.2 2.1 4.2H6"/>',
-  ledger: '<path d="M4.5 5.5A2 2 0 0 1 6.5 3.5H19v17H6.5a2 2 0 0 1-2-2v-13Z"/><path d="M4.5 17.2h14.5"/><path d="M8.5 7.8h6M8.5 11.2h4.5"/>',
-  'bz-tools': '<rect x="3.2" y="3.2" width="7" height="7" rx="1.6"/><rect x="13.8" y="3.2" width="7" height="7" rx="1.6"/><rect x="3.2" y="13.8" width="7" height="7" rx="1.6"/><rect x="13.8" y="13.8" width="7" height="7" rx="1.6"/>',
-};
-const WB_PRESET_TONE: Record<string, string> = {
-  starter: 'var(--wb-green)',
-  classic: 'var(--wb-accent)',
-  light: 'var(--wb-c-reader)',
-  record: 'var(--wb-c-bz)',
-  focus: 'var(--wb-c-review)',
-  allday: 'var(--wb-amber)',
-  exam: 'var(--wb-c-sync)',
-  ledger: 'var(--wb-c-bill)',
-  'bz-tools': 'var(--wb-c-home)',
-};
-const WB_DOMAIN_ORDER: readonly Domain[] = ['reader', 'review', 'bill', 'sync', 'bz', 'home'];
-const WB_DOMAIN_TAG: Record<Domain, readonly [label: string, color: string]> = {
-  reader: ['阅读', 'var(--wb-c-reader)'],
-  review: ['复习', 'var(--wb-c-review)'],
-  bill: ['记账', 'var(--wb-c-bill)'],
-  sync: ['同步', 'var(--wb-c-sync)'],
-  bz: ['BZ', 'var(--wb-c-bz)'],
-  home: ['自带', 'var(--wb-c-home)'],
-};
-
 export class PaperOverlay {
   private app: App;
   private plugin: BzHomePlugin;
@@ -201,8 +170,6 @@ export class PaperOverlay {
   private islandFilter: 'all' | 'builtin' | 'third' = 'all';
   private islandRevokeConfirm = false;
   private islandFootTimer = 0;
-  /** 设置页「关于」的内部二级页（支持作者）；更新日志已拆成独立弹窗 */
-  private aboutView: AboutView = 'home';
   private settingsScroll = 0;
   private addResultsScroll = 0;
   /** 结果分批渲染：首屏 20 条，滚到底追加 20 条 */
@@ -280,7 +247,6 @@ export class PaperOverlay {
     this.setTab = tab;
     this.islandAppId = '';
     this.islandRevokeConfirm = false;
-    if (tab !== 'about') this.aboutView = 'home';
     this.settingsScroll = 0;
     if (tab === 'island') this.plugin.copies.get(this.copyId)?.host.collapseIsland();
     this.mount(this.settingsHTML(), opts);
@@ -306,13 +272,12 @@ export class PaperOverlay {
     openSupportModal({ links: this.pageLinks() });
   }
 
-  /** 直接落到「关于」的某个二级页：更新提示 / 关于入口走这里 */
-  openAbout(view: AboutView | 'log' = 'home'): void {
+  /** 打开「关于」页；'log' 直接开更新日志弹窗（更新提示 / 关于入口都走这里） */
+  openAbout(view: 'home' | 'log' = 'home'): void {
     if (view === 'log') {
       this.openChangelog();
       return;
     }
-    this.aboutView = view;
     this.openSettings('about', null, { quiet: true });
   }
 
@@ -1024,12 +989,11 @@ export class PaperOverlay {
     return this.generalPaneHTML();
   }
 
-  /** 关于页的当前状态：版本、当前二级页、更新检查结果 */
+  /** 关于页的当前状态：版本、更新检查结果 */
   private aboutState(): AboutState {
     const update = this.plugin.updateInfo();
     return {
       version: this.plugin.manifest.version,
-      view: this.aboutView,
       latest: update.latest,
       checking: update.checking,
       checkedAt: update.checkedAt,
@@ -1038,7 +1002,7 @@ export class PaperOverlay {
   }
 
   private aboutPaneHTML(): string {
-    return `${this.setPaneHead('ABOUT', t('关于'))}${aboutPageHTML(this.aboutState(), this.pageLinks())}`;
+    return `${this.setPaneHead('ABOUT', t('关于'))}${aboutHomeHTML(this.aboutState(), this.pageLinks())}`;
   }
 
   private pageLinks(): PageLinks {
@@ -1060,9 +1024,7 @@ export class PaperOverlay {
   private generalPaneHTML(): string {
     const pct = this.currentSplitPct();
     const floatOrder = this.wbBridge()?.config().pages.float;
-    const splitText = floatOrder && timelineLeadsEntries(floatOrder)
-      ? t('时间线 {a}% · 入口 {b}%', { a: pct, b: 100 - pct })
-      : t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct });
+    const splitText = splitRatioText(pct, !!floatOrder && timelineLeadsEntries(floatOrder));
     const form = this.plugin.defaultForm;
     const clamp = (n: number): number => Math.max(0, Math.min(100, n));
     return `${this.setPaneHead('GENERAL', t('常规'))}
@@ -1493,8 +1455,8 @@ export class PaperOverlay {
     const rows = all.map((e) => {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const st = this.plugin.bzEntryStatus?.(e) ?? null;
-      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('未启用') : '';
-      const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : '';
+      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('未启用') : st === 'soon' ? t('即将上线') : '';
+      const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : st === 'soon' ? ' is-soon' : '';
       const custom = e.owner === 'user';
       return `<div class="bzhm-set-entry${custom ? ' bzhm-set-entry--custom' : ''}${stateCls}" data-entry-id="${escapeHtml(e.id)}" data-custom="${custom ? 1 : 0}"${custom ? ' tabindex="0" aria-haspopup="menu"' : ''}>
         <span class="bzhm-set-grip" title="${t('拖动排序')}">${iconHtml('grip', 12)}</span>
@@ -1508,27 +1470,29 @@ export class PaperOverlay {
       const hidden = this.plugin.isCopyEntryHidden(this.copyId, e.id);
       const color = e.color || '#6E56CF';
       const st = this.plugin.bzEntryStatus?.(e) ?? null;
-      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('未启用') : '';
-      const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : '';
-      const tip = st === 'missing' ? t('未安装 · 点击安装') : st === 'disabled' ? t('未启用 · 点击启用并打开') : hidden ? t('点一下加回入口') : t('点一下从入口列收起');
+      const stateText = st === 'missing' ? t('未安装') : st === 'disabled' ? t('未启用') : st === 'soon' ? t('即将上线') : '';
+      const stateCls = st === 'missing' ? ' is-missing' : st === 'disabled' ? ' is-disabled' : st === 'soon' ? ' is-soon' : '';
+      const tip = st === 'missing' ? t('未安装 · 点击安装') : st === 'disabled' ? t('未启用 · 点击启用并打开') : st === 'soon' ? t('即将上线 · 敬请期待') : hidden ? t('点一下加回入口') : t('点一下从入口列收起');
       return `<button type="button" class="bzhm-bz-chip${hidden ? ' is-off' : ''}${stateCls}" data-bz-chip="${escapeHtml(e.id)}" aria-pressed="${!hidden}" title="${escapeHtml(tip)}">`
         + `<span class="bzhm-bz-ic" style="color:${escapeHtml(color)};background:color-mix(in srgb, ${escapeHtml(color)} 11%, transparent)">${entryGlyphHtml(e, 15)}</span>`
         + `<span class="bzhm-bz-main"><span class="bzhm-bz-n">${escapeHtml(e.name)}</span>${stateText ? `<span class="bzhm-bz-st">${stateText}</span>` : ''}</span></button>`;
     }).join('');
-    const bzCount = { ready: 0, missing: 0, disabled: 0 };
+    const bzCount = { ready: 0, missing: 0, disabled: 0, soon: 0 };
     for (const e of bz) {
       const st = this.plugin.bzEntryStatus?.(e) ?? 'ready';
       if (st === 'missing') bzCount.missing += 1;
       else if (st === 'disabled') bzCount.disabled += 1;
+      else if (st === 'soon') bzCount.soon += 1;
       else bzCount.ready += 1;
     }
-    const bzAllOk = bzCount.missing === 0 && bzCount.disabled === 0;
+    const bzAllOk = bzCount.missing === 0 && bzCount.disabled === 0 && bzCount.soon === 0;
     const bzSummary = bzAllOk
       ? `<span class="bzhm-bz-sum-ok">${t('全部就绪')}</span>`
       : [
         bzCount.ready ? `<span>${t('已就绪 {n}', { n: bzCount.ready })}</span>` : '',
         bzCount.missing ? `<span class="is-missing">${t('未安装 {n}', { n: bzCount.missing })}</span>` : '',
         bzCount.disabled ? `<span class="is-disabled">${t('未启用 {n}', { n: bzCount.disabled })}</span>` : '',
+        bzCount.soon ? `<span class="is-soon">${t('即将上线 {n}', { n: bzCount.soon })}</span>` : '',
       ].filter(Boolean).join('<span class="bzhm-bz-sep">·</span>');
     const addBtn = `<button type="button" class="bzhm-mdl-btn bzhm-set-addbtn" data-add-open>${iconHtml('plus', 13)}${t('添加入口')}</button>`;
     return `${this.setPaneHead('ENTRIES', t('入口'), addBtn)}
@@ -1615,28 +1579,6 @@ export class PaperOverlay {
     this.renderSettings(true);
   }
 
-  /** 方案卡图标：只做方案身份符号，不做布局示意 */
-  private wbPresetIconHtml(id: string): string {
-    return `<svg class="bzhm-wb-pic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WB_PRESET_ICON[id] ?? WB_PRESET_ICON.classic}</svg>`;
-  }
-
-  /** 方案卡领域标签：按预设实际用到的域去重，最多显示 4 个 */
-  private wbPresetTagsHtml(preset: (typeof LAYOUT_PRESETS)[number]): string {
-    const domains = new Set<Domain>();
-    for (const it of preset.items) {
-      const def = widgetDef(it.id);
-      if (def) domains.add(def.domain);
-    }
-    const ordered = WB_DOMAIN_ORDER.filter((d) => domains.has(d));
-    const shown = ordered.slice(0, 4);
-    const rest = ordered.length - shown.length;
-    const tags = shown.map((d) => {
-      const [label, color] = WB_DOMAIN_TAG[d];
-      return `<span class="bzhm-wb-ptag"><i style="--c:${color}"></i>${escapeHtml(t(label))}</span>`;
-    }).join('');
-    return tags + (rest > 0 ? `<span class="bzhm-wb-ptag bzhm-wb-ptag--more">+${rest}</span>` : '');
-  }
-
   private workbenchPaneHTML(): string {
     const bridge = this.wbBridge();
     if (!bridge) return '';
@@ -1644,23 +1586,31 @@ export class PaperOverlay {
 
     const presetSig = cfg.items.map((it) => it.id).join(',');
     let curPresetName = '';
+    const domainsForPreset = (p: (typeof LAYOUT_PRESETS)[number]): Set<Domain> => {
+      const domains = new Set<Domain>();
+      for (const it of p.items) {
+        const def = widgetDef(it.id);
+        if (def) domains.add(def.domain);
+      }
+      return domains;
+    };
     const presets = LAYOUT_PRESETS.map((p, index) => {
       const active = p.items.map((x) => x.id).join(',') === presetSig;
       if (active) curPresetName = p.name;
       const count = presetItems(p).length;
       const num = String(index + 1).padStart(2, '0');
-      const tone = WB_PRESET_TONE[p.id] ?? 'var(--wb-accent)';
+      const tone = presetVisual(p.id).tone;
       const meta = active
         ? `<span class="bzhm-wb-pcur">${t('当前')}</span>`
         : `<span class="bzhm-wb-pnum">${num}</span>`;
       return `<button type="button" class="bzhm-wb-preset bzhm-wb-pcard${active ? ' is-on' : ''}" data-wb-preset="${escapeHtml(p.id)}" aria-pressed="${active}" style="--pc:${tone}">
         <span class="bzhm-wb-ptop">
-          <span class="bzhm-wb-pic">${this.wbPresetIconHtml(p.id)}</span>
+          <span class="bzhm-wb-pic">${presetIconHtml(p.id)}</span>
           <span class="bzhm-wb-pright">${meta}</span>
         </span>
         <span class="bzhm-wb-pname">${escapeHtml(p.name)}</span>
         <span class="bzhm-wb-pdesc">${escapeHtml(p.desc)}</span>
-        <span class="bzhm-wb-pft"><span class="bzhm-wb-ptags">${this.wbPresetTagsHtml(p)}</span><span class="bzhm-wb-pn">${t('{n} 张', { n: count })}</span></span>
+        <span class="bzhm-wb-pft"><span class="bzhm-wb-ptags">${presetTagsHtml(Array.from(domainsForPreset(p)))}</span><span class="bzhm-wb-pn">${t('{n} 张', { n: count })}</span></span>
       </button>`;
     }).join('');
 
@@ -2132,17 +2082,11 @@ export class PaperOverlay {
     }
     const go = target.closest<HTMLElement>('[data-abt-go]');
     if (go) {
-      const view = (go.dataset.abtGo || 'home') as AboutView;
+      const view = go.dataset.abtGo || 'home';
       if (view === 'support') {
         this.openSupport();
         return;
       }
-      this.aboutView = 'home';
-      this.renderSettings();
-      return;
-    }
-    if (target.closest('[data-abt-back]')) {
-      this.aboutView = 'home';
       this.renderSettings();
       return;
     }
@@ -2276,7 +2220,6 @@ export class PaperOverlay {
     const tab = target.closest<HTMLElement>('[data-set-tab]');
     if (tab) {
       const next = tab.dataset.setTab || 'general';
-      if (next !== 'about') this.aboutView = 'home';
       if (next !== 'island') this.islandAppId = '';
       this.islandRevokeConfirm = false;
       this.setTab = next;
@@ -2557,14 +2500,6 @@ export class PaperOverlay {
       const layers = Array.from(document.querySelectorAll<HTMLElement>('.bzhm-mdl-layer'));
       // 上面还压着确认窗 / 安装窗时，Esc 只关最上面那层
       if (layers.length && layers[layers.length - 1] !== this.layer) return;
-      // 关于的二级页先退一层，再按一次才关设置层
-      if (this.mode === 'settings' && this.setTab === 'about' && this.aboutView !== 'home') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.aboutView = 'home';
-        this.renderSettings();
-        return;
-      }
       e.preventDefault();
       e.stopPropagation();
       this.close();

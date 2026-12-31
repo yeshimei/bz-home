@@ -521,13 +521,12 @@ const ANNOUNCEMENT_PLUGINS = new Set(['bz', 'bz-reader', 'bz-review', 'bz-bill',
 const ANNOUNCEMENT_TIERS = new Set<AnnouncementTier>(['basic', 'pro', 'sponsor']);
 const ANNOUNCEMENT_LANGS = new Set<AnnouncementLang>(['zh', 'non-zh']);
 const ANNOUNCEMENT_ACTIONS = new Set<AnnouncementAction>(['settings', 'changelog']);
-const QQ_GROUP_HREF_RE = /^qq-group:\d{5,12}$/;
+export const QQ_GROUP_HREF_RE = /^qq-group:\d{5,12}$/;
 const ANN_ID_RE = /^[a-z0-9._-]{1,60}$/;
 
 /** 公告文案归一：控制字符换空格、连续空白压一、首尾 trim、封顶 */
 function cleanAnnText(raw: unknown, max = ANN_MAX_TEXT): string {
-  if (typeof raw !== 'string') return '';
-  return raw.replace(CONTROL_CHARS_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  return typeof raw === 'string' ? clean(raw, max) : '';
 }
 
 /** 公告块文案：zh 必须非空；en 可缺、可空白（归一为空串）。缺 zh → null */
@@ -718,7 +717,7 @@ export function resolveAnnouncement(
   };
 }
 
-/** 公告是否已过截止日（北京时间当天结束；保留给老调用方 / 兜底） */
+/** 公告是否已过截止日（北京时间当天结束；仅单测沿用，线上过滤统一走 resolveAnnouncement） */
 export function announcementExpired(a: BzrAnnouncement, now: Date = new Date()): boolean {
   if (!a.until) return false;
   const w = beijingDayWindow(a.until);
@@ -910,7 +909,7 @@ export function currentQqGroupNumber(): string {
   return currentBzrData().links.qqGroup || QQ_GROUP_FALLBACK;
 }
 
-/** 当前没截止的公告；没有或已过期 → null */
+/** 当前没截止的公告（仅单测沿用；线上走 resolveAnnouncement 的时间窗 / 插件 / 档位 / 语言过滤） */
 export function currentAnnouncement(now: Date = new Date()): BzrAnnouncement | null {
   const a = currentBzrData().announcement;
   if (!a || announcementExpired(a, now)) return null;

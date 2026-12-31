@@ -309,7 +309,7 @@ describe('WorkbenchView 组件库（真实预览）', () => {
     expect(layer().querySelector('[data-pick-search]')).toBeTruthy();
   });
 
-  it('全部 52 个磁贴内直接挂真实 widget（不是 glyph 占位），footer 带域点 / 名称 / 尺寸 / 添加', () => {
+  it('全部 51 个磁贴内直接挂真实 widget（不是 glyph 占位），footer 带域点 / 名称 / 尺寸 / 添加', () => {
     const tiles = Array.from(layer().querySelectorAll<HTMLElement>('.bzhm-wb-pick-card'));
     expect(tiles.length).toBe(ALL_WIDGETS.length);
     for (const tile of tiles) {

@@ -66,6 +66,16 @@ export function normalizeIconLink(value: unknown): IconLink | undefined {
   return clean;
 }
 
+/** 本插件「打开主面板」命令 id：固定开主副本，挂在副本触发物上会跨副本开别人的窗 */
+export function selfOpenCommandId(pluginId: string): string {
+  return `${pluginId}:open`;
+}
+
+/** 这条命令是不是本插件的「打开主面板」：候选过滤与图标链接读写共用同一判定 */
+export function isSelfOpenCommand(command: string | undefined, pluginId: string): boolean {
+  return (command || '').trim() === selfOpenCommandId(pluginId);
+}
+
 const TARGET_KINDS = new Set<string>([
   'command', 'note', 'file', 'image', 'video', 'audio', 'link', 'script', 'entry',
 ]);

@@ -14,6 +14,7 @@
  */
 import { moment, type App, type TFile } from 'obsidian';
 import { locale } from '../i18n';
+import { syncLink } from '../workbench/links';
 
 export interface TimelineDomainEvent {
   domain: string;
@@ -929,8 +930,7 @@ interface SyncRecentEntry {
 
 async function collectSync(ctx: Ctx): Promise<TimelineDomainEvent[]> {
   const out: TimelineDomainEvent[] = [];
-  const instance = internals(ctx.app)?.plugins?.plugins?.['bz-sync'] as Record<string, unknown> | undefined;
-  const api = instance?.syncApi as { snapshot?: () => Promise<{ ok?: boolean; data?: unknown }> } | undefined;
+  const api = syncLink(ctx.app);
   if (!api || typeof api.snapshot !== 'function') return out;
   let res: { ok?: boolean; data?: unknown };
   try {

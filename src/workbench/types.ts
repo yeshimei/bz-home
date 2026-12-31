@@ -11,6 +11,12 @@ export type Domain = 'reader' | 'review' | 'bill' | 'sync' | 'home' | 'bz';
 /** 付费域：组件要对应插件的「高级版 / 赞助人」才解锁 */
 export type PaidDomain = 'reader' | 'review' | 'bill' | 'sync';
 
+/** 域的唯一顺序表：工作台分组、全量刷新与档位判定都从这里取，新增域只改这一处 */
+export const DOMAIN_ORDER: readonly Domain[] = ['reader', 'review', 'bill', 'sync', 'home', 'bz'];
+
+/** 需要授权（高级版 / 赞助人）的域 */
+export const PAID_DOMAINS: readonly PaidDomain[] = ['reader', 'review', 'bill', 'sync'];
+
 /** 某个付费插件的授权档位：free = 基础版（组件显示带锁提示） */
 export type EntitlementTier = 'free' | 'pro' | 'patron';
 
@@ -656,7 +662,7 @@ export interface WidgetContext {
   /** 本组件当前生效的设置（声明里的 default 与用户保存值合并后的结果） */
   settings: WidgetSettings;
   /** 配套插件落位状态（home 自带但联动 bz 的组件用来区分未安装 / 未启用） */
-  companionStatus?(domain: Domain): 'ok' | 'disabled' | 'missing';
+  companionStatus?(domain: Domain): 'ok' | 'disabled' | 'missing' | 'soon';
 }
 
 /** 卡头右侧的状态摘要：扫一眼卡头就知道这块现在最要紧的一件事 */

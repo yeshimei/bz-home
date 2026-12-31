@@ -1197,6 +1197,7 @@ button.bzhm-wb-pick-add {
 }
 .bzhm-wb-pick-st.is-missing { color: var(--wb-amber); background: color-mix(in srgb, var(--wb-amber) 14%, transparent); }
 .bzhm-wb-pick-st.is-disabled { color: var(--wb-dim); background: var(--wb-bg2); }
+.bzhm-wb-pick-st.is-soon { color: var(--wb-dim); background: var(--wb-bg2); }
 
 .bzhm-wb-pick-empty {
   grid-column: 1 / -1;
@@ -2739,8 +2740,10 @@ button.bzhm-wb-plug {
 button.bzhm-wb-plug:hover { border-color: var(--wb-line-strong); background: var(--wb-bg2); }
 .bzhm-wb-plug em { font-style: normal; color: var(--wb-dim); }
 .bzhm-wb-plug.is-missing em { color: var(--wb-amber); }
+.bzhm-wb-plug.is-soon em { color: var(--wb-dim); }
 .bzhm-wb-pdot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--wb-dim); }
 .bzhm-wb-pdot.is-missing { background: transparent; border: 1px dashed var(--wb-amber); }
+.bzhm-wb-pdot.is-soon { background: transparent; border: 1px dashed var(--wb-dim); }
 .bzhm-wb-pdot.is-off { background: color-mix(in srgb, var(--wb-dim) 55%, transparent); }
 
 /* 整套卡都被缺插件 / 未启用挡住 */
@@ -3221,6 +3224,25 @@ button.bzhm-wb-set-add:hover { border-color: var(--accent); color: var(--accent)
   .bzhm-wb-pgrid { grid-template-columns: 1fr; }
   .bzhm-wb-row { align-items: flex-start; flex-direction: column; }
 }
+/* 浮窗内复用设置页图标徽章卡：把设置页纸感令牌映射到工作台令牌 */
+.bzhm-wb .bzhm-wb-pcard {
+  --line: var(--wb-line);
+  --line2: var(--wb-line2);
+  --line-strong: var(--wb-line-strong);
+  --card: var(--wb-card);
+  --ink: var(--wb-ink);
+  --ink2: var(--wb-ink2);
+  --dim: var(--wb-dim);
+  --accent: var(--wb-accent);
+  --accent-2: var(--wb-accent2);
+  --accent-soft: var(--wb-accent-soft);
+  --sans: var(--wb-sans);
+  --mono: var(--wb-mono);
+}
+.bzhm-wb-pcard--view .bzhm-wb-preset-status { display: block; width: 100%; margin-top: 6px; font-size: 10px; line-height: 1.35; white-space: normal; }
+.bzhm-wb-pcard--view .bzhm-wb-preset-status .bzhm-wb-preset-need,
+.bzhm-wb-pcard--view .bzhm-wb-preset-status .bzhm-wb-preset-ready { display: block; }
+
 @media (max-width: 700px) {
   .bzhm-wb-pgrid { grid-template-columns: 1fr; gap: 8px; }
   button.bzhm-wb-pcard {
@@ -3250,3 +3272,32 @@ button.bzhm-wb-set-add:hover { border-color: var(--accent); color: var(--accent)
   .bzhm-wb-ptags { flex-direction: row; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
   .bzhm-wb-pn { margin-left: 0; }
 }
+/* 移动端（只认 body.is-mobile，横屏与大屏平板同样单列） */
+body.is-mobile .bzhm-wb-pgrid { grid-template-columns: 1fr; gap: 8px; }
+body.is-mobile .bzhm-wb-pcard {
+  display: block;
+  min-height: 0;
+  padding: 10px 12px 9px 58px;
+}
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-ptop { display: block; width: auto; height: 0; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pic { position: absolute; left: 12px; top: 11px; width: 36px; height: 36px; margin: 0; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pright { position: absolute; right: 12px; top: 10px; display: flex; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pname { margin-top: 0; padding-right: 44px; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pdesc {
+  margin-top: 2px;
+  min-height: 0;
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-preset-status { margin-top: 3px; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pft {
+  width: auto;
+  margin-top: 4px;
+  padding: 0;
+  border-top: 0;
+  justify-content: flex-start;
+  gap: 6px;
+}
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-ptags { flex-direction: row; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
+body.is-mobile .bzhm-wb-pcard .bzhm-wb-pn { margin-left: 0; }

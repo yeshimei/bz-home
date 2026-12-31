@@ -29,14 +29,50 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '0.3.2',
+    date: '2027-01-01',
+    imp: [
+      {
+        k: { zh: '方案墙', en: 'Layout gallery' },
+        t: {
+          zh: '工作台方案改用图标徽章卡，显示专属图标、主题色、说明、领域标签与组件数量，桌面三列、移动端单列。',
+          en: 'Workbench layouts now use icon badge cards showing a dedicated icon, theme color, description, domain tags and widget count, in three columns on desktop and one on mobile.',
+        },
+      },
+      {
+        k: { zh: '浮窗编排', en: 'Float order' },
+        t: {
+          zh: '浮窗的页面顺序按设置排列，栏位不够时从最后一栏收起，两栏比例跟着左右栏走。',
+          en: 'The page order of the float follows your settings, columns collapse from the last one when space runs short, and the two-column split follows the left column.',
+        },
+      },
+      {
+        k: { zh: '直接可用', en: 'Ready to use' },
+        t: {
+          zh: '移除内测码激活面板，安装后直接使用全部功能。',
+          en: 'The beta-code activation panel is removed; every feature is available right after installation.',
+        },
+      },
+    ],
+    fix: [
+      {
+        k: { zh: '图标与副本', en: 'Icons and copies' },
+        t: {
+          zh: '功能区的图标只打开本副本的入口窗，不再串到主面板；Esc 只关当前副本。',
+          en: 'Ribbon icons only open the entry window of their own copy instead of jumping to the main panel, and Esc closes only the current copy.',
+        },
+      },
+    ],
+  },
+  {
     version: '0.3.1',
     date: '2026-12-30',
     add: [
       {
         k: { zh: '深度联动', en: 'Deep integration' },
         t: {
-          zh: '工作台卡片接入 bz 系列五个插件与 bz home 的统一接口，阅读、复习、记账、同步、首页与 bz 卡片都能读取真实数据并直接操作。',
-          en: 'Workbench cards now use the unified interfaces of the five bz plugins and bz home, so reading, review, bookkeeping, sync, home and bz cards read real data and act on it directly.',
+          zh: '工作台卡片接入五个插件的统一接口，阅读、复习、记账、首页与 bz 卡片都能读取真实数据并直接操作。',
+          en: "Workbench cards now use the five plugins' unified interfaces, so reading, review, bookkeeping, home and bz cards read real data and act on it directly.",
         },
       },
       {
@@ -95,6 +131,13 @@ export const RELEASES: Release[] = [
         t: {
           zh: '卡片显示真实书封，去掉章节箭头并让标题贴左对齐。',
           en: 'Cards show real book covers, the chapter arrow is removed and titles align left.',
+        },
+      },
+      {
+        k: { zh: '内测激活', en: 'Beta activation' },
+        t: {
+          zh: '输入正确内测码后浮窗直接留在屏幕上，不再需要重新打开。',
+          en: 'After entering a valid beta code, the floating window stays on screen without needing to reopen it.',
         },
       },
       {

@@ -12,10 +12,11 @@
 import { Platform, setIcon } from 'obsidian';
 import type { BzHomeEntry } from './registry';
 import { t, tn, locale } from './i18n';
-import { setHtml, replaceHtml } from './ui/dom';
+import { setHtml, replaceHtml, ownerDocumentOf, ownerWindowOf } from './ui/dom';
 import { WorkbenchView, type WorkbenchBridge } from './workbench/view';
 import type { PageId } from './workbench/types';
-import { PAGE_NAME, singlePageFor, visiblePages } from './workbench/model';
+import { PAGE_NAME, singlePageFor, timelineLeadsList, visiblePages } from './workbench/model';
+import { splitRatioText } from './workbench/split-text';
 
 export interface PanelRecent {
   entry: BzHomeEntry;
@@ -45,7 +46,7 @@ export type HeadStyle = 'week' | 'plate' | 'none';
 /** 行尾徽章的状态色：warn = 未安装（琥珀），off = 未启用（灰），dead = 目标已失效（灰） */
 export type BadgeKind = 'warn' | 'off' | 'dead' | undefined;
 
-/** 入口列顶提示条：bz 本体没装 / 没启用时，16 个功能入口不用逐条点 */
+/** 入口列顶提示条：bz 本体没装 / 没启用时，20 个功能入口不用逐条点 */
 export interface PanelNotice {
   kind: 'missing' | 'disabled';
   title: string;
@@ -357,9 +358,8 @@ function dayKeyOf(ts: number): string {
 
 export class Panel {
   root: HTMLElement | null = null;
-  /** 跟随根元素所在的窗口（主窗或独立弹出窗口），全局事件不写死主窗口的 document */
   private get doc(): Document {
-    return this.root?.ownerDocument ?? document;
+    return ownerDocumentOf(this.root);
   }
 
 
@@ -671,9 +671,7 @@ export class Panel {
 
   /** 入口与时间线并排时，两栏比例按左栏算；时间线排到入口前面时左栏是时间线 */
   private splitReversed(): boolean {
-    const ie = this.pages.indexOf('entries');
-    const it = this.pages.indexOf('timeline');
-    return ie >= 0 && it >= 0 && it < ie;
+    return timelineLeadsList(this.pages);
   }
 
   /** 整份重画：入口 + 时间线 + meta。宿主 show 流程调用 */
@@ -1233,7 +1231,7 @@ export class Panel {
               <span class="bzhm-meta-t" data-meta-t>${t('今天还没有动静')}</span>
             </div>
           </div>
-          <div class="bzhm-p-split" role="separator" aria-orientation="vertical" aria-label="${t('分配入口与时间线的宽度')}" aria-valuemin="20" aria-valuemax="80" aria-valuenow="${pct}" aria-valuetext="${t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct })}" tabindex="0" title="${t('拖动分配两栏宽度 · 双击复位')}"><i></i></div>
+          <div class="bzhm-p-split" role="separator" aria-orientation="vertical" aria-label="${t('分配入口与时间线的宽度')}" aria-valuemin="20" aria-valuemax="80" aria-valuenow="${pct}" aria-valuetext="${splitRatioText(pct, this.splitReversed())}" tabindex="0" title="${t('拖动分配两栏宽度 · 双击复位')}"><i></i></div>
           <div class="bzhm-p-tl">
             <div class="bzhm-tl-card">
               <div class="bzhm-tl-head">
@@ -1453,9 +1451,7 @@ export class Panel {
     if (split) {
       const pct = Math.round(this.split * 100);
       split.setAttribute('aria-valuenow', String(pct));
-      split.setAttribute('aria-valuetext', this.splitReversed()
-        ? t('时间线 {a}% · 入口 {b}%', { a: pct, b: 100 - pct })
-        : t('入口 {a}% · 时间线 {b}%', { a: pct, b: 100 - pct }));
+      split.setAttribute('aria-valuetext', splitRatioText(pct, this.splitReversed()));
     }
   }
 
@@ -1598,10 +1594,11 @@ export class Panel {
     // 别让聚焦把页面滚一下：window scroll 监听会立刻把刚开的菜单关掉（移动端底栏尤其明显）
     curBtn?.focus({ preventScroll: true });
     // 菜单刚插进 DOM 时可能有一次布局滚动；监听放到下一帧，避免自己把自己关掉
-    window.requestAnimationFrame(() => {
+    const win = ownerWindowOf(this.root);
+    win.requestAnimationFrame(() => {
       if (this.formMenu !== menu) return;
-      window.addEventListener('scroll', this.closeFormMenuHandler, { passive: true });
-      window.addEventListener('resize', this.closeFormMenuHandler, { passive: true });
+      win.addEventListener('scroll', this.closeFormMenuHandler, { passive: true });
+      win.addEventListener('resize', this.closeFormMenuHandler, { passive: true });
     });
   }
 
@@ -1609,14 +1606,16 @@ export class Panel {
 
   private closeFormMenu(): void {
     if (!this.formMenu) return;
-    /* 菜单挂在哪份 document 上就从哪份摘监听：面板已卸下时根元素可能先没了 */
-    const doc = this.formMenu.ownerDocument || this.doc;
-    this.formMenu.remove();
+    /* 菜单挂在哪份 document / 窗口上就从哪份摘监听：面板已卸下时根元素可能先没了 */
+    const menu = this.formMenu;
+    const doc = menu.ownerDocument || this.doc;
+    const win = doc.defaultView ?? window;
+    menu.remove();
     this.formMenu = null;
     doc.removeEventListener('click', this.onDocClick);
     doc.removeEventListener('keydown', this.onDocKey);
-    window.removeEventListener('scroll', this.closeFormMenuHandler);
-    window.removeEventListener('resize', this.closeFormMenuHandler);
+    win.removeEventListener('scroll', this.closeFormMenuHandler);
+    win.removeEventListener('resize', this.closeFormMenuHandler);
     if (this.formMenuTrigger) {
       try {
         this.formMenuTrigger.setAttribute('aria-expanded', 'false');

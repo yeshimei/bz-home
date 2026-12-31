@@ -10,9 +10,11 @@
 import type { App } from 'obsidian';
 import { Notice } from 'obsidian';
 import { iconHtml } from './panel';
+import { QQ_GROUP_HREF_RE } from './data/bzr-data';
 import type { AnnouncementAction, ResolvedAnnouncement } from './data/bzr-data';
 import { t } from './i18n';
 import { setHtml } from './ui/dom';
+import { copyText } from './ui/clipboard';
 import { bindMaskDismiss } from './mask-dismiss';
 
 export interface AnnouncementOptions {
@@ -40,27 +42,16 @@ function esc(s: unknown): string {
 
 /** 从 qq-group:<群号> 取出群号；不是该形状返回 null */
 function groupOf(href: string): string | null {
-  const m = /^qq-group:(\d{5,12})$/.exec(href.trim());
-  return m ? m[1] : null;
+  const m = QQ_GROUP_HREF_RE.exec(href.trim());
+  return m ? m[0].slice('qq-group:'.length) : null;
 }
 
-function copyText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
-  return new Promise((resolve, reject) => {
-    const ta = createEl('textarea');
-    ta.value = text;
-    ta.className = 'bzhm-copy-buffer';
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      const legacyDoc = document as unknown as { execCommand?: (command: string) => boolean };
-      legacyDoc.execCommand?.('copy') ? resolve() : reject(new Error('copy failed'));
-    } catch (e) {
-      reject(e instanceof Error ? e : new Error(String(e)));
-    } finally {
-      ta.remove();
-    }
-  });
+/* 当前打开的公告层：插件卸载时由 closeAnnouncement() 收口，避免 DOM 与 document 监听残留 */
+let activeClose: (() => void) | null = null;
+
+/** 关闭当前打开的公告（卸载时调用；没有打开的层时什么都不做） */
+export function closeAnnouncement(): void {
+  activeClose?.();
 }
 
 function blocksHTML(blocks: ResolvedAnnouncement['blocks']): string {
@@ -125,6 +116,7 @@ export function showAnnouncement(opts: AnnouncementOptions): void {
   const close = (): void => {
     if (closed) return;
     closed = true;
+    if (activeClose === close) activeClose = null;
     unbindMask?.();
     unbindMask = null;
     window.removeEventListener('keydown', onKey, true);
@@ -132,6 +124,7 @@ export function showAnnouncement(opts: AnnouncementOptions): void {
     if (previous?.isConnected) previous.focus();
     opts.onClose();
   };
+  activeClose = close;
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') {
       e.preventDefault();

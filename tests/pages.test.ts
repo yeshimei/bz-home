@@ -9,10 +9,9 @@ import {
 import { RELEASES } from '../src/releases';
 import {
   aboutHomeHTML,
-  aboutPageHTML,
   changelogHTML,
   changelogModalHTML,
-  supportHTML,
+  supportModalHTML,
   type AboutState,
   type ChangelogState,
   type PageLinks,
@@ -28,7 +27,6 @@ const links: PageLinks = {
 
 const baseState = (patch: Partial<AboutState> = {}): AboutState => ({
   version: '0.2.1',
-  view: 'home',
   latest: '',
   checking: false,
   checkedAt: 0,
@@ -138,15 +136,15 @@ describe('changelogHTML / changelogModalHTML', () => {
   });
 });
 
-describe('supportHTML', () => {
+describe('supportModalHTML', () => {
   it('没有名单且从没拉过：提示稍后再试', () => {
-    expect(supportHTML(links)).toContain('名单还没拉到，稍后再试。');
+    expect(supportModalHTML()).toContain('名单还没拉到，稍后再试。');
   });
 
   it('正在拉：提示加载中', () => {
     _setPatronsHttpForTests(() => new Promise(() => {}));
     void refreshPatrons({ force: true });
-    expect(supportHTML(links)).toContain('名单正在加载…');
+    expect(supportModalHTML()).toContain('名单正在加载…');
   });
 
   it('有名单：序号倒排、金额、日期、留言', () => {
@@ -154,7 +152,7 @@ describe('supportHTML', () => {
       { name: '甲', amount: 6, date: '2026-01-01', message: '加油' },
       { name: '乙', amount: 'patron', date: '2026-01-02' },
     ]);
-    const html = supportHTML(links);
+    const html = supportModalHTML();
     expect(html).toContain('02');
     expect(html).toContain('01');
     expect(html).toContain('甲');
@@ -163,12 +161,12 @@ describe('supportHTML', () => {
     expect(html).toContain('2026.01.01');
     expect(html).toContain('加油');
     expect(html).toContain('支持者名单');
-    expect(html).toContain('data-sup-count>2<');
+    expect(html).toContain('data-role="supcount">2<');
   });
 
   it('昵称与留言走转义，不会变成标签', () => {
     seed([{ name: '<b>甲</b>', amount: 1, date: '2026-01-01', message: '<img src=x>' }]);
-    const html = supportHTML(links);
+    const html = supportModalHTML();
     expect(html).toContain('&lt;b&gt;甲&lt;/b&gt;');
     expect(html).toContain('&lt;img src=x&gt;');
     expect(html).not.toContain('<img src=x>');
@@ -176,21 +174,20 @@ describe('supportHTML', () => {
 
   it('金额非数字时原样转义显示，不出现 ¥NaN', () => {
     seed([{ name: '甲', amount: 'x' as unknown as number, date: '2026-01-01' }]);
-    const html = supportHTML(links);
+    const html = supportModalHTML();
     expect(html).not.toContain('¥NaN');
   });
 
   it('赞助店与 Star 入口都在', () => {
-    const html = supportHTML(links);
-    expect(html).toContain('data-ext="sponsor"');
-    expect(html).toContain('data-ext="github"');
+    const html = supportModalHTML();
+    expect(html).toContain('data-role="supsponsor"');
+    expect(html).toContain('data-role="supstar"');
     expect(html).toContain('微信赞赏码');
   });
 });
 
-describe('aboutPageHTML', () => {
-  it('按 view 分发主页与支持作者', () => {
-    expect(aboutPageHTML(baseState({ view: 'home' }), links)).toContain('bzhm-about2');
-    expect(aboutPageHTML(baseState({ view: 'support' }), links)).toContain('bzhm-pg-sup');
+describe('aboutHomeHTML 关于页', () => {
+  it('渲染关于主页', () => {
+    expect(aboutHomeHTML(baseState(), links)).toContain('bzhm-about2');
   });
 });

@@ -8,6 +8,7 @@ import {
   companionRepoUrl,
   enableCompanion,
   installCompanion,
+  isCompanionComingSoon,
   isCompanionHealthy,
   pluginDirOf,
   readCompanionState,
@@ -225,6 +226,17 @@ describe('健康与灰字', () => {
     expect(companionBadge({ ...base, installed: false }, READER)).toBe(t('未安装 · 点击安装'));
     expect(companionBadge({ ...base, installed: true, enabled: false }, READER)).toBe(t('已安装 · 点击启用'));
     expect(companionBadge({ ...base, installed: true }, READER)).toBe(t(READER.desc));
+  });
+
+  it('还没发布的 bz sync 没装时标「即将上线」，装好照常显示', () => {
+    const sync = COMPANIONS.find((c) => c.id === 'bz-sync')!;
+    const base = { id: 'bz-sync', dir: '', version: '', enabled: false, broken: false };
+    expect(isCompanionComingSoon({ ...base, installed: false }, sync)).toBe(true);
+    expect(isCompanionComingSoon(null, sync)).toBe(true);
+    expect(companionBadge({ ...base, installed: false }, sync)).toBe(t('即将上线'));
+    expect(companionBadge({ ...base, installed: true, broken: true }, sync)).toBe(t('即将上线'));
+    expect(companionBadge({ ...base, installed: true, enabled: true }, sync)).toBe(t(sync.desc));
+    expect(isCompanionComingSoon({ ...base, installed: false }, READER)).toBe(false);
   });
 });
 

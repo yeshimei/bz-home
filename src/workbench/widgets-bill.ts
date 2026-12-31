@@ -9,10 +9,10 @@ import type {
   BillCatOption,
   BillSnap,
   WidgetContext,
-  WidgetSettingDef,
   WorkbenchWidgetDef,
 } from './types';
 import { setHtml } from '../ui/dom';
+import { createWidgetDef, listenCard as listen, runWidgetAction } from './widget-def';
 
 /* ---------------- 小工具 ---------------- */
 
@@ -57,12 +57,7 @@ function mountState(ctx: WidgetContext, snap: BillSnap): void {
 }
 
 function act(ctx: WidgetContext, action: string, payload?: Record<string, unknown>): void {
-  const call = payload === undefined
-    ? ctx.svc.act('bill', action)
-    : ctx.svc.act('bill', action, payload);
-  void call.then((res) => {
-    ctx.svc.toast(res.message ?? (res.ok ? '已完成' : '操作失败'));
-  });
+  runWidgetAction(ctx, 'bill', action, payload);
 }
 
 /* ---------------- 1. 本月支出 ---------------- */
@@ -107,7 +102,7 @@ function mountMonth(ctx: WidgetContext): void {
         <span class="bzhm-wb-bill-month-go">账单 <i>→</i></span>
       </div>
     </div>`);
-  ctx.el.addEventListener('click', (e: Event) => {
+  listen(ctx, 'click', (e: Event) => {
     if ((e.target as HTMLElement).closest('[data-action="bills"]')) act(ctx, 'open-bills');
   });
 }
@@ -652,15 +647,15 @@ function mountDonut(ctx: WidgetContext): void {
     const node = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
     return node ? Number(node.dataset.i) : -1;
   };
-  ctx.el.addEventListener('mouseover', (e: Event) => {
+  listen(ctx, 'mouseover', (e: Event) => {
     const i = idxOf(e);
     if (i >= 0 && i !== hovered) { hovered = i; paint(); }
   });
-  ctx.el.addEventListener('mouseout', (e: Event) => {
+  listen(ctx, 'mouseout', (e: Event) => {
     const i = idxOf(e);
     if (i >= 0) { hovered = -1; paint(); }
   });
-  ctx.el.addEventListener('click', (e: Event) => {
+  listen(ctx, 'click', (e: Event) => {
     const i = idxOf(e);
     if (i < 0) return;
     if (pinned === i) {
@@ -759,15 +754,15 @@ function mountTrend(ctx: WidgetContext): void {
         : (rawMax > 0 ? `峰值 ${ctx.esc(data[maxIdx]?.m ?? '')} ${moneyInt(rawMax)}` : '点柱子看当月金额与笔数');
     }
   };
-  ctx.el.addEventListener('mouseover', (e: Event) => {
+  listen(ctx, 'mouseover', (e: Event) => {
     const rect = (e.target as HTMLElement).closest<SVGRectElement>('rect[data-i]');
     if (rect) show(Number(rect.dataset.i));
   });
-  ctx.el.addEventListener('mouseout', (e: Event) => {
+  listen(ctx, 'mouseout', (e: Event) => {
     const rect = (e.target as HTMLElement).closest<SVGRectElement>('rect[data-i]');
     if (rect) hide();
   });
-  ctx.el.addEventListener('click', (e: Event) => {
+  listen(ctx, 'click', (e: Event) => {
     const rect = (e.target as HTMLElement).closest<SVGRectElement>('rect[data-i]');
     if (!rect) return;
     const i = Number(rect.dataset.i);
@@ -922,7 +917,7 @@ function mountPending(ctx: WidgetContext): void {
       </div>
     </div>`);
 
-  ctx.el.addEventListener('click', (e: Event) => {
+  listen(ctx, 'click', (e: Event) => {
     const target = e.target as HTMLElement;
     const pbtn = target.closest<HTMLElement>('[data-pend]');
     if (pbtn) {
@@ -1009,7 +1004,7 @@ function mountRecent(ctx: WidgetContext): void {
 
   render();
 
-  ctx.el.addEventListener('click', (e: Event) => {
+  listen(ctx, 'click', (e: Event) => {
     const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-f]');
     if (tab) {
       flow = tab.dataset.f ?? 'all';
@@ -1019,7 +1014,7 @@ function mountRecent(ctx: WidgetContext): void {
     const row = (e.target as HTMLElement).closest<HTMLElement>('.bzhm-wb-bill-row[data-id]');
     if (row) act(ctx, 'open-bills', { id: row.dataset.id ?? '' });
   });
-  ctx.el.addEventListener('change', (e: Event) => {
+  listen(ctx, 'change', (e: Event) => {
     const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('[data-cat]');
     if (sel) { catFilter = sel.value; render(); }
   });
@@ -1045,7 +1040,7 @@ function mountToday(ctx: WidgetContext): void {
       </div>
       <div class="bzhm-wb-bill-today-top1">${top ? `最大一笔：${ctx.esc(top.merchant)} ${moneyInt(top.amount)}` : '今天还没有支出'}</div>
     </div>`);
-  ctx.el.addEventListener('click', (e: Event) => {
+  listen(ctx, 'click', (e: Event) => {
     if ((e.target as HTMLElement).closest('[data-action="bills"]')) act(ctx, 'open-bills');
   });
 }
@@ -1074,7 +1069,7 @@ function mountTop(ctx: WidgetContext): void {
         }).join('')}
       </div>
     </div>`);
-  ctx.el.addEventListener('click', (e: Event) => {
+  listen(ctx, 'click', (e: Event) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-merchant]');
     if (row) act(ctx, 'open-bills', { merchant: row.dataset.merchant ?? '' });
   });
@@ -1169,8 +1164,8 @@ function mountImport(ctx: WidgetContext): void {
     fileInput?.click();
   });
   fileInput?.addEventListener('change', () => importFiles(fileInput.files));
-  ctx.el.addEventListener('dragover', (e: Event) => e.preventDefault());
-  ctx.el.addEventListener('drop', (e: DragEvent) => {
+  listen(ctx, 'dragover', (e: Event) => e.preventDefault());
+  listen(ctx, 'drop', (e: DragEvent) => {
     e.preventDefault();
     importFiles(e.dataTransfer?.files ?? null);
   });
@@ -1178,38 +1173,15 @@ function mountImport(ctx: WidgetContext): void {
 
 /* ---------------- 注册表 ---------------- */
 
-function def(
-  id: string,
-  name: string,
-  desc: string,
-  w: number,
-  h: number,
-  minW: number,
-  minH: number,
-  inner: (ctx: WidgetContext) => void,
-  settings?: WidgetSettingDef[],
-): WorkbenchWidgetDef {
-  return {
-    id,
-    domain: 'bill',
-    name,
-    desc,
-    w,
-    h,
-    minW,
-    minH,
-    settings,
-    mount: (ctx: WidgetContext) => {
-      /* 空账本仍允许「记一笔」「账单信箱」建账，其余统计卡显示诚实空态 */
-      const allowEmpty = id === 'bill-quick-add' || id === 'bill-import';
-      if (ctx.data.bill.status !== 'ok' && !(allowEmpty && ctx.data.bill.status === 'empty')) {
-        mountState(ctx, ctx.data.bill);
-        return;
-      }
-      inner(ctx);
-    },
-  };
-}
+const def = createWidgetDef('bill', (ctx, id) => {
+  /* 空账本仍允许「记一笔」「账单信箱」建账，其余统计卡显示诚实空态 */
+  const allowEmpty = id === 'bill-quick-add' || id === 'bill-import';
+  if (ctx.data.bill.status !== 'ok' && !(allowEmpty && ctx.data.bill.status === 'empty')) {
+    mountState(ctx, ctx.data.bill);
+    return true;
+  }
+  return false;
+});
 
 export const BILL_WIDGETS: WorkbenchWidgetDef[] = [
   def('bill-month', '本月支出', '本月支出、日均、较上月同期与预算剩余', 6, 2, 4, 2, mountMonth),

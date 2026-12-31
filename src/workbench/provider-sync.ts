@@ -134,33 +134,18 @@ export async function loadSync(deps: ProviderDeps): Promise<SyncSnap> {
 
 /* ---------------- 动作 ---------------- */
 
-/** 动作 → syncApi 方法；命令 id 与契约第 4 节命令清单同源 */
-const ACTION_METHOD: Record<string, keyof SyncLinkApi> = {
-  'open-center': 'openCenter',
-  'open': 'openCenter',
-  'sync-now': 'syncNow',
-  pause: 'pause',
-  resume: 'resume',
-  'open-conflicts': 'openConflicts',
-  'open-versions': 'openVersions',
-  'open-settings': 'openSettings',
-  'open-patrons': 'openPatrons',
-  'open-changelog': 'openChangelog',
-  'backup-now': 'backupNow',
-};
-
-const ACTION_COMMAND: Record<string, string> = {
-  'open-center': 'bz-sync:open-center',
-  'open': 'bz-sync:open-center',
-  'sync-now': 'bz-sync:sync-now',
-  pause: 'bz-sync:pause',
-  resume: 'bz-sync:resume',
-  'open-conflicts': 'bz-sync:open-conflicts',
-  'open-versions': 'bz-sync:open-versions',
-  'open-settings': 'bz-sync:open-settings',
-  'open-patrons': 'bz-sync:open-patrons',
-  'open-changelog': 'bz-sync:open-changelog',
-  'backup-now': 'bz-sync:backup-now',
+/** 动作 → syncApi 方法 / 命令 id（同一张表；缺方法时回落命令） */
+const ACTIONS: Record<string, { method?: keyof SyncLinkApi; command?: string }> = {
+  'open-center': { method: 'openCenter', command: 'bz-sync:open-center' },
+  'sync-now': { method: 'syncNow', command: 'bz-sync:sync-now' },
+  pause: { method: 'pause', command: 'bz-sync:pause' },
+  resume: { method: 'resume', command: 'bz-sync:resume' },
+  'open-conflicts': { method: 'openConflicts', command: 'bz-sync:open-conflicts' },
+  'open-versions': { method: 'openVersions', command: 'bz-sync:open-versions' },
+  'open-settings': { method: 'openSettings', command: 'bz-sync:open-settings' },
+  'open-patrons': { method: 'openPatrons', command: 'bz-sync:open-patrons' },
+  'open-changelog': { method: 'openChangelog', command: 'bz-sync:open-changelog' },
+  'backup-now': { method: 'backupNow', command: 'bz-sync:backup-now' },
 };
 
 function toResult(res: { ok: boolean; message?: string; data?: unknown } | null | undefined, fallback: string): ActionResult {
@@ -184,8 +169,11 @@ export async function actSync(
   if (action === 'resolve-conflict') {
     const id = str(payload.id);
     const choiceRaw = str(payload.choice);
-    const choice: 'local' | 'remote' | 'merge' = choiceRaw === 'local' || choiceRaw === 'remote' || choiceRaw === 'merge' ? choiceRaw : 'merge';
     if (!id) return { ok: false, message: '缺少冲突编号' };
+    if (choiceRaw !== 'local' && choiceRaw !== 'remote' && choiceRaw !== 'merge') {
+      return { ok: false, message: '冲突处理方式无效' };
+    }
+    const choice = choiceRaw;
     if (api && typeof api.resolveConflict === 'function') {
       return toResult(await api.resolveConflict(id, choice), '请启用新版 bz sync 后处理冲突');
     }
@@ -200,7 +188,8 @@ export async function actSync(
     return { ok: false, message: '请启用新版 bz sync 后解绑设备' };
   }
 
-  const methodKey = ACTION_METHOD[action];
+  const spec = ACTIONS[action];
+  const methodKey = spec?.method;
   if (methodKey && api) {
     const fn = api[methodKey];
     if (typeof fn === 'function') {
@@ -210,7 +199,7 @@ export async function actSync(
     }
   }
 
-  const command = ACTION_COMMAND[action];
+  const command = spec?.command;
   if (command && runCommand(command)) return { ok: true };
 
   /* 未知动作：走通用 invoke 门面；门面也没有就诚实返回未知 */

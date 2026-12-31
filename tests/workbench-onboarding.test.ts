@@ -13,7 +13,7 @@ import {
 import { emptyEntitlement, unlockedEntitlement } from '../src/workbench/entitlement';
 import type { Domain, WorkbenchConfig, WorkbenchEntitlement } from '../src/workbench/types';
 
-type CompanionStatus = 'ok' | 'disabled' | 'missing';
+type CompanionStatus = 'ok' | 'disabled' | 'missing' | 'soon';
 
 interface ConfirmCall {
   title: string;
@@ -99,6 +99,9 @@ describe('工作台首次引导与方案切换', () => {
     expect(starter.querySelector('.bzhm-wb-preset-new')?.textContent).toBe('新增');
     expect(starter.querySelector('.bzhm-wb-preset-need')).toBeNull();
     expect(starter.querySelector('.bzhm-wb-preset-ready')?.textContent).toBe('开箱可用');
+    expect(starter.classList.contains('bzhm-wb-pcard')).toBe(true);
+    expect(starter.querySelector('.bzhm-wb-pic svg')).toBeTruthy();
+    expect(starter.querySelectorAll('.bzhm-wb-ptag').length).toBeGreaterThan(0);
     const classic = host.querySelector<HTMLElement>('.bzhm-wb-preset-card[data-wb-start="classic"]')!;
     expect(classic.querySelector('.bzhm-wb-preset-need')?.textContent).toContain('bz reader 未安装');
     expect(classic.querySelector('.bzhm-wb-preset-need')?.textContent).toContain('bz review 未安装');
@@ -210,6 +213,8 @@ describe('工作台首次引导与方案切换', () => {
     const layer = document.querySelector<HTMLElement>('.bzhm-wb-presets-layer')!;
     expect(layer).toBeTruthy();
     expect(layer.querySelectorAll('[data-wb-start]').length).toBe(LAYOUT_PRESETS.length);
+    expect(layer.querySelector('.bzhm-wb-pcard .bzhm-wb-pic svg')).toBeTruthy();
+    expect(layer.querySelectorAll('.bzhm-wb-pcard .bzhm-wb-ptag').length).toBeGreaterThan(0);
     const exam = LAYOUT_PRESETS.find((p) => p.id === 'exam')!;
     const before = getCfg().items.map((x) => x.id);
 
@@ -314,6 +319,26 @@ describe('工作台缺插件与授权引导', () => {
     click(guide.querySelector<HTMLElement>('[data-wb-guide-go]')!);
     expect(openInstallGuide).toHaveBeenCalledWith('reader', { openIfReady: false });
     expect(document.querySelector('.bzhm-wb-guide-layer')).toBeNull();
+  });
+
+  it('bz sync 还没发布：卡片只标「即将上线」不给安装按钮，点开只说明不触发安装', () => {
+    const { bridge, openInstallGuide } = makeBridge(normalizeWorkbench({
+      items: [{ iid: 'w1', id: 'sync-overview', w: 6, h: 2 }, { iid: 'w2', id: 'home-clock', w: 4, h: 2 }],
+    }), { companionStatus: (d) => (d === 'sync' ? 'soon' : 'ok') });
+    mount(host, bridge);
+    const card = host.querySelector<HTMLElement>('.bzhm-wb-card[data-id="sync-overview"]')!;
+    const need = card.querySelector<HTMLElement>('.bzhm-wb-need')!;
+    expect(need.dataset.wbNeedState).toBe('soon');
+    expect(need.textContent).toContain('bz sync 即将上线');
+    expect(need.textContent).not.toContain('安装后即可联动');
+    expect(need.querySelector('[data-wb-install]')).toBeNull();
+    click(need);
+    const guide = document.querySelector<HTMLElement>('.bzhm-wb-guide-layer')!;
+    expect(guide.textContent).toContain('即将上线');
+    expect(guide.querySelector('[data-wb-guide-go]')).toBeNull();
+    click(guide.querySelector<HTMLElement>('[data-wb-guide-close]')!);
+    expect(document.querySelector('.bzhm-wb-guide-layer')).toBeNull();
+    expect(openInstallGuide).not.toHaveBeenCalled();
   });
 
   it('已安装未启用时引导启用而不是重新安装', () => {
@@ -500,18 +525,21 @@ describe('工作台空态：部分缺口 / 整套被挡 / 读取失败 / 组件�
 
   it('组件库分类 tab 与卡片页脚按状态打标：短「未装」/「未启用」、全称「未安装」/「未启用」', () => {
     const { bridge } = makeBridge(normalizeWorkbench({}), {
-      companionStatus: (d) => (d === 'reader' ? 'missing' : d === 'review' ? 'disabled' : 'ok'),
+      companionStatus: (d) => (d === 'reader' ? 'missing' : d === 'review' ? 'disabled' : d === 'sync' ? 'soon' : 'ok'),
     });
     const view = mount(host, bridge);
     view.openPicker();
     expect(document.querySelector('[data-pick-filter="reader"] .bzhm-wb-pick-st')?.textContent).toBe('未装');
     expect(document.querySelector('[data-pick-filter="review"] .bzhm-wb-pick-st')?.textContent).toBe('未启用');
+    expect(document.querySelector('[data-pick-filter="sync"] .bzhm-wb-pick-st')?.textContent).toBe('即将上线');
     expect(document.querySelector('[data-pick-filter="bill"] .bzhm-wb-pick-st')).toBeNull();
     expect(document.querySelector('[data-pick-filter="home"] .bzhm-wb-pick-st')).toBeNull();
     const readerFoot = document.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="reader-continue"] .bzhm-wb-pick-foot')!;
     expect(readerFoot.querySelector('.bzhm-wb-pick-st')?.textContent).toBe('未安装');
     const reviewFoot = document.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="review-flash"] .bzhm-wb-pick-foot')!;
     expect(reviewFoot.querySelector('.bzhm-wb-pick-st')?.textContent).toBe('未启用');
+    const syncFoot = document.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="sync-overview"] .bzhm-wb-pick-foot')!;
+    expect(syncFoot.querySelector('.bzhm-wb-pick-st')?.textContent).toBe('即将上线');
     const billFoot = document.querySelector<HTMLElement>('.bzhm-wb-pick-card[data-id="bill-month"] .bzhm-wb-pick-foot')!;
     expect(billFoot.querySelector('.bzhm-wb-pick-st')).toBeNull();
   });

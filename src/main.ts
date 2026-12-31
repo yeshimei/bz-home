@@ -1,7 +1,7 @@
 /**
  * bz home — 通用入口 + 可停靠外壳。
  *
- * 本身不渲染任何域的内容：入口来自「内置的三个配套插件」+
+ * 本身不渲染任何域的内容：入口来自「内置的四个配套插件」+
  * 「自动发现 bz 系列的已登记主入口」+「手动添加命令/笔记/文件/链接/脚本」+
  * 「其他插件通过 window.bzHome.register 主动注册」。
  *
@@ -20,6 +20,7 @@ import {
   type IconLink,
   isBzMainEntry,
   isEntryTargetKind,
+  isSelfOpenCommand,
   normalizeIconLink,
 } from './registry';
 import { Panel, type BadgeKind, type HeadStyle, type PanelNotice, type PanelRecent, type PanelTimelineItem, type QuickKind } from './panel';
@@ -27,6 +28,7 @@ import { HostManager, KIND_NAME, type HostKind } from './host/host';
 import { HomeView, homeViewType } from './host/view';
 import { PaperOverlay } from './paper-overlays';
 import { closeChangelogModal } from './changelog-modal';
+import { closeSupportModal } from './support-modal';
 import { SurfaceHost } from './surface/host';
 import type { IslandIdleSummary, IslandStyle } from './surface/view';
 import type {
@@ -42,7 +44,7 @@ import { hydrateHomeMem, normalizeHomePersist, snapshotHomeMem } from './workben
 import type { HomePersist } from './workbench/provider-home';
 import { cloneWorkbench, freshWorkbench, normalizeWorkbench } from './workbench/model';
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS } from './workbench/registry';
-import type { PageId, WorkbenchConfig, Domain, TriggerKey } from './workbench/types';
+import { PAID_DOMAINS, type PageId, type WorkbenchConfig, type Domain, type TriggerKey } from './workbench/types';
 import type { WorkbenchBridge } from './workbench/view';
 import {
   BZ_PLUGIN,
@@ -50,6 +52,7 @@ import {
   COMPANION_COLOR,
   companionOf,
   enableCompanion,
+  isCompanionComingSoon,
   isCompanionHealthy,
   readCompanionState,
   type CompanionState,
@@ -58,7 +61,7 @@ import {
 import { CompanionInstallModal } from './install-modal';
 import { initLocale, isLangPref, locale, onLocaleChange, t, type LangPref } from './i18n';
 import { hasRelease } from './releases';
-import { showAnnouncement } from './announcement';
+import { closeAnnouncement, showAnnouncement } from './announcement';
 import {
   REPO_URL,
   RELEASES_URL,
@@ -289,7 +292,7 @@ export default class BzHomePlugin extends Plugin {
   activeId = 'main';
   private data: PluginData = {};
   private companionStates = new Map<string, CompanionState>();
-  /** bz 本体的落位状态：16 条内置域入口共用这一份 */
+  /** bz 本体的落位状态：20 条内置域入口共用这一份 */
   private bzState: CompanionState | null = null;
   /** 正在走「启用并打开」的入口 id：入口行显示「启用中…」并防连点 */
   private enabling = new Set<string>();
@@ -299,6 +302,7 @@ export default class BzHomePlugin extends Plugin {
   private bootTimers: number[] = [];
   /** 公告：同一会话只检查一次（用户打开浮窗 / 设置层时触发，不在 onload 定时弹） */
   private announcementChecked = false;
+  private announcementSurfaceOpened = false;
   /** 卸载标记：布局就绪等外部回调可能在卸载后才到 */
   private unloaded = false;
   /** 时间线：与 bz 内容首页同源的动态采集（各域数据现算，后台按域汇入） */
@@ -440,6 +444,8 @@ export default class BzHomePlugin extends Plugin {
     const refreshAboutPages = (): void => this.refreshAboutPages();
     this.register(onBzrDataChange(() => {
       refreshAboutPages();
+      /* 在线数据晚于首屏到达：用户已经开过浮窗 / 设置层时补一次公告检查 */
+      this.recheckAnnouncementAfterData();
     }));
     this.register(onPatronsChange(() => refreshAboutPages()));
     /* 延迟动作统一登记：卸载时能撤，回调里也要认 unloaded */
@@ -573,16 +579,28 @@ export default class BzHomePlugin extends Plugin {
   /**
    * 公告：用户打开工作台浮窗 / 设置层时触发，同一会话只检查一次。
    * 不在 onload / 定时器里弹；时间窗 / 插件 / 档位 / 语言过滤在 resolveAnnouncement 里做。
+   * 在线数据还没到时先不锁会话，等 onBzrDataChange 补一次。
    */
   checkAnnouncementOnSurface(): void {
     if (this.unloaded || this.announcementChecked) return;
-    this.announcementChecked = true;
-    void this.runAnnouncementCheck();
+    this.announcementSurfaceOpened = true;
+    this.tryAnnouncementCheck();
   }
 
-  private async runAnnouncementCheck(): Promise<void> {
+  /** 在线数据到达后的补查：只在用户已经打开过浮窗 / 设置层之后才弹 */
+  private recheckAnnouncementAfterData(): void {
+    if (this.unloaded || this.announcementChecked || !this.announcementSurfaceOpened) return;
+    this.tryAnnouncementCheck();
+  }
+
+  private tryAnnouncementCheck(): void {
     const parsed = currentBzrData().announcement;
     if (!parsed) return;
+    this.announcementChecked = true;
+    void this.runAnnouncementCheck(parsed);
+  }
+
+  private async runAnnouncementCheck(parsed: NonNullable<ReturnType<typeof currentBzrData>['announcement']>): Promise<void> {
     const tier = await this.announcementTier();
     if (this.unloaded) return;
     const resolved = resolveAnnouncement(parsed, {
@@ -611,12 +629,12 @@ export default class BzHomePlugin extends Plugin {
     });
   }
 
-  /** bz-home 档位：四域全 free → basic；任一域 pro → pro；任一域 patron → sponsor；拿不到算 basic */
+  /** bz-home 档位：付费域全 free → basic；任一域 pro → pro；赞助人 → sponsor；拿不到算 basic */
   private async announcementTier(): Promise<AnnouncementTier> {
     try {
       const ent = await loadEntitlement(this.app);
       if (ent.patron) return 'sponsor';
-      if (ent.reader === 'pro' || ent.review === 'pro' || ent.bill === 'pro' || ent.sync === 'pro') return 'pro';
+      if (PAID_DOMAINS.some((domain) => ent[domain] === 'pro')) return 'pro';
       return 'basic';
     } catch {
       return 'basic';
@@ -724,6 +742,8 @@ export default class BzHomePlugin extends Plugin {
   onunload(): void {
     this.unloaded = true;
     closeChangelogModal();
+    closeSupportModal();
+    closeAnnouncement();
     for (const id of this.bootTimers) window.clearTimeout(id);
     this.bootTimers = [];
     if (this.motionQuery) {
@@ -926,8 +946,10 @@ export default class BzHomePlugin extends Plugin {
 
   /* ---------------- 图标自定义链接 ---------------- */
 
+  /** 读取图标自定义链接；指向本插件「打开主面板」的脏数据一律当没有链接 */
   getIconLink(copyId: string): IconLink | undefined {
-    return this.getCopyData(copyId).iconLink;
+    const link = this.getCopyData(copyId).iconLink;
+    return this.isSelfOpenLink(link) ? undefined : link;
   }
 
   /**
@@ -937,7 +959,7 @@ export default class BzHomePlugin extends Plugin {
    */
   isSelfOpenLink(link: IconLink | undefined): boolean {
     if (!link || link.target.kind !== 'command') return false;
-    return (link.target.command || '').trim() === `${this.manifest.id}:open`;
+    return isSelfOpenCommand(link.target.command, this.manifest.id);
   }
 
   /** 写入 / 清空图标自定义链接；null 或 undefined 恢复为打开入口面板 */
@@ -1302,7 +1324,7 @@ export default class BzHomePlugin extends Plugin {
         if (!spec) return 'ok';
         const state = domain === 'bz' ? this.bzState : this.companionStates.get(spec.id);
         if (!state) return 'ok';
-        if (!isCompanionHealthy(state)) return 'missing';
+        if (!isCompanionHealthy(state)) return isCompanionComingSoon(state, spec) ? 'soon' : 'missing';
         return state.enabled ? 'ok' : 'disabled';
       },
       openInstallGuide: (domain, opts) => {
@@ -2029,9 +2051,9 @@ export default class BzHomePlugin extends Plugin {
     }).open();
   }
 
-  /* ---------------- 内置三个配套插件 ---------------- */
+  /* ---------------- 内置四个配套插件 ---------------- */
 
-  /** 三条内置入口：名字 / 图标 / 命令固定，状态异步补上（先渲染，读完再灰） */
+  /** 四条内置入口：名字 / 图标 / 命令固定，状态异步补上（先渲染，读完再灰） */
   private registerCompanions(): void {
     COMPANIONS.forEach((spec) => {
       this.registry.register({
@@ -2047,7 +2069,7 @@ export default class BzHomePlugin extends Plugin {
     });
   }
 
-  /** BZ 本体 16 个内容首页入口：不看装没装，固定占位；没装时行尾标「未安装」 */
+  /** BZ 本体 20 个内容首页入口：不看装没装，固定占位；没装时行尾标「未安装」 */
   private registerBzDomains(): void {
     Object.entries(KNOWN_ENTRIES).forEach(([id, known]) => {
       this.registry.register({
@@ -2064,20 +2086,21 @@ export default class BzHomePlugin extends Plugin {
     });
   }
 
-  /** 是不是 bz 本体的那 16 条内置域入口（手动入口/外部注册同 id 不算） */
+  /** 是不是 bz 本体的那 20 条内置域入口（手动入口/外部注册同 id 不算） */
   private isBzDomainEntry(entry: BzHomeEntry): boolean {
     return entry.owner === 'bz' && !!knownOf(entry.id);
   }
 
   /**
-   * 设置页「入口」用：BZ 内置入口当前状态（含 3 个配套插件与 bz 本体 16 个功能）。
+   * 设置页「入口」用：BZ 内置入口当前状态（含 4 个配套插件与 bz 本体 20 个功能）。
    * 非 BZ 内置入口或状态尚未刷新时返回 null，按普通入口显示。
    */
-  bzEntryStatus(entry: BzHomeEntry): 'missing' | 'disabled' | 'ready' | null {
-    if (companionOf(entry.id)) {
+  bzEntryStatus(entry: BzHomeEntry): 'missing' | 'disabled' | 'ready' | 'soon' | null {
+    const companion = companionOf(entry.id);
+    if (companion) {
       const state = this.companionStates.get(entry.id);
       if (!state) return null;
-      if (!isCompanionHealthy(state)) return 'missing';
+      if (!isCompanionHealthy(state)) return isCompanionComingSoon(state, companion) ? 'soon' : 'missing';
       return state.enabled ? 'ready' : 'disabled';
     }
     if (this.isBzDomainEntry(entry)) {
@@ -2094,7 +2117,7 @@ export default class BzHomePlugin extends Plugin {
     if (spec) {
       const state = this.companionStates.get(entry.id);
       if (!state) return t(spec.desc);
-      if (!isCompanionHealthy(state)) return t('未安装');
+      if (!isCompanionHealthy(state)) return isCompanionComingSoon(state, spec) ? t('即将上线') : t('未安装');
       if (!state.enabled) return t('未启用');
       return t(spec.desc);
     }
@@ -2120,10 +2143,11 @@ export default class BzHomePlugin extends Plugin {
 
   /** 徽章状态色：未安装琥珀 / 未启用灰 / 自定义入口失效灰；其余内容入口不着色 */
   private badgeKind(entry: BzHomeEntry): BadgeKind {
-    if (companionOf(entry.id)) {
+    const companion = companionOf(entry.id);
+    if (companion) {
       const state = this.companionStates.get(entry.id);
       if (!state) return undefined;
-      if (!isCompanionHealthy(state)) return 'warn';
+      if (!isCompanionHealthy(state)) return isCompanionComingSoon(state, companion) ? undefined : 'warn';
       if (!state.enabled) return 'off';
       // 配套入口只有 run 回调、没有命令 target，状态健康启用就是可用，不能再查 targetAlive
       return undefined;
@@ -2685,6 +2709,10 @@ export default class BzHomePlugin extends Plugin {
       else new Notice(t('{name} 已就绪，现在可以直接点卡片', { name: spec.name }));
       return;
     }
+    if (isCompanionComingSoon(state, spec)) {
+      new Notice(t('{name} 即将上线，敬请期待', { name: spec.name }));
+      return;
+    }
     if (!isCompanionHealthy(state)) {
       new CompanionInstallModal({
         app: this.app,
@@ -2731,6 +2759,10 @@ export default class BzHomePlugin extends Plugin {
       state = { id: spec.id, dir: '', installed: false, version: '', enabled: false, broken: false };
     }
     if (!isCompanionHealthy(state)) {
+      if (isCompanionComingSoon(state, spec)) {
+        new Notice(t('{name} 即将上线，敬请期待', { name: spec.name }));
+        return;
+      }
       this.hideForLaunch();
       new CompanionInstallModal({
         app: this.app,

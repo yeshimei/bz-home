@@ -990,13 +990,7 @@ export class HostManager {
     dock.style.setProperty('--bz-dock-item', `${size}px`);
 
     items.innerHTML = '';
-    /* 放不下时末尾还会多一个「+N」按钮，先把它的宽度留出来再算能放几个 */
-    let visible = Math.min(limit, fit);
-    if (entries.length > visible) {
-      const withMore = Math.max(1, Math.floor((maxWidth - fixed - 26 + 4) / (size + 4)));
-      visible = Math.max(1, Math.min(limit, withMore));
-    }
-    const shown = entries.slice(0, visible);
+    const shown = entries.slice(0, Math.min(limit, fit));
     for (const e of shown) {
       const btn = createEl('button');
       btn.type = 'button';
@@ -1018,23 +1012,6 @@ export class HostManager {
       });
       this.bindIconSort(btn, items, 'x', () => this.commitDockOrder());
       items.appendChild(btn);
-    }
-    /* 放不下的入口给一个「+N」提示，点开完整面板查看，别让人以为入口丢了 */
-    const more = entries.length - shown.length;
-    if (more > 0) {
-      const hint = createEl('button');
-      hint.type = 'button';
-      hint.className = 'bzhm-host-bottom-more';
-      hint.textContent = `+${more}`;
-      const label = t('还有 {n} 个入口，点开看全部', { n: more });
-      hint.setAttribute('aria-label', label);
-      hint.dataset.tip = label;
-      hint.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (!this.clickAllowed()) return;
-        this.togglePop('bottom');
-      });
-      items.appendChild(hint);
     }
   }
 
@@ -1373,8 +1350,7 @@ export class HostManager {
   /** 触发物点击：默认打开本副本入口面板；改成命令 / 资源 / bz 功能后执行该目标 */
   private triggerAction(kind: HostKind): void {
     if (!this.clickAllowed()) return;
-    const rawLink = this.plugin.getIconLink(this.copyId);
-    const link = rawLink && !this.plugin.isSelfOpenLink(rawLink) ? rawLink : undefined;
+    const link = this.plugin.getIconLink(this.copyId);
     if (!link) {
       // 入口行为：mode=page 时弹层只显示指定页；mode=float 保持旧的并排页
       const trigger = this.plugin.workbenchTrigger(this.copyId, kind);
@@ -1513,8 +1489,7 @@ export class HostManager {
   /** 触发物的标题 / 图标：改了图标链接或副本名都要重刷（多份副本靠标题名区分） */
   refreshIconTrigger(): void {
     const data = this.plugin.getCopyData(this.copyId);
-    const rawLink = this.plugin.getIconLink(this.copyId);
-    const link = rawLink && !this.plugin.isSelfOpenLink(rawLink) ? rawLink : undefined;
+    const link = this.plugin.getIconLink(this.copyId);
     const resolved = link ? this.plugin.resolveIconLink(link) : null;
     const title = resolved?.name || t('入口 · {name}', { name: this.plugin.copyName(this.copyId) });
     const copyIcon = String(data.icon || '').trim();
@@ -1725,7 +1700,7 @@ export class HostManager {
     this.escHandler = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       // 多副本各管各的：Esc 只关当前活动（最近点过）的那份，不能一下把所有副本全关了
-      const activeId = (this.plugin as unknown as { activeId?: string }).activeId;
+      const activeId = this.plugin.activeId;
       if (typeof activeId === 'string' && activeId && activeId !== this.copyId) return;
       const root = this.panel.get();
       if (!root) return;

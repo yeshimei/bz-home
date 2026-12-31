@@ -39,16 +39,18 @@ import {
   widgetSettingsOf,
 } from './model';
 import { DOMAIN_LABEL, KNOWN_WIDGET_IDS, galleryWidgets, widgetDef } from './registry';
+import { presetIconHtml, presetTagsHtml, presetVisual } from './preset-visual';
 import { widgetStatusOf } from './status';
 import { LOCK_PLUGIN_NAME, isWidgetLocked } from './entitlement';
 import type { WorkbenchService } from './service';
-import { ALL_DOMAINS } from './service';
+import { DOMAIN_ORDER } from './service';
 import { DOMAIN_CHANGE_EVENT } from './links';
-import { setHtml } from '../ui/dom';
+import { setHtml, ownerDocumentOf } from '../ui/dom';
 import { t } from '../i18n';
 
 /** 组件所属域对应配套插件的落位状态；home 域恒为 ok */
-export type CompanionStatus = 'ok' | 'disabled' | 'missing';
+/** 配套插件落位状态；'soon' = 该插件还没发布（如 bz sync），只标「即将上线」不给安装入口 */
+export type CompanionStatus = 'ok' | 'disabled' | 'missing' | 'soon';
 
 export interface WorkbenchBridge {
   /** 当前归一化后的副本工作台配置 */
@@ -96,6 +98,10 @@ const MENU_ITEMS: Array<{ act: MenuAct; label: string; danger?: boolean; sep?: b
   { act: 'remove', label: '移除', danger: true, sep: true },
 ];
 
+function parseCompanionState(raw: string | undefined): Exclude<CompanionStatus, 'ok'> {
+  return raw === 'disabled' ? 'disabled' : raw === 'soon' ? 'soon' : 'missing';
+}
+
 function escapeHtml(s: string | number | boolean): string {
   return String(s)
     .replace(/&/g, '&amp;')
@@ -138,9 +144,16 @@ function lockHtml(def: WorkbenchWidgetDef): string {
     </div>`;
 }
 
-/** 缺插件 / 已装未启用：不挂假数据，直接给可点的引导状态 */
+/** 缺插件 / 已装未启用：不挂假数据，直接给可点的引导状态；未发布的插件只标「即将上线」 */
 function needHtml(def: WorkbenchWidgetDef, status: Exclude<CompanionStatus, 'ok'>): string {
   const name = domainPluginName(def.domain) || '对应插件';
+  if (status === 'soon') {
+    return `<div class="bzhm-wb-need bzhm-wb-need--soon" data-wb-need="${escapeHtml(def.domain)}" data-wb-need-state="soon" role="group">
+      <span class="bzhm-wb-need-ic" aria-hidden="true">${NEED_SVG}</span>
+      <div class="bzhm-wb-need-t">${escapeHtml(name)} 即将上线</div>
+      <div class="bzhm-wb-need-s">发布后即可联动</div>
+    </div>`;
+  }
   const missing = status === 'missing';
   return `<div class="bzhm-wb-need" data-wb-need="${escapeHtml(def.domain)}" data-wb-need-state="${status}" role="group">
       <span class="bzhm-wb-need-ic" aria-hidden="true">${NEED_SVG}</span>
@@ -174,8 +187,10 @@ function errorHtml(domain: Domain, message: string): string {
 function plugChipHtml(domain: Domain, status: Exclude<CompanionStatus, 'ok'>): string {
   const name = domainPluginName(domain) || '对应插件';
   const missing = status === 'missing';
-  return `<button type="button" class="bzhm-wb-plug${missing ? ' is-missing' : ' is-disabled'}" data-wb-plug="${escapeHtml(domain)}" data-wb-plug-state="${status}">
-      <i class="bzhm-wb-pdot" aria-hidden="true"></i><span>${escapeHtml(name)}</span><em>${missing ? '未安装 · 去安装' : '未启用 · 去启用'}</em>
+  const cls = status === 'soon' ? ' is-soon' : missing ? ' is-missing' : ' is-disabled';
+  const state = status === 'soon' ? '即将上线' : missing ? '未安装 · 去安装' : '未启用 · 去启用';
+  return `<button type="button" class="bzhm-wb-plug${cls}" data-wb-plug="${escapeHtml(domain)}" data-wb-plug-state="${status}">
+      <i class="bzhm-wb-pdot" aria-hidden="true"></i><span>${escapeHtml(name)}</span><em>${state}</em>
     </button>`;
 }
 
@@ -188,9 +203,8 @@ export class WorkbenchView {
   private data: WorkbenchData;
 
   private root: HTMLElement | null = null;
-  /** 跟随根元素所在的窗口（主窗或独立弹出窗口），全局事件不写死主窗口的 document */
   private get doc(): Document {
-    return this.root?.ownerDocument ?? document;
+    return ownerDocumentOf(this.root);
   }
 
 
@@ -291,7 +305,7 @@ export class WorkbenchView {
     this.unsub = this.bridge.service.subscribe((data, changed) => {
       this.data = data;
       /* 只重挂数据真正变了的域；整表刷新（changed 含全部域）才全量重挂 */
-      if (changed && changed.length > 0 && changed.length < ALL_DOMAINS.length) this.remountDomains(changed);
+      if (changed && changed.length > 0 && changed.length < DOMAIN_ORDER.length) this.remountDomains(changed);
       else this.remountAll();
       if (this.pickerLayer) this.renderPicker();
     });
@@ -490,25 +504,36 @@ export class WorkbenchView {
     return LAYOUT_PRESETS.find((p) => p.items.map((x) => x.id).join(',') === sig)?.id ?? '';
   }
 
-  /** 9 套内置方案的卡片网格；脚注按当前插件状态写清「未安装 / 未启用」 */
+  /** 9 套内置方案的图标徽章卡（设置方案墙同款）；脚注按当前插件状态写清「未安装 / 未启用」 */
   private presetCardsHtml(activeId = ''): string {
-    const badText = (d: Domain): string => `${domainPluginName(d)} ${this.statusOf(d) === 'missing' ? '未安装' : '未启用'}`;
-    return LAYOUT_PRESETS.map((p) => {
+    const badText = (d: Domain): string => {
+      const st = this.statusOf(d);
+      return `${domainPluginName(d)} ${st === 'soon' ? '即将上线' : st === 'missing' ? '未安装' : '未启用'}`;
+    };
+    return LAYOUT_PRESETS.map((p, index) => {
       const domains = new Set<Domain>();
       for (const it of p.items) {
         const def = widgetDef(it.id);
-        if (def && def.domain !== 'home') domains.add(def.domain);
+        if (def) domains.add(def.domain);
       }
       const bad = Array.from(domains).filter((d) => this.statusOf(d) !== 'ok').map(badText);
       const on = p.id === activeId;
-      const foot = bad.length
+      const num = String(index + 1).padStart(2, '0');
+      const tone = presetVisual(p.id).tone;
+      const meta = on
+        ? `<span class="bzhm-wb-pcur">${escapeHtml('当前')}</span>`
+        : p.isNew
+          ? `<span class="bzhm-wb-preset-new">${escapeHtml('新增')}</span>`
+          : `<span class="bzhm-wb-pnum">${num}</span>`;
+      const status = bad.length
         ? `<span class="bzhm-wb-preset-need">${escapeHtml(bad.join(' · '))}</span>`
-        : '<span class="bzhm-wb-preset-ready">开箱可用</span>';
-      const tag = p.isNew ? '<span class="bzhm-wb-preset-new">新增</span>' : '';
-      return `<button type="button" class="bzhm-wb-preset-card${on ? ' is-on' : ''}" data-wb-start="${escapeHtml(p.id)}" aria-pressed="${on}">
-        <span class="bzhm-wb-preset-t">${escapeHtml(p.name)}${tag}</span>
-        <span class="bzhm-wb-preset-d">${escapeHtml(p.desc)}</span>
-        <span class="bzhm-wb-preset-ft">${foot}<span class="bzhm-wb-preset-n">${p.items.length} 张</span></span>
+        : `<span class="bzhm-wb-preset-ready">${escapeHtml('开箱可用')}</span>`;
+      return `<button type="button" class="bzhm-wb-preset bzhm-wb-preset-card bzhm-wb-pcard bzhm-wb-pcard--view${on ? ' is-on' : ''}" data-wb-start="${escapeHtml(p.id)}" aria-pressed="${on}" style="--pc:${tone}">
+        <span class="bzhm-wb-ptop"><span class="bzhm-wb-pic">${presetIconHtml(p.id)}</span><span class="bzhm-wb-pright">${meta}</span></span>
+        <span class="bzhm-wb-pname">${escapeHtml(p.name)}</span>
+        <span class="bzhm-wb-pdesc">${escapeHtml(p.desc)}</span>
+        <span class="bzhm-wb-preset-status">${status}</span>
+        <span class="bzhm-wb-pft"><span class="bzhm-wb-ptags">${presetTagsHtml(domains)}</span><span class="bzhm-wb-pn">${p.items.length} 张</span></span>
       </button>`;
     }).join('');
   }
@@ -521,7 +546,7 @@ export class WorkbenchView {
         <div class="bzhm-wb-onboard-s">${escapeHtml('按你的日常挑一套内置方案，之后随时可以切换或自己增删组件')}</div>
       </div>
       ${this.onboardingStripHtml()}
-      <div class="bzhm-wb-preset-grid">${this.presetCardsHtml()}</div>
+      <div class="bzhm-wb-pgrid">${this.presetCardsHtml()}</div>
       <div class="bzhm-wb-onboard-ft">
         <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wb-start="starter">${escapeHtml('用「起步」方案开始')}</button>
         <button type="button" class="bzhm-wb-btn" data-wb-scratch>${escapeHtml('自己挑组件')}</button>
@@ -536,7 +561,7 @@ export class WorkbenchView {
       <div class="bzhm-wb-empty-t">${escapeHtml('工作台是空的')}</div>
       <div class="bzhm-wb-empty-s">${escapeHtml('挑一套内置方案快速开始，或从组件库自己搭')}</div>
       ${this.onboardingStripHtml()}
-      <div class="bzhm-wb-empty-presets"><div class="bzhm-wb-preset-grid">${this.presetCardsHtml()}</div></div>
+      <div class="bzhm-wb-empty-presets"><div class="bzhm-wb-pgrid">${this.presetCardsHtml()}</div></div>
       <div class="bzhm-wb-empty-ft">
         <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wb-start="starter">${escapeHtml('用「起步」方案开始')}</button>
         <button type="button" class="bzhm-wb-btn" data-pick-open>${escapeHtml('从组件库添加')}</button>
@@ -551,11 +576,16 @@ export class WorkbenchView {
     const title = preset ? `这套「${preset.name}」还差插件` : '这套布局还差插件';
     const rows = domains.map((d) => {
       const name = domainPluginName(d.domain) || '对应插件';
+      const soon = d.status === 'soon';
       const missing = d.status === 'missing';
+      const dot = soon ? ' is-soon' : missing ? ' is-missing' : ' is-off';
+      const state = soon ? '即将上线' : missing ? '未安装' : '未启用';
+      const btn = soon ? ''
+        : `<button type="button" class="bzhm-wb-need-btn" data-wb-plug="${escapeHtml(d.domain)}" data-wb-plug-state="${d.status}">${missing ? '安装' : '启用'}</button>`;
       return `<div class="bzhm-wb-blocked-row">
-        <i class="bzhm-wb-pdot${missing ? ' is-missing' : ' is-off'}" aria-hidden="true"></i>
-        <b>${escapeHtml(name)}</b><em>${missing ? '未安装' : '未启用'}</em>
-        <button type="button" class="bzhm-wb-need-btn" data-wb-plug="${escapeHtml(d.domain)}" data-wb-plug-state="${d.status}">${missing ? '安装' : '启用'}</button>
+        <i class="bzhm-wb-pdot${dot}" aria-hidden="true"></i>
+        <b>${escapeHtml(name)}</b><em>${state}</em>
+        ${btn}
       </div>`;
     }).join('');
     return `<div class="bzhm-wb-blocked">
@@ -986,8 +1016,9 @@ export class WorkbenchView {
     });
     this.doc.addEventListener('pointerdown', this.menuDocDown, true);
     this.doc.addEventListener('keydown', this.menuDocKey, true);
-    window.addEventListener('resize', this.menuWinChange);
-    window.addEventListener('blur', this.menuWinChange);
+    const win = this.doc.defaultView ?? window;
+    win.addEventListener('resize', this.menuWinChange);
+    win.addEventListener('blur', this.menuWinChange);
     const first = menu.querySelector<HTMLButtonElement>('.bzhm-wb-menu-item:not(:disabled)');
     first?.focus({ preventScroll: true });
   }
@@ -1004,14 +1035,15 @@ export class WorkbenchView {
   private closeCardMenu(restoreFocus = true): void {
     const menu = this.menuEl;
     if (!menu) return;
-    /* 菜单挂在哪份 document 上就从哪份摘监听 */
+    /* 菜单挂在哪份 document / 窗口上就从哪份摘监听 */
     const doc = menu.ownerDocument || this.doc;
+    const win = doc.defaultView ?? window;
     menu.remove();
     this.menuEl = null;
     doc.removeEventListener('pointerdown', this.menuDocDown, true);
     doc.removeEventListener('keydown', this.menuDocKey, true);
-    window.removeEventListener('resize', this.menuWinChange);
-    window.removeEventListener('blur', this.menuWinChange);
+    win.removeEventListener('resize', this.menuWinChange);
+    win.removeEventListener('blur', this.menuWinChange);
     const trig = this.menuReturn;
     this.menuReturn = null;
     this.menuCard = null;
@@ -1359,7 +1391,7 @@ export class WorkbenchView {
       if (domain === 'all' || domain === 'home') return '';
       const st = this.statusOf(domain as Domain);
       if (st === 'ok') return '';
-      const label = st === 'missing' ? (short ? '未装' : '未安装') : '未启用';
+      const label = st === 'missing' ? (short ? '未装' : '未安装') : st === 'soon' ? '即将上线' : '未启用';
       return `<i class="bzhm-wb-pick-st is-${st}">${label}</i>`;
     };
     const tabs: Array<{ key: string; label: string; count: number }> = [
@@ -1603,7 +1635,14 @@ export class WorkbenchView {
     this.closePicker();
     this.closeExpand();
     const name = domainPluginName(domain) || '对应插件';
-    const copy = kind === 'missing'
+    const copy = kind === 'soon'
+      ? {
+        title: `${name} 即将上线`,
+        desc: `${name} 还在发布前的最后准备，上线后这里就能一键安装并与卡片联动。`,
+        act: '',
+        ready: false,
+      }
+      : kind === 'missing'
       ? {
         title: `安装 ${name}`,
         desc: `${name} 还没安装。装好并启用后，这张卡就能和 ${name} 的数据实时联动。`,
@@ -1634,8 +1673,8 @@ export class WorkbenchView {
         </header>
         <p class="bzhm-wb-guide-desc">${escapeHtml(copy.desc)}</p>
         <footer class="bzhm-wb-guide-ft">
-          <button type="button" class="bzhm-wb-btn" data-wb-guide-close>${escapeHtml('稍后')}</button>
-          <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wb-guide-go>${escapeHtml(copy.act)}</button>
+          <button type="button" class="bzhm-wb-btn" data-wb-guide-close>${escapeHtml(copy.act ? '稍后' : '知道了')}</button>
+          ${copy.act ? `<button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wb-guide-go>${escapeHtml(copy.act)}</button>` : ''}
         </footer>
       </div>`);
     this.doc.body.appendChild(layer);
@@ -1670,7 +1709,7 @@ export class WorkbenchView {
           <b class="bzhm-wb-presets-title" id="bzhm-wb-presets-title">${escapeHtml('切换布局方案')}</b>
           <button type="button" class="bzhm-wb-x" data-wb-presets-close><span class="bzhm-wb-sr-only">关闭</span>×</button>
         </header>
-        <div class="bzhm-wb-presets-body"><div class="bzhm-wb-preset-grid">${this.presetCardsHtml(this.activePresetId())}</div></div>
+        <div class="bzhm-wb-presets-body"><div class="bzhm-wb-pgrid">${this.presetCardsHtml(this.activePresetId())}</div></div>
       </div>`);
     this.doc.body.appendChild(layer);
     this.presetsLayer = layer;
@@ -1736,7 +1775,7 @@ export class WorkbenchView {
       if (domain) {
         e.preventDefault();
         e.stopPropagation();
-        this.openGuide(domain, plug.dataset.wbPlugState === 'disabled' ? 'disabled' : 'missing');
+        this.openGuide(domain, parseCompanionState(plug.dataset.wbPlugState));
       }
       return;
     }
@@ -1746,7 +1785,7 @@ export class WorkbenchView {
       if (domain) {
         e.preventDefault();
         e.stopPropagation();
-        this.openGuide(domain, need.dataset.wbNeedState === 'disabled' ? 'disabled' : 'missing');
+        this.openGuide(domain, parseCompanionState(need.dataset.wbNeedState));
       }
       return;
     }

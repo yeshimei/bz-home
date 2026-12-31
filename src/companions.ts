@@ -1,5 +1,6 @@
 /**
- * 内置入口：三个已上架的配套插件（bz reader / bz review / bz bill）。
+ * 内置入口：配套插件（bz reader / bz review / bz bill 已上架；bz sync 尚未发布，
+ * 没装时只标「即将上线」，不走安装引导）。
  *
  * Home 不渲染它们的任何内容，只做两件事：
  *  1. 读本机状态（装没装、启用没启用）→ 入口行的灰化与行尾灰字；
@@ -31,6 +32,8 @@ export interface CompanionSpec {
   repoSlug: string;
   /** 码云镜像（备用通道） */
   giteeSlug: string;
+  /** 尚未正式发布：没装时不走安装引导，界面标「即将上线」（已装照常使用） */
+  comingSoon?: boolean;
 }
 
 /** 顺序有含义：reader → review 有真实依赖（复习的卡来自阅读的划线），bill 独立，sync 是新加入的第六个插件 */
@@ -74,6 +77,7 @@ export const COMPANIONS: readonly CompanionSpec[] = [
     command: 'bz-sync:open-center',
     repoSlug: 'yeshimei/bz-sync',
     giteeSlug: 'ntbl/bz-sync',
+    comingSoon: true,
   },
 ];
 
@@ -91,7 +95,7 @@ export const COMPANION_COLOR: Record<string, string> = {
 };
 
 /**
- * bz 本体（16 个内容首页入口所在的主插件）。
+ * bz 本体（20 个内容首页入口所在的主插件）。
  * 复用同一套状态读取 / 下载安装 / 启用链路；打开时按用户点的那一条执行对应域命令，
  * 所以 command 不在这里固定。
  */
@@ -273,10 +277,15 @@ export function isCompanionHealthy(state: CompanionState): boolean {
   return state.installed && !state.broken;
 }
 
-/** 入口行尾的灰字（未装时提示安装；已装未启用时提示启用） */
+/** 还没发布的配套插件，且本机没装好：标「即将上线」，不引导安装 */
+export function isCompanionComingSoon(state: CompanionState | null | undefined, spec: CompanionSpec): boolean {
+  return spec.comingSoon === true && (!state || !isCompanionHealthy(state));
+}
+
+/** 入口行尾的灰字（未装时提示安装；已装未启用时提示启用；未发布的标即将上线） */
 export function companionBadge(state: CompanionState | null | undefined, spec: CompanionSpec): string {
   if (!state) return t(spec.desc);
-  if (!isCompanionHealthy(state)) return t('未安装 · 点击安装');
+  if (!isCompanionHealthy(state)) return spec.comingSoon ? t('即将上线') : t('未安装 · 点击安装');
   if (!state.enabled) return t('已安装 · 点击启用');
   return t(spec.desc);
 }
