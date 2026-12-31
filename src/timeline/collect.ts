@@ -23,7 +23,7 @@ export interface TimelineDomainEvent {
 
 export const TIMELINE_DOMAINS = [
   'diary', 'memo', 'belongings', 'cinema', 'bookshelf', 'gameshelf',
-  'clipping', 'favorites', 'knowledge', 'review', 'pomodoro', 'people',
+  'clipping', 'favorites', 'knowledge', 'review', 'pomodoro', 'people', 'sync',
 ] as const;
 
 export type TimelineDomain = (typeof TIMELINE_DOMAINS)[number];
@@ -42,6 +42,7 @@ export const DOMAIN_META: Record<string, { name: string; color: string }> = {
   review: { name: '复习', color: '#6E56CF' },
   pomodoro: { name: '番茄钟', color: '#e5534b' },
   people: { name: '脸谱', color: '#a33d2a' },
+  sync: { name: '同步', color: '#2E7D8C' },
 };
 
 const DAY_MS = 86400000;
@@ -201,6 +202,11 @@ const COPY = {
     `给${itemName(name)}记了一笔${excerpt ? `：${excerpt}` : ''}`,
     `Noted ${itemName(name)}${excerpt ? `: ${excerpt}` : ''}`,
   ),
+  syncOk: (files: number): string => pick(
+    `同步了 ${files} 个文件`,
+    `Synced ${files} ${files === 1 ? 'file' : 'files'}`,
+  ),
+  syncFail: (): string => pick('同步失败', 'Sync failed'),
 };
 
 /* ---------- 读盘与路径 ---------- */
@@ -913,6 +919,38 @@ async function collectReview(ctx: Ctx): Promise<TimelineDomainEvent[]> {
   return out;
 }
 
+/* ---------- 同步（bz-sync，走 syncApi 快照，缺门面回落空） ---------- */
+
+interface SyncRecentEntry {
+  at?: unknown;
+  ok?: unknown;
+  files?: unknown;
+}
+
+async function collectSync(ctx: Ctx): Promise<TimelineDomainEvent[]> {
+  const out: TimelineDomainEvent[] = [];
+  const instance = internals(ctx.app)?.plugins?.plugins?.['bz-sync'] as Record<string, unknown> | undefined;
+  const api = instance?.syncApi as { snapshot?: () => Promise<{ ok?: boolean; data?: unknown }> } | undefined;
+  if (!api || typeof api.snapshot !== 'function') return out;
+  let res: { ok?: boolean; data?: unknown };
+  try {
+    res = await api.snapshot();
+  } catch {
+    return out;
+  }
+  if (!res || res.ok !== true) return out;
+  const data = res.data && typeof res.data === 'object' ? res.data as Record<string, unknown> : {};
+  const recent = Array.isArray(data.recent) ? data.recent as SyncRecentEntry[] : [];
+  for (const it of recent) {
+    const ts = parseWhen(it.at);
+    if (ts === null) continue;
+    const ok = it.ok === true;
+    const files = Math.max(0, Math.round(num(it.files)));
+    push(ctx, out, 'sync', ts, ok ? COPY.syncOk(files) : COPY.syncFail());
+  }
+  return out;
+}
+
 /* ---------- 入口 ---------- */
 
 const COLLECTORS: Record<TimelineDomain, (ctx: Ctx) => Promise<TimelineDomainEvent[]>> = {
@@ -928,6 +966,7 @@ const COLLECTORS: Record<TimelineDomain, (ctx: Ctx) => Promise<TimelineDomainEve
   review: collectReview,
   pomodoro: collectPomodoro,
   people: collectPeople,
+  sync: collectSync,
 };
 
 /**

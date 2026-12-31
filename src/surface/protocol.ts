@@ -467,9 +467,9 @@ export const SURFACE_PROVIDER_EVENT = 'bz-surface:provider';
 export const SURFACE_REVOKED_EVENT = 'bz-surface:revoked';
 
 /** 保留域：名字与颜色只给 bz 自家域用，第三方不许占 */
-export const RESERVED_PROVIDER_IDS = ['bz-reader', 'bz-review', 'bz-bill', 'bz-home', 'bz-surface'];
+export const RESERVED_PROVIDER_IDS = ['bz-reader', 'bz-review', 'bz-bill', 'bz-sync', 'bz-home', 'bz-surface'];
 
-export const RESERVED_ACCENTS = ['#C9A46B', '#8a6a3a', '#7c5cd6', '#5f7f57'];
+export const RESERVED_ACCENTS = ['#C9A46B', '#8a6a3a', '#7c5cd6', '#5f7f57', '#2E7D8C'];
 
 /** 展示层用：这个颜色是不是 bz 自家保留色（大小写不敏感） */
 export function isReservedAccent(color: string): boolean {

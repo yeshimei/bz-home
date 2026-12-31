@@ -183,6 +183,37 @@ const MAP: Record<string, WidgetStatusFn> = {
     return { text: `预计月底 ${money(avg * b.totalDays)}`, tone: 'muted' };
   },
 
+  /* ---------------- 同步 ---------------- */
+  'sync-overview': (d): WidgetStatus | null => {
+    const s = d.sync;
+    if (s.status === 'missing') return { text: 'bz sync 未启用', tone: 'muted' };
+    if (s.status === 'error') return { text: '读取失败', tone: 'warn' };
+    if (s.status === 'empty') return { text: '还没同步', tone: 'muted' };
+    if (s.syncing) return { text: '同步中', tone: 'ok' };
+    if (s.paused) return { text: '已暂停', tone: 'muted' };
+    return s.online ? { text: '在线', tone: 'ok' } : { text: '离线', tone: 'warn' };
+  },
+  'sync-conflicts': (d): WidgetStatus | null => {
+    const n = d.sync.conflicts.count;
+    if (d.sync.status === 'ok') {
+      return n > 0 ? { text: `${n} 个冲突`, tone: 'warn' } : { text: '无冲突 ✓', tone: 'ok' };
+    }
+    return null;
+  },
+  'sync-devices': (d): WidgetStatus | null => {
+    const v = d.sync.devices;
+    if (d.sync.status !== 'ok') return null;
+    return { text: `${v.online}/${v.total} 台在线`, tone: v.online > 0 ? 'ok' : 'muted' };
+  },
+  'sync-records': (d): WidgetStatus | null => {
+    const n = d.sync.recent.length;
+    return n ? { text: `最近 ${n} 条`, tone: 'muted' } : { text: '还没有记录', tone: 'muted' };
+  },
+  'sync-storage': (d): WidgetStatus | null => {
+    if (d.sync.status !== 'ok') return null;
+    return { text: '已占空间', tone: 'muted' };
+  },
+
   /* ---------------- 首页 ---------------- */
   'home-pomodoro': (d): WidgetStatus | null => {
     const p = d.home.pomodoro;

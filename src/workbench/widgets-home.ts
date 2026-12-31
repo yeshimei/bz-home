@@ -17,6 +17,7 @@ const DOMAIN_VAR: Record<Domain, string> = {
   reader: 'var(--wb-c-reader)',
   review: 'var(--wb-c-review)',
   bill: 'var(--wb-c-bill)',
+  sync: 'var(--wb-c-sync)',
   home: 'var(--wb-c-home)',
   bz: 'var(--wb-c-bz)',
 };

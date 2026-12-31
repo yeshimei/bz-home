@@ -207,6 +207,42 @@ export function billLink(app: unknown): BillLinkApi | null {
   ) ? inst : null;
 }
 
+/* ---------------- bz-sync ---------------- */
+
+/** bz-sync 门面统一返回形状（与契约第 5 节对齐；旧版本缺方法时调用方安全降级） */
+export interface SyncApiResult<T = unknown> {
+  ok: boolean;
+  message?: string;
+  data?: T;
+}
+
+export interface SyncLinkApi extends DomainApiSurface {
+  snapshot?: () => Promise<SyncApiResult<unknown>>;
+  status?: () => Promise<SyncApiResult<unknown>>;
+  devices?: () => Promise<SyncApiResult<unknown>>;
+  conflicts?: () => Promise<SyncApiResult<unknown>>;
+  syncNow?: () => Promise<SyncApiResult<null>>;
+  pause?: () => Promise<SyncApiResult<null>>;
+  resume?: () => Promise<SyncApiResult<null>>;
+  openCenter?: () => Promise<SyncApiResult<null>>;
+  openSettings?: () => Promise<SyncApiResult<null>>;
+  openConflicts?: () => Promise<SyncApiResult<null>>;
+  openVersions?: (path?: string) => Promise<SyncApiResult<null>>;
+  openPatrons?: () => Promise<SyncApiResult<null>>;
+  openChangelog?: () => Promise<SyncApiResult<null>>;
+  backupNow?: () => Promise<SyncApiResult<unknown>>;
+  resolveConflict?: (id: string, choice: 'local' | 'remote' | 'merge') => Promise<SyncApiResult<null>>;
+  unpairDevice?: (id: string) => Promise<SyncApiResult<null>>;
+  licenseInfo?: () => Promise<SyncApiResult<unknown>>;
+}
+
+/** bz-sync 的 syncApi 挂在插件实例上；插件未装 / 版本旧 / 门面缺失一律返回 null，不抛错 */
+export function syncLink(app: unknown): SyncLinkApi | null {
+  const inst = pluginInstance<{ syncApi?: SyncLinkApi | null }>(app, 'bz-sync');
+  const api = inst?.syncApi;
+  return api && typeof api === 'object' ? api : null;
+}
+
 /* ---------------- 域数据变更广播 ---------------- */
 
 /** 与 bz / bz-reader / bz-review / bz-bill 约定的跨插件事件名 */
@@ -240,5 +276,6 @@ export function domainOfPlugin(plugin: string): Domain | null {
   if (plugin === 'bz-reader') return 'reader';
   if (plugin === 'bz-review') return 'review';
   if (plugin === 'bz-bill') return 'bill';
+  if (plugin === 'bz-sync') return 'sync';
   return null;
 }

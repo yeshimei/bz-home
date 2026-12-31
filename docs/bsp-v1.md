@@ -189,11 +189,11 @@ provider 只需要在 card 上写 `layout`，不需要知道 DOM。`hello` 返�
 
 ### 保留 id 与颜色
 
-- 保留 provider id：`bz-reader`、`bz-review`、`bz-bill`、`bz-home`、`bz-surface`
-- 保留域色：`#C9A46B`（reader）、`#7c5cd6`（review）、`#5f7f57`（bill）；旧 reader 色 `#8a6a3a` 仍保留兼容
+- 保留 provider id：`bz-reader`、`bz-review`、`bz-bill`、`bz-sync`、`bz-home`、`bz-surface`
+- 保留域色：`#C9A46B`（reader）、`#7c5cd6`（review）、`#5f7f57`（bill）、`#2E7D8C`（sync）；旧 reader 色 `#8a6a3a` 仍保留兼容
 
 第三方用保留 id / 颜色会被拒绝握手或收口掉颜色。`bz-surface` 与 `bz-home` 是宿主系统通道，
-任何第三方都不能 `hello`；`bz-reader` / `bz-review` / `bz-bill` 是自家域命名空间，
+任何第三方都不能 `hello`；`bz-reader` / `bz-review` / `bz-bill` / `bz-sync` 是自家域命名空间，
 默认放行但受设置页应用总开关控制，关掉后同样扣卡。
 id 规则：`^[a-z0-9][a-z0-9._-]{1,47}$`。
 

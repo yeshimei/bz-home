@@ -76,6 +76,7 @@ export const COMPANION_COLOR: Record<string, string> = {
   'bz-reader': '#8a6a3a',
   'bz-review': '#7c5cd6',
   'bz-bill': '#5f7f57',
+  'bz-sync': '#2E7D8C',
   bz: '#6e56cf',
 };
 

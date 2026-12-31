@@ -6,14 +6,15 @@ import type { Domain, PaidDomain, WorkbenchWidgetDef } from './types';
 import { READER_WIDGETS } from './widgets-reader';
 import { REVIEW_WIDGETS } from './widgets-review';
 import { BILL_WIDGETS } from './widgets-bill';
+import { SYNC_WIDGETS } from './widgets-sync';
 import { HOME_WIDGETS } from './widgets-home';
 import { BZ_WIDGETS } from './widgets-bz';
 import { WIDGET_STATUS } from './status';
 
-const DOMAIN_ORDER: Domain[] = ['reader', 'review', 'bill', 'home', 'bz'];
+const DOMAIN_ORDER: Domain[] = ['reader', 'review', 'bill', 'sync', 'home', 'bz'];
 
 /** 付费域组件：没检测到对应插件高级版 / 赞助人码时只显示带锁提示 */
-const PAID_DOMAINS: readonly Domain[] = ['reader', 'review', 'bill'];
+const PAID_DOMAINS: readonly Domain[] = ['reader', 'review', 'bill', 'sync'];
 
 function enrich(def: WorkbenchWidgetDef): WorkbenchWidgetDef {
   const status = def.status ?? WIDGET_STATUS[def.id];
@@ -26,6 +27,7 @@ export const ALL_WIDGETS: WorkbenchWidgetDef[] = [
   ...READER_WIDGETS,
   ...REVIEW_WIDGETS,
   ...BILL_WIDGETS,
+  ...SYNC_WIDGETS,
   ...HOME_WIDGETS,
   ...BZ_WIDGETS,
 ].map(enrich);
@@ -52,6 +54,7 @@ export const DOMAIN_LABEL: Record<Domain, string> = {
   reader: '读书',
   review: '复习',
   bill: '记账',
+  sync: '同步',
   home: '首页',
   bz: 'BZ 工具',
 };

@@ -9,6 +9,7 @@ import {
   parseLicenseFacts,
   readerTierOf,
   reviewTierOf,
+  syncTierOf,
   unlockedEntitlement,
 } from '../src/workbench/entitlement';
 import type { WorkbenchWidgetDef } from '../src/workbench/types';
@@ -73,8 +74,7 @@ describe('三域档位判定', () => {
     expect(reviewTierOf(undefined, NOW)).toBe('free');
   });
 
-  it('bz bill：认 BZB* + BZR*；revokedMark 对当前码判死即 free', () => {
-    const k = code('BZB2', { v: 2 });
+  it('bz bill：认 BZB* + BZR*；revokedMark 对当前码判死即 free', () => {    const k = code('BZB2', { v: 2 });
     expect(billTierOf({ licenseKey: k }, NOW)).toBe('pro');
     expect(billTierOf({ licenseKey: code('BZR2', { v: 2 }) }, NOW)).toBe('pro');
     expect(billTierOf({ licenseKey: code('BZR2', { v: 2, patron: true }) }, NOW)).toBe('patron');
@@ -86,39 +86,52 @@ describe('三域档位判定', () => {
     expect(billTierOf({}, NOW)).toBe('free');
     expect(billTierOf({ licenseKey: 123 }, NOW)).toBe('free');
   });
+
+  it('bz sync：认 BZS1 / BZS2 / BZR1 / BZR2；licenseRevoked 停用即 free', () => {
+    expect(syncTierOf({ licenseKey: code('BZS2', { v: 2 }) }, NOW)).toBe('pro');
+    expect(syncTierOf({ licenseKey: code('BZS1', { v: 2 }) }, NOW)).toBe('pro');
+    expect(syncTierOf({ licenseKey: code('BZR2', { v: 2, patron: true }) }, NOW)).toBe('patron');
+    expect(syncTierOf({ licenseKey: code('BZR1', { v: 2 }) }, NOW)).toBe('pro');
+    expect(syncTierOf({ licenseKey: code('BZB2', { v: 2 }) }, NOW)).toBe('free');
+    expect(syncTierOf({ licenseKey: code('BZS2', { v: 2 }), licenseRevoked: true }, NOW)).toBe('free');
+    expect(syncTierOf({ licenseKey: code('BZS2', { v: 2, exp: NOW - 1 }) }, NOW)).toBe('free');
+    expect(syncTierOf(undefined, NOW)).toBe('free');
+  });
 });
 
 describe('mergeEntitlement / isWidgetLocked', () => {
   it('任一域是 patron → 全局 patron 全解锁', () => {
-    const e = mergeEntitlement({ reader: 'free', review: 'patron', bill: 'free' });
-    expect(e).toEqual({ patron: true, reader: 'patron', review: 'patron', bill: 'patron' });
-    expect(mergeEntitlement({ reader: 'free', review: 'free', bill: 'free' }, true).patron).toBe(true);
+    const e = mergeEntitlement({ reader: 'free', review: 'patron', bill: 'free', sync: 'free' });
+    expect(e).toEqual({ patron: true, reader: 'patron', review: 'patron', bill: 'patron', sync: 'patron' });
+    expect(mergeEntitlement({ reader: 'free', review: 'free', bill: 'free', sync: 'free' }, true).patron).toBe(true);
   });
 
   it('各域独立：自有高级版只解锁自己的域', () => {
-    const e = mergeEntitlement({ reader: 'pro', review: 'free', bill: 'pro' });
-    expect(e).toEqual({ patron: false, reader: 'pro', review: 'free', bill: 'pro' });
-    expect(emptyEntitlement()).toEqual({ patron: false, reader: 'free', review: 'free', bill: 'free' });
-    expect(unlockedEntitlement()).toEqual({ patron: false, reader: 'pro', review: 'pro', bill: 'pro' });
+    const e = mergeEntitlement({ reader: 'pro', review: 'free', bill: 'pro', sync: 'free' });
+    expect(e).toEqual({ patron: false, reader: 'pro', review: 'free', bill: 'pro', sync: 'free' });
+    expect(emptyEntitlement()).toEqual({ patron: false, reader: 'free', review: 'free', bill: 'free', sync: 'free' });
+    expect(unlockedEntitlement()).toEqual({ patron: false, reader: 'pro', review: 'pro', bill: 'pro', sync: 'pro' });
   });
 
   it('isWidgetLocked：无 requires 永不上锁；requires 按域判；授权态缺失按锁', () => {
     const mk = (requires?: WorkbenchWidgetDef['requires']) => ({ requires }) as Pick<WorkbenchWidgetDef, 'requires'>;
-    const ent = mergeEntitlement({ reader: 'pro', review: 'free', bill: 'free' });
+    const ent = mergeEntitlement({ reader: 'pro', review: 'free', bill: 'free', sync: 'free' });
     expect(isWidgetLocked(mk(undefined), ent)).toBe(false);
     expect(isWidgetLocked(mk(undefined), emptyEntitlement())).toBe(false);
     expect(isWidgetLocked(mk('reader'), ent)).toBe(false);
     expect(isWidgetLocked(mk('review'), ent)).toBe(true);
     expect(isWidgetLocked(mk('bill'), ent)).toBe(true);
+    expect(isWidgetLocked(mk('sync'), ent)).toBe(true);
     expect(isWidgetLocked(mk('bill'), ent)).toBe(true);
-    expect(isWidgetLocked(mk('bill'), mergeEntitlement({ reader: 'free', review: 'free', bill: 'pro' }))).toBe(false);
+    expect(isWidgetLocked(mk('bill'), mergeEntitlement({ reader: 'free', review: 'free', bill: 'pro', sync: 'free' }))).toBe(false);
+    expect(isWidgetLocked(mk('sync'), mergeEntitlement({ reader: 'free', review: 'free', bill: 'free', sync: 'pro' }))).toBe(false);
     expect(isWidgetLocked(mk('reader'), null)).toBe(true);
     expect(isWidgetLocked(mk('reader'), undefined)).toBe(true);
-    expect(isWidgetLocked(mk('reader'), { patron: true, reader: 'patron', review: 'patron', bill: 'patron' })).toBe(false);
+    expect(isWidgetLocked(mk('reader'), { patron: true, reader: 'patron', review: 'patron', bill: 'patron', sync: 'patron' })).toBe(false);
   });
 
   it('锁定提示用的插件名齐全', () => {
-    expect(LOCK_PLUGIN_NAME).toEqual({ reader: 'bz reader', review: 'bz review', bill: 'bz bill' });
+    expect(LOCK_PLUGIN_NAME).toEqual({ reader: 'bz reader', review: 'bz review', bill: 'bz bill', sync: 'bz sync' });
   });
 });
 
@@ -146,7 +159,7 @@ describe('loadEntitlement（读三份 data.json）', () => {
       [reviewPath]: JSON.stringify({ licenseKey: code('BZP2', { v: 2 }), licenseRevoked: false }),
       [billPath]: JSON.stringify({ licenseKey: code('BZB2', { v: 2 }) }),
     });
-    expect(await loadEntitlement(app, { now: NOW })).toEqual({ patron: false, reader: 'pro', review: 'pro', bill: 'pro' });
+    expect(await loadEntitlement(app, { now: NOW })).toEqual({ patron: false, reader: 'pro', review: 'pro', bill: 'pro', sync: 'free' });
   });
 
   it('重命名插件目录时按 manifests.dir 读（不是硬编码路径）', async () => {
@@ -181,7 +194,7 @@ describe('loadEntitlement（读三份 data.json）', () => {
       [readerPath]: JSON.stringify({ entitlement: { license: expired } }),
       [reviewPath]: JSON.stringify({ licenseKey: code('BZR2', { v: 2, patron: true }) }),
     });
-    expect(await loadEntitlement(app, { now: NOW })).toEqual({ patron: true, reader: 'patron', review: 'patron', bill: 'patron' });
+    expect(await loadEntitlement(app, { now: NOW })).toEqual({ patron: true, reader: 'patron', review: 'patron', bill: 'patron', sync: 'patron' });
   });
 
   it('adapter.read 抛错 / 返回非字符串同样按 free，不抛异常', async () => {

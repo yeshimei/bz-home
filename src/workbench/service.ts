@@ -16,6 +16,7 @@ import type {
 import { emptyReaderSnap, loadReader, actReader } from './provider-reader';
 import { emptyReviewSnap, loadReview, actReview } from './provider-review';
 import { emptyBillSnap, loadBill, actBill } from './provider-bill';
+import { emptySyncSnap, loadSync, actSync } from './provider-sync';
 import { emptyHomeSnap, loadHome, actHome, snapshotHomeMem, toPomodoroLive } from './provider-home';
 import { bzLink, readerLink } from './links';
 import { emptyBzSnap, loadBz, actBz } from './provider-bz';
@@ -44,6 +45,7 @@ function emptyData(at = 0): WorkbenchData {
     reader: emptyReaderSnap('empty'),
     review: emptyReviewSnap('empty'),
     bill: emptyBillSnap('empty'),
+    sync: emptySyncSnap('empty'),
     home: emptyHomeSnap('empty'),
     bz: emptyBzSnap('empty'),
     loadedAt: at,
@@ -102,17 +104,18 @@ export class WorkbenchService implements WorkbenchServices {
           patron: this.opts.patron ? this.opts.patron() === true : false,
           now: this.now(),
         }).catch(() => emptyEntitlement());
-      const [reader, review, bill, bz, ent] = await Promise.all([
+      const [reader, review, bill, sync, bz, ent] = await Promise.all([
         loadReader(deps).catch((e: unknown) => emptyReaderSnap('error', msgOf(e))),
         loadReview(deps).catch((e: unknown) => emptyReviewSnap('error', msgOf(e))),
         loadBill(deps).catch((e: unknown) => emptyBillSnap('error', msgOf(e))),
+        loadSync(deps).catch((e: unknown) => emptySyncSnap('error', msgOf(e))),
         loadBz(deps).catch((e: unknown) => emptyBzSnap('error', msgOf(e))),
         entP,
       ]);
       const home = await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)));
       this.ent = ent;
-      this.data = { reader, review, bill, home, bz, loadedAt: this.now() };
-      this.notify(['reader', 'review', 'bill', 'home', 'bz']);
+      this.data = { reader, review, bill, sync, home, bz, loadedAt: this.now() };
+      this.notify(['reader', 'review', 'bill', 'sync', 'home', 'bz']);
       return this.data;
     })();
     this.inflight = p;
@@ -141,23 +144,26 @@ export class WorkbenchService implements WorkbenchServices {
         reader: has('reader'),
         review: has('review'),
         bill: has('bill'),
+        sync: has('sync'),
         bz: has('bz') || has('home'),
         home: has('home') || has('reader') || has('review') || has('bill'),
       };
-      const [reader, review, bill, bz] = await Promise.all([
+      const [reader, review, bill, sync, bz] = await Promise.all([
         need.reader ? loadReader(deps).catch((e: unknown) => emptyReaderSnap('error', msgOf(e))) : this.data.reader,
         need.review ? loadReview(deps).catch((e: unknown) => emptyReviewSnap('error', msgOf(e))) : this.data.review,
         need.bill ? loadBill(deps).catch((e: unknown) => emptyBillSnap('error', msgOf(e))) : this.data.bill,
+        need.sync ? loadSync(deps).catch((e: unknown) => emptySyncSnap('error', msgOf(e))) : this.data.sync,
         need.bz ? loadBz(deps).catch((e: unknown) => emptyBzSnap('error', msgOf(e))) : this.data.bz,
       ]);
       const home = need.home
         ? await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)))
         : this.data.home;
-      this.data = { reader, review, bill, home, bz, loadedAt: this.now() };
+      this.data = { reader, review, bill, sync, home, bz, loadedAt: this.now() };
       const changed: Domain[] = [];
       if (need.reader) changed.push('reader');
       if (need.review) changed.push('review');
       if (need.bill) changed.push('bill');
+      if (need.sync) changed.push('sync');
       if (need.home) changed.push('home');
       if (need.bz) changed.push('bz');
       this.notify(changed);
@@ -173,6 +179,7 @@ export class WorkbenchService implements WorkbenchServices {
       if (domain === 'reader') res = await actReader(deps, action, payload);
       else if (domain === 'review') res = await actReview(deps, action, payload);
       else if (domain === 'bill') res = await actBill(deps, action, payload);
+      else if (domain === 'sync') res = await actSync(deps, action, payload);
       else if (domain === 'bz') res = await actBz(deps, action, payload);
       else {
         res = await actHome(deps, action, payload, this.data);

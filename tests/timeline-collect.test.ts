@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   TIMELINE_DOMAINS,
   clip,
@@ -434,5 +434,38 @@ describe('日记本与信', () => {
       { mdFiles: [md('日志/2026-12-14.md')], daily: { folder: '日志' } },
     );
     expect(got.get('diary')!.map((e) => e.text)[0]).toMatch(/^写了一段日记/);
+  });
+});
+
+describe('同步域', () => {
+  it('从 syncApi.snapshot 最近记录映射时间线，坏时间戳跳过', async () => {
+    const snapshot = vi.fn(async () => ({
+      ok: true,
+      data: {
+        recent: [
+          { at: NOW - 3600_000, ok: true, files: 5 },
+          { at: NOW - 7200_000, ok: false, files: 2 },
+          { at: 'not-a-date', ok: true, files: 9 },
+        ],
+      },
+    }));
+    const got = await collect({}, { plugins: { 'bz-sync': { syncApi: { snapshot } } } });
+    const events = got.get('sync')!;
+    expect(events).toHaveLength(2);
+    expect(events[0].text).toBe('同步了 5 个文件');
+    expect(events[1].text).toBe('同步失败');
+  });
+
+  it('缺门面 / snapshot 失败 / 抛错都回落空数组', async () => {
+    const plain = await collect({});
+    expect(plain.get('sync')).toEqual([]);
+
+    const bad = vi.fn(async () => ({ ok: false, message: 'boom' }));
+    const failed = await collect({}, { plugins: { 'bz-sync': { syncApi: { snapshot: bad } } } });
+    expect(failed.get('sync')).toEqual([]);
+
+    const thrown = vi.fn(async () => { throw new Error('gone'); });
+    const errored = await collect({}, { plugins: { 'bz-sync': { syncApi: { snapshot: thrown } } } });
+    expect(errored.get('sync')).toEqual([]);
   });
 });

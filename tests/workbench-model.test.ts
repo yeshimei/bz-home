@@ -70,7 +70,7 @@ describe('常量与字典', () => {
     expect(PAGE_IDS).toEqual(DEFAULT_ORDER);
     expect(SINGLE_FORMS).toEqual(['left', 'right', 'edge-left', 'edge-right']);
     expect(TRIGGER_KEYS).toEqual(['ribbon', 'statusbar', 'header', 'island', 'bottom', 'edge-left', 'edge-right']);
-    expect(WIDGET_IDS).toHaveLength(46);
+    expect(WIDGET_IDS).toHaveLength(51);
     expect(MAX_ITEMS).toBe(64);
     expect(MAX_W).toBe(12);
     expect(MAX_H).toBe(8);
@@ -79,9 +79,9 @@ describe('常量与字典', () => {
     expect(DEFAULT_TRIGGERS.ribbon).toEqual({ mode: 'float', page: 'entries' });
   });
 
-  it('WIDGET_SIZES 覆盖全部 46 个组件，且与组件定义表逐个同值', () => {
+  it('WIDGET_SIZES 覆盖全部 51 个组件，且与组件定义表逐个同值', () => {
     expect(Object.keys(WIDGET_SIZES).sort()).toEqual([...WIDGET_IDS].sort());
-    expect(ALL_WIDGETS).toHaveLength(46);
+    expect(ALL_WIDGETS).toHaveLength(51);
     expect(ALL_WIDGETS.map((d) => d.id).sort()).toEqual([...WIDGET_IDS].sort());
     for (const def of ALL_WIDGETS) {
       const s = WIDGET_SIZES[def.id];

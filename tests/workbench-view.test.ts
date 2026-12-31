@@ -305,7 +305,7 @@ describe('WorkbenchView 组件库（真实预览）', () => {
 
   it('筛选页签：全部 / 读书 / 复习 / 记账 / 首页 / BZ 工具 + 搜索框', () => {
     expect(Array.from(layer().querySelectorAll<HTMLElement>('[data-pick-filter]')).map((b) => b.dataset.pickFilter))
-      .toEqual(['all', 'reader', 'review', 'bill', 'home', 'bz']);
+      .toEqual(['all', 'reader', 'review', 'bill', 'sync', 'home', 'bz']);
     expect(layer().querySelector('[data-pick-search]')).toBeTruthy();
   });
 
@@ -330,8 +330,8 @@ describe('WorkbenchView 组件库（真实预览）', () => {
     expect(tile.querySelector('[data-pick-add]')).toBeNull();
   });
 
-  it('按域筛选：读书 10 / 复习 11 / 记账 11 / 首页 7 / BZ 工具 7', () => {
-    const expectN: Record<string, number> = { reader: 10, review: 11, bill: 11, home: 7, bz: 7 };
+  it('按域筛选：读书 10 / 复习 11 / 记账 11 / 同步 5 / 首页 7 / BZ 工具 7', () => {
+    const expectN: Record<string, number> = { reader: 10, review: 11, bill: 11, sync: 5, home: 7, bz: 7 };
     expect(Object.values(expectN).reduce((a, b) => a + b, 0)).toBe(ALL_WIDGETS.length);
     for (const [domain, n] of Object.entries(expectN)) {
       click(layer().querySelector(`[data-pick-filter="${domain}"]`)!);
