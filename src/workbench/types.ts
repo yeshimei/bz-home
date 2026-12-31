@@ -5,11 +5,11 @@
  * 组件、provider、网格视图、设置面板都只认这一份。
  * ============================================================ */
 
-/** 五个域：读书 / 复习 / 记账 / 首页（通用）/ BZ 工具（bz 本体） */
-export type Domain = 'reader' | 'review' | 'bill' | 'home' | 'bz';
+/** 六个域：读书 / 复习 / 记账 / 同步 / 首页（通用）/ BZ 工具（bz 本体） */
+export type Domain = 'reader' | 'review' | 'bill' | 'sync' | 'home' | 'bz';
 
 /** 付费域：组件要对应插件的「高级版 / 赞助人」才解锁 */
-export type PaidDomain = 'reader' | 'review' | 'bill';
+export type PaidDomain = 'reader' | 'review' | 'bill' | 'sync';
 
 /** 某个付费插件的授权档位：free = 基础版（组件显示带锁提示） */
 export type EntitlementTier = 'free' | 'pro' | 'patron';
@@ -25,6 +25,7 @@ export interface WorkbenchEntitlement {
   reader: EntitlementTier;
   review: EntitlementTier;
   bill: EntitlementTier;
+  sync: EntitlementTier;
 }
 
 /** 一份副本的三页 */
@@ -362,6 +363,48 @@ export interface BillSnap {
   lastImport?: { rows: number; batches: number } | null;
 }
 
+/** bz-sync 最近一条同步记录（脱敏：不含文件名 / 设备名） */
+export interface SyncRecord {
+  /** 完成时间戳（毫秒）；未知为 0 */
+  at: number;
+  /** 本次是否成功 */
+  ok: boolean;
+  /** 同步文件数 */
+  files: number;
+  /** 同步字节数（未知缺省 0） */
+  bytes?: number;
+}
+
+/** bz-sync 数据占用（版本 / 备份份数与字节） */
+export interface SyncStorage {
+  bytes: number;
+  versions: number;
+  backups: number;
+}
+
+/** bz-sync 快照（工作台只读；形状对齐契约第 5 节，不编造字段） */
+export interface SyncSnap {
+  status: SourceStatus;
+  message?: string;
+  loadedAt: number;
+  /** 是否暂停同步 */
+  paused: boolean;
+  /** 是否正在同步 */
+  syncing: boolean;
+  /** 本机是否在线（对端可达） */
+  online: boolean;
+  /** 上次成功同步时间戳；无记录为 null */
+  lastSyncAt: number | null;
+  devices: { total: number; online: number; names?: string[] };
+  conflicts: { count: number };
+  /** 同步中进度（done/total）；非同步中缺省 */
+  progress?: { done: number; total: number };
+  /** 最近同步记录（≤5，脱敏） */
+  recent: SyncRecord[];
+  storage: SyncStorage;
+  license: { tier: 'free' | 'pro' | 'patron'; status: string };
+}
+
 export interface HomeTodo {
   id: string;
   text: string;
@@ -553,6 +596,7 @@ export interface WorkbenchData {
   reader: ReaderSnap;
   review: ReviewSnap;
   bill: BillSnap;
+  sync: SyncSnap;
   home: HomeSnap;
   bz: BzSnap;
   loadedAt: number;
@@ -572,6 +616,8 @@ export interface ActionResult {
  * reader: open-book | prev-chapter | next-chapter | search | copy | tts-toggle | ai-explain | ...
  * review: start-session | rate | next-flash | answer-cloze | submit-cloze | answer-quiz | add-card | ...
  * bill: add-txn | confirm-pending | ignore-pending | import | ...
+ * sync: open-center | sync-now | pause | resume | open-conflicts | open-versions |
+ *        open-settings | open-patrons | open-changelog | backup-now | resolve-conflict | ...
  * home:  toggle-todo | add-todo | save-note | pomodoro-start | pomodoro-pause | pomodoro-reset | launch | ...
  */
 export interface WorkbenchServices {

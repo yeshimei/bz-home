@@ -21,12 +21,14 @@ import type {
 const READER_PREFIXES: readonly string[] = ['BZR1', 'BZR2'];
 const REVIEW_PREFIXES: readonly string[] = ['BZP1', 'BZP2', 'BZR1', 'BZR2'];
 const BILL_PREFIXES: readonly string[] = ['BZB1', 'BZB2', 'BZR1', 'BZR2'];
+const SYNC_PREFIXES: readonly string[] = ['BZS1', 'BZS2', 'BZR1', 'BZR2'];
 
 /** 付费域对应的插件显示名（带锁提示用） */
 export const LOCK_PLUGIN_NAME: Record<PaidDomain, string> = {
   reader: 'bz reader',
   review: 'bz review',
   bill: 'bz bill',
+  sync: 'bz sync',
 };
 
 export interface LicenseFacts {
@@ -106,23 +108,33 @@ export function billTierOf(cfg: unknown, now: number): EntitlementTier {
   return tierOfFacts(parseLicenseFacts(code, BILL_PREFIXES), now);
 }
 
+/** bz sync data.json → 档位（顶层 `licenseKey`，`licenseRevoked` 停用即 free） */
+export function syncTierOf(cfg: unknown, now: number): EntitlementTier {
+  const c = cfg as { licenseKey?: unknown; licenseRevoked?: unknown } | null;
+  if (!c || typeof c !== 'object') return 'free';
+  if (c.licenseRevoked === true) return 'free';
+  return tierOfFacts(parseLicenseFacts(c.licenseKey, SYNC_PREFIXES), now);
+}
+
 export function emptyEntitlement(): WorkbenchEntitlement {
-  return { patron: false, reader: 'free', review: 'free', bill: 'free' };
+  return { patron: false, reader: 'free', review: 'free', bill: 'free', sync: 'free' };
 }
 
 /** 全解锁（测试桩 / 兜底用） */
 export function unlockedEntitlement(): WorkbenchEntitlement {
-  return { patron: false, reader: 'pro', review: 'pro', bill: 'pro' };
+  return { patron: false, reader: 'pro', review: 'pro', bill: 'pro', sync: 'pro' };
 }
 
-/** 合并三域档位 + bz home 自身的赞助人激活；任一域 patron → 全 patron */
+/** 合并四域档位 + bz home 自身的赞助人激活；任一域 patron → 全 patron */
 export function mergeEntitlement(
-  tiers: { reader: EntitlementTier; review: EntitlementTier; bill: EntitlementTier },
+  tiers: { reader: EntitlementTier; review: EntitlementTier; bill: EntitlementTier; sync: EntitlementTier },
   homePatron = false,
 ): WorkbenchEntitlement {
-  const patron = homePatron || tiers.reader === 'patron' || tiers.review === 'patron' || tiers.bill === 'patron';
-  if (patron) return { patron: true, reader: 'patron', review: 'patron', bill: 'patron' };
-  return { patron: false, reader: tiers.reader, review: tiers.review, bill: tiers.bill };
+  const patron = homePatron
+    || tiers.reader === 'patron' || tiers.review === 'patron'
+    || tiers.bill === 'patron' || tiers.sync === 'patron';
+  if (patron) return { patron: true, reader: 'patron', review: 'patron', bill: 'patron', sync: 'patron' };
+  return { patron: false, reader: tiers.reader, review: tiers.review, bill: tiers.bill, sync: tiers.sync };
 }
 
 /** 这个组件当前是否该显示带锁提示 */
@@ -175,7 +187,7 @@ async function readPluginData(app: AppLike, id: string, configDir: string): Prom
 }
 
 /**
- * 读取三域授权态。
+ * 读取四域授权态。
  * @param app Obsidian app（或同形测试桩）
  * @param opts.patron bz home 自身是不是赞助人激活（宿主从 activationInfo 传）
  * @param opts.now 当前时间戳（测过期码）
@@ -187,16 +199,18 @@ export async function loadEntitlement(
   const a = (app ?? {}) as AppLike;
   const now = opts.now ?? Date.now();
   const cfgDir = configDirOf(a);
-  const [r, v, b] = await Promise.all([
+  const [r, v, b, s] = await Promise.all([
     readPluginData(a, 'bz-reader', cfgDir).catch(() => undefined),
     readPluginData(a, 'bz-review', cfgDir).catch(() => undefined),
     readPluginData(a, 'bz-bill', cfgDir).catch(() => undefined),
+    readPluginData(a, 'bz-sync', cfgDir).catch(() => undefined),
   ]);
   return mergeEntitlement(
     {
       reader: readerTierOf(r, now),
       review: reviewTierOf(v, now),
       bill: billTierOf(b, now),
+      sync: syncTierOf(s, now),
     },
     opts.patron === true,
   );

@@ -16,6 +16,7 @@ const SOURCES = [
   "src/workbench/widgets-reader.css",
   "src/workbench/widgets-review.css",
   "src/workbench/widgets-bill.css",
+  "src/workbench/widgets-sync.css",
   "src/workbench/widgets-home.css",
   "src/workbench/widgets-bz.css",
   "src/noscroll.css",

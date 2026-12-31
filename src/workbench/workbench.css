@@ -40,6 +40,7 @@
   --wb-c-reader: #C9A46B;
   --wb-c-review: #7C5CD6;
   --wb-c-bill: #5F7F57;
+  --wb-c-sync: #2E7D8C;
   --wb-c-home: #8C7A5B;
   --wb-c-bz: #C0603C;
   --wb-pg-entries: #E67341;
@@ -75,6 +76,7 @@ body.theme-dark .bzhm-panel--wb {
   --wb-c-reader: #D8B480;
   --wb-c-review: #967EE8;
   --wb-c-bill: #7FA074;
+  --wb-c-sync: #4FA6B5;
   --wb-c-home: #B3A080;
   --wb-c-bz: #E08A63;
   --wb-pg-entries: #F08A5C;
@@ -229,6 +231,9 @@ body.theme-dark .bzhm-panel--wb {
 .bzhm-wb-card[data-domain="bill"] .bzhm-wb-dot,
 .bzhm-wb-expand-card[data-domain="bill"] .bzhm-wb-dot,
 .bzhm-wb-pick-card[data-domain="bill"] .bzhm-wb-dot { background: var(--wb-c-bill); }
+.bzhm-wb-card[data-domain="sync"] .bzhm-wb-dot,
+.bzhm-wb-expand-card[data-domain="sync"] .bzhm-wb-dot,
+.bzhm-wb-pick-card[data-domain="sync"] .bzhm-wb-dot { background: var(--wb-c-sync); }
 .bzhm-wb-card[data-domain="bz"] .bzhm-wb-dot,
 .bzhm-wb-expand-card[data-domain="bz"] .bzhm-wb-dot,
 .bzhm-wb-pick-card[data-domain="bz"] .bzhm-wb-dot,
@@ -2324,10 +2329,12 @@ button.bzhm-wb-pick-set {
 .bzhm-wb-card[data-domain="reader"] .bzhm-wb-lock-ic { color: var(--wb-c-reader); background: color-mix(in srgb, var(--wb-c-reader) 16%, transparent); }
 .bzhm-wb-card[data-domain="review"] .bzhm-wb-lock-ic { color: var(--wb-c-review); background: color-mix(in srgb, var(--wb-c-review) 14%, transparent); }
 .bzhm-wb-card[data-domain="bill"] .bzhm-wb-lock-ic { color: var(--wb-c-bill); background: color-mix(in srgb, var(--wb-c-bill) 16%, transparent); }
+.bzhm-wb-card[data-domain="sync"] .bzhm-wb-lock-ic { color: var(--wb-c-sync); background: color-mix(in srgb, var(--wb-c-sync) 16%, transparent); }
 
 .bzhm-wb-pick-card[data-domain="reader"] .bzhm-wb-lock-ic { color: var(--wb-c-reader); background: color-mix(in srgb, var(--wb-c-reader) 16%, transparent); }
 .bzhm-wb-pick-card[data-domain="review"] .bzhm-wb-lock-ic { color: var(--wb-c-review); background: color-mix(in srgb, var(--wb-c-review) 14%, transparent); }
 .bzhm-wb-pick-card[data-domain="bill"] .bzhm-wb-lock-ic { color: var(--wb-c-bill); background: color-mix(in srgb, var(--wb-c-bill) 16%, transparent); }
+.bzhm-wb-pick-card[data-domain="sync"] .bzhm-wb-lock-ic { color: var(--wb-c-sync); background: color-mix(in srgb, var(--wb-c-sync) 16%, transparent); }
 
 .bzhm-wb-lock-t {
   font-family: var(--wb-sans);
