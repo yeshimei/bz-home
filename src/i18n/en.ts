@@ -48,6 +48,7 @@ export const EN: Record<string, string> = {
   '成为赞助人': 'Become a patron',
   '给个 Star': 'Star on GitHub',
   'GitHub 仓库': 'GitHub repository',
+  'QQ 交流群 {num} · 点击复制群号': 'QQ group {num} · click to copy the number',
   '视频教程': 'Video guide',
   '看视频': 'Watch video',
   '复制 QQ 群号': 'Copy QQ group number',

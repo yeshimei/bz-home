@@ -4,8 +4,10 @@
  * 不再嵌在设置面板里：桌面端与移动端都挂在 body 上的独立纸感弹层，
  * 左版本栏、右正文；窄屏由 CSS 收成底部整页弹层。
  * ============================================================ */
+import { Notice } from 'obsidian';
 import { changelogModalHTML, type PageLinks } from './pages';
 import { setHtml } from './ui/dom';
+import { t } from './i18n';
 
 export interface ChangelogModalOptions {
   version: string;
@@ -82,6 +84,15 @@ class ChangelogModal {
     const ext = target.closest<HTMLElement>('[data-ext]');
     if (ext) {
       const key = ext.dataset.ext || '';
+      if (key === 'qq') {
+        const group = this.opts.links.qqGroup;
+        if (!group) return;
+        void Promise.resolve(navigator.clipboard?.writeText(group)).then(
+          () => new Notice(t('已复制 QQ 群号 {group}', { group })),
+          () => new Notice(t('复制失败')),
+        );
+        return;
+      }
       const url = key === 'github' ? this.opts.links.repo
         : key === 'video' ? this.opts.links.video
           : key === 'sponsor' ? this.opts.links.sponsor
