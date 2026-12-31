@@ -103,7 +103,6 @@ describe('mergeEntitlement / isWidgetLocked', () => {
   it('任一域是 patron → 全局 patron 全解锁', () => {
     const e = mergeEntitlement({ reader: 'free', review: 'patron', bill: 'free', sync: 'free' });
     expect(e).toEqual({ patron: true, reader: 'patron', review: 'patron', bill: 'patron', sync: 'patron' });
-    expect(mergeEntitlement({ reader: 'free', review: 'free', bill: 'free', sync: 'free' }, true).patron).toBe(true);
   });
 
   it('各域独立：自有高级版只解锁自己的域', () => {
@@ -178,8 +177,7 @@ describe('loadEntitlement（读三份 data.json）', () => {
     expect((await loadEntitlement(app, { now: NOW })).bill).toBe('pro');
   });
 
-  it('宿主自身是赞助人激活（patron=true）→ 全解锁；否则缺文件 / 坏 JSON / 无 adapter 都按 free', async () => {
-    expect((await loadEntitlement(appWith({}), { patron: true, now: NOW })).patron).toBe(true);
+  it('缺文件 / 坏 JSON / 无 adapter 都按 free', async () => {
     expect(await loadEntitlement(appWith({}), { now: NOW })).toEqual(emptyEntitlement());
     expect(await loadEntitlement(appWith({ [readerPath]: '{bad json', [reviewPath]: 'null', [billPath]: '[]' }), { now: NOW }))
       .toEqual(emptyEntitlement());

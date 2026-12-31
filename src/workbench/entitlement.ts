@@ -7,7 +7,7 @@
  *   - 不验签（真假由对应插件自己判），只读「当前是否有效」：
  *     过期 / 被对应插件标记停用 → free
  *   - 前缀白名单：reader 只认 BZR*；review 认 BZP* + BZR*；bill 认 BZB* + BZR*
- *   - 赞助人码跨插件通用：任一域是 patron，或 bz home 本身是赞助人激活 → 全解锁
+ *   - 赞助人码跨插件通用：任一域是 patron → 全解锁
  *
  * 读不到文件 / 解析失败一律按 free，不编造授权。
  * ============================================================ */
@@ -125,13 +125,11 @@ export function unlockedEntitlement(): WorkbenchEntitlement {
   return { patron: false, reader: 'pro', review: 'pro', bill: 'pro', sync: 'pro' };
 }
 
-/** 合并四域档位 + bz home 自身的赞助人激活；任一域 patron → 全 patron */
+/** 合并四域档位；任一域 patron → 全 patron */
 export function mergeEntitlement(
   tiers: { reader: EntitlementTier; review: EntitlementTier; bill: EntitlementTier; sync: EntitlementTier },
-  homePatron = false,
 ): WorkbenchEntitlement {
-  const patron = homePatron
-    || tiers.reader === 'patron' || tiers.review === 'patron'
+  const patron = tiers.reader === 'patron' || tiers.review === 'patron'
     || tiers.bill === 'patron' || tiers.sync === 'patron';
   if (patron) return { patron: true, reader: 'patron', review: 'patron', bill: 'patron', sync: 'patron' };
   return { patron: false, reader: tiers.reader, review: tiers.review, bill: tiers.bill, sync: tiers.sync };
@@ -189,12 +187,11 @@ async function readPluginData(app: AppLike, id: string, configDir: string): Prom
 /**
  * 读取四域授权态。
  * @param app Obsidian app（或同形测试桩）
- * @param opts.patron bz home 自身是不是赞助人激活（宿主从 activationInfo 传）
  * @param opts.now 当前时间戳（测过期码）
  */
 export async function loadEntitlement(
   app: unknown,
-  opts: { patron?: boolean; now?: number } = {},
+  opts: { now?: number } = {},
 ): Promise<WorkbenchEntitlement> {
   const a = (app ?? {}) as AppLike;
   const now = opts.now ?? Date.now();
@@ -205,13 +202,10 @@ export async function loadEntitlement(
     readPluginData(a, 'bz-bill', cfgDir).catch(() => undefined),
     readPluginData(a, 'bz-sync', cfgDir).catch(() => undefined),
   ]);
-  return mergeEntitlement(
-    {
-      reader: readerTierOf(r, now),
-      review: reviewTierOf(v, now),
-      bill: billTierOf(b, now),
-      sync: syncTierOf(s, now),
-    },
-    opts.patron === true,
-  );
+  return mergeEntitlement({
+    reader: readerTierOf(r, now),
+    review: reviewTierOf(v, now),
+    bill: billTierOf(b, now),
+    sync: syncTierOf(s, now),
+  });
 }

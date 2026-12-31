@@ -30,14 +30,13 @@ function makeApp() {
   };
 }
 
-function activatedApp() {
+function readyApp() {
   const app = makeApp();
   app.workspace.onLayoutReady = vi.fn((cb: () => void) => cb());
   return app;
 }
 
-const activatedData = {
-  activation: { v: 2, code: 'stored', kind: 'beta', at: 0, id: 'beta-0', vault: '库' },
+const baseData = {
   copies: [{ id: 'main', name: '主面板', kind: 'float', open: true }],
   lang: 'zh',
 };
@@ -48,34 +47,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('未激活时启动', () => {
-  it('只注册激活卡与设置页，不建副本', async () => {
-    const app = makeApp();
+describe('首次启动（无存档）', () => {
+  it('直接建副本并挂出浮窗，不再要求内测激活', async () => {
+    const app = readyApp();
     const plugin = new BzHomePlugin(app as never, { id: 'bz-home', version: '1.0.0' } as never);
     await plugin.onload();
 
-    expect(plugin.copies.size).toBe(0);
-    expect(plugin.commands.map((c) => c.id)).toEqual(['open']);
-    expect(plugin.settingTabs).toHaveLength(1);
+    expect([...plugin.copies.keys()]).toEqual(['main']);
+    expect(document.querySelector('.bzhm-host-float-layer')).not.toBeNull();
+    expect(document.querySelector('.bzhm-activate-layer')).toBeNull();
+    expect(plugin.commands.some((c) => c.id === 'open')).toBe(true);
 
-    const open = plugin.commands[0] as unknown as { callback: () => void };
-    expect(() => open.callback()).not.toThrow();
-  });
-
-  it('卸载后清掉全局桥与 body 标记', async () => {
-    const app = makeApp();
-    const plugin = new BzHomePlugin(app as never, { id: 'bz-home', version: '1.0.0' } as never);
-    await plugin.onload();
     plugin.onunload();
     expect((window as unknown as Record<string, unknown>).bzHome).toBeUndefined();
   });
 });
 
-describe('已激活时启动', () => {
+describe('启动', () => {
   async function boot() {
-    const app = activatedApp();
+    const app = readyApp();
     const plugin = new BzHomePlugin(app as never, { id: 'bz-home', version: '1.0.0' } as never);
-    (plugin as unknown as { __data: unknown }).__data = activatedData;
+    (plugin as unknown as { __data: unknown }).__data = baseData;
     await plugin.onload();
     return { app, plugin };
   }

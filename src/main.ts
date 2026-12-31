@@ -56,7 +56,6 @@ import {
   type CompanionSpec,
 } from './companions';
 import { CompanionInstallModal } from './install-modal';
-import { ActivationGate, isActivationRecord, sealActivationRecord, type ActivationRecord } from './activation';
 import { initLocale, isLangPref, locale, onLocaleChange, t, type LangPref } from './i18n';
 import { hasRelease } from './releases';
 import { showAnnouncement } from './announcement';
@@ -210,9 +209,7 @@ export interface PluginData {
   changelogSeen?: string;
   /** 已经弹过的公告 id：同一条只弹一次 */
   announcementSeen?: string;
-  /** 内测激活记录：本机验签通过的码；没有这条 = 未激活 */
-  activation?: ActivationRecord;
-  /** 激活后是否让 bz 的首页路由直接打开 bz home（缺省 = 是） */
+  /** 是否让 bz 的首页路由直接打开 bz home（缺省 = 是） */
   takeover?: boolean;
   /** 旧版单面板字段，仅用于迁移 */
   kind?: string;
@@ -304,8 +301,6 @@ export default class BzHomePlugin extends Plugin {
   private announcementChecked = false;
   /** 卸载标记：布局就绪等外部回调可能在卸载后才到 */
   private unloaded = false;
-  /** 内测激活卡：未激活时只开它，激活后置空 */
-  private activationGate: ActivationGate | null = null;
   /** 时间线：与 bz 内容首页同源的动态采集（各域数据现算，后台按域汇入） */
   private timeline: TimelineStore | null = null;
   /** 工作台动作日志（时间线 store 无公开写入口，先落内存，汇入面板时间线） */
@@ -372,38 +367,6 @@ export default class BzHomePlugin extends Plugin {
     // 上一次启用/热重载可能留下没收回的浮层（插件被禁用时视图还在、dispose 没轮到）：
     // 先把自己家的残留 DOM 收干净，否则会出现两份面板叠在一起
     this.scrubStaleDom();
-
-    // 内测版：没有激活记录时不注册入口 / 视图，只留一条和正式版同名的「打开入口面板」。
-    // 用户（或 bz 的首页入口）照常调这条命令，看到的才是激活卡；不在布局就绪时自动弹，
-    // 避免把 Obsidian 整个挡住。
-    if (!this.activationInfo()) {
-      this.activationGate = new ActivationGate({
-        hasBz: this.bzPresent(),
-        takeover: this.data.takeover !== false,
-        onActivated: (record, takeover) => {
-          /* 只存占位 + 本库名：原文留在 data.json 会跟着同步 / 备份外泄 */
-          this.data.activation = sealActivationRecord(record, this.vaultKey());
-          if (this.bzPresent()) this.data.takeover = takeover;
-          this.flushData();
-          this.activationGate = null;
-          // 让位给 startup() 注册的正式 open 命令，名字相同、行为换成真面板。
-          // 与 reregisterCommands 同一条内部通道：Plugin 没有公开的 removeCommand
-          const commands = (this.app as unknown as { commands?: { removeCommand?: (id: string) => void } }).commands;
-          commands?.removeCommand?.(`${this.manifest.id}:open`);
-          void this.startup().then(() => {
-            // 激活完成先给用户看到面板：首次启动的浮窗已经由 restore() 挂出，
-            // 这里用 reveal 确保它留在屏幕上，不能再走 open() 的「已显示就收起」。
-            this.activeRuntime()?.host.reveal();
-          });
-        },
-      });
-      this.addCommand({
-        id: 'open',
-        name: t('打开入口面板'),
-        callback: () => this.activationGate?.show(),
-      });
-      return;
-    }
 
     await this.startup();
   }
@@ -648,10 +611,10 @@ export default class BzHomePlugin extends Plugin {
     });
   }
 
-  /** bz-home 档位：四域全 free → basic；任一域 pro → pro；任一域 / home 自身 patron → sponsor；拿不到算 basic */
+  /** bz-home 档位：四域全 free → basic；任一域 pro → pro；任一域 patron → sponsor；拿不到算 basic */
   private async announcementTier(): Promise<AnnouncementTier> {
     try {
-      const ent = await loadEntitlement(this.app, { patron: this.activationInfo()?.kind === 'patron' });
+      const ent = await loadEntitlement(this.app);
       if (ent.patron) return 'sponsor';
       if (ent.reader === 'pro' || ent.review === 'pro' || ent.bill === 'pro' || ent.sync === 'pro') return 'pro';
       return 'basic';
@@ -1314,8 +1277,6 @@ export default class BzHomePlugin extends Plugin {
       toast: (msg) => new Notice(msg),
       log: (domain, text) => this.workbenchLog(copy.id, domain, text),
       openUrl: (url) => { void this.openExternal(url); },
-      // 赞助人码跨插件通用：bz home 自身是赞助人激活时，三域付费组件一律解锁
-      patron: () => this.activationInfo()?.kind === 'patron',
     });
     const wbBridge: WorkbenchBridge = {
       config: () => this.workbenchConfig(copy.id),
@@ -2976,18 +2937,7 @@ export default class BzHomePlugin extends Plugin {
     return this.data;
   }
 
-  /** 当前激活记录；旧数据 / 被手改的 data.json 都按未激活处理 */
-  activationInfo(): ActivationRecord | null {
-    return isActivationRecord(this.data.activation, this.vaultKey()) ? this.data.activation : null;
-  }
-
-  /** 库标识：激活记录绑在它上面，复制 data.json 到别的库不生效 */
-  private vaultKey(): string {
-    const name = this.app.vault.getName();
-    return name ? name.slice(0, 80) : 'vault';
-  }
-
-  /** 这个库里装了 bz 吗：装了才在激活卡里多那条「检测到 bz」 */
+  /** 这个库里装了 bz 吗：装了才在「切换首页接替」时放行 */
   bzPresent(): boolean {
     const plugins = (this.app as unknown as {
       plugins?: { enabledPlugins?: Set<string> };
@@ -3377,14 +3327,8 @@ export default class BzHomePlugin extends Plugin {
     data.density = data.density === 'comfort' ? 'comfort' : 'normal';
     data.headStyle = data.headStyle === 'week' || data.headStyle === 'none' ? data.headStyle : 'plate';
     data.sizePreset = data.sizePreset === '720' || data.sizePreset === 'last' ? data.sizePreset : '840';
-    /* 激活记录：旧版存了原文的换成占位；换库复制的记录直接作废 */
-    if (data.activation !== undefined) {
-      if (isActivationRecord(data.activation, this.vaultKey())) {
-        data.activation = sealActivationRecord(data.activation, this.vaultKey());
-      } else {
-        delete data.activation;
-      }
-    }
+    /* 内测激活已取消：清掉旧版本留下的激活记录，避免死数据跟着备份走 */
+    delete (data as { activation?: unknown }).activation;
     data.takeover = data.takeover !== false;
     data.lang = isLangPref(data.lang) ? data.lang : 'auto';
     data.changelogSeen = typeof data.changelogSeen === 'string' ? data.changelogSeen : '';

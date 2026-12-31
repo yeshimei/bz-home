@@ -44,7 +44,6 @@ function makeApp() {
 }
 
 const data = {
-  activation: { v: 2, code: 'stored', kind: 'beta', at: 0, id: 'beta-0', vault: '库' },
   copies: [{ id: 'main', name: '主面板', kind: 'float', open: true }],
   lang: 'zh',
 };

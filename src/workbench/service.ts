@@ -34,8 +34,6 @@ export interface ServiceOptions {
   openUrl?: (url: string) => void;
   /** 首页倒计时（工作台自带）的落盘回调（宿主写入副本 data.home 并保存） */
   homeState?: { save?: (state: HomePersist) => void };
-  /** bz home 自身是不是赞助人激活（宿主从 activationInfo 传；缺省按否） */
-  patron?: () => boolean;
   /** 外部注入的固定授权态（测试用；提供后不再读各插件 data.json） */
   entitlement?: WorkbenchEntitlement;
 }
@@ -100,10 +98,7 @@ export class WorkbenchService implements WorkbenchServices {
     const p = (async () => {
       const entP: Promise<WorkbenchEntitlement> = this.opts.entitlement
         ? Promise.resolve(this.opts.entitlement)
-        : loadEntitlement(this.opts.app, {
-          patron: this.opts.patron ? this.opts.patron() === true : false,
-          now: this.now(),
-        }).catch(() => emptyEntitlement());
+        : loadEntitlement(this.opts.app, { now: this.now() }).catch(() => emptyEntitlement());
       const [reader, review, bill, sync, bz, ent] = await Promise.all([
         loadReader(deps).catch((e: unknown) => emptyReaderSnap('error', msgOf(e))),
         loadReview(deps).catch((e: unknown) => emptyReviewSnap('error', msgOf(e))),
