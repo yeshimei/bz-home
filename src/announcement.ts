@@ -9,7 +9,7 @@
  */
 import type { App } from 'obsidian';
 import { Notice } from 'obsidian';
-import { brandHtml, iconHtml } from './panel';
+import { iconHtml } from './panel';
 import type { AnnouncementAction, ResolvedAnnouncement } from './data/bzr-data';
 import { t } from './i18n';
 import { setHtml } from './ui/dom';
@@ -69,22 +69,22 @@ function blocksHTML(blocks: ResolvedAnnouncement['blocks']): string {
       case 'text':
         return `<p class="bzhm-ann-p">${esc(b.text)}</p>`;
       case 'image':
-        return `<img class="bzhm-ann-img" src="${esc(b.src)}" alt="" draggable="false">`;
+        return `<figure class="bzhm-ann-fig"><img class="bzhm-ann-img" src="${esc(b.src)}" alt="" referrerpolicy="no-referrer" loading="lazy" draggable="false"></figure>`;
       case 'link': {
         const group = groupOf(b.href);
         if (group) {
-          return `<button type="button" class="bzhm-ann-link bzhm-ann-link--qq" data-ann-qq="${esc(group)}">${esc(b.text)}</button>`;
+          return `<button type="button" class="bzhm-ann-link bzhm-ann-link--qq" data-ann-qq="${esc(group)}"><span class="bzhm-ann-link-text">${esc(b.text)}</span></button>`;
         }
-        return `<a class="bzhm-ann-link" href="${esc(b.href)}" target="_blank" rel="noopener noreferrer">${esc(b.text)} ↗</a>`;
+        return `<a class="bzhm-ann-link" href="${esc(b.href)}" target="_blank" rel="noopener noreferrer"><span class="bzhm-ann-link-text">${esc(b.text)}</span><span class="bzhm-ann-link-arrow">↗</span></a>`;
       }
       case 'video': {
         if (EMBED_VIDEO_RE.test(b.href)) {
           return `<video class="bzhm-ann-video" src="${esc(b.href)}" controls preload="metadata"></video>`;
         }
-        return `<a class="bzhm-ann-video" href="${esc(b.href)}" target="_blank" rel="noopener noreferrer">${iconHtml('film', 15)}${t('看视频')} ↗</a>`;
+        return `<a class="bzhm-ann-video-card" href="${esc(b.href)}" target="_blank" rel="noopener noreferrer"><span class="bzhm-ann-play">${iconHtml('play', 18)}</span><span class="bzhm-ann-video-text">${t('看视频')}</span></a>`;
       }
       case 'action':
-        return `<button type="button" class="bzhm-ann-action bzhm-mdl-btn bzhm-mdl-btn--primary" data-ann-action="${esc(b.action)}">${esc(b.text)}</button>`;
+        return `<button type="button" class="bzhm-ann-link bzhm-ann-action" data-ann-action="${esc(b.action)}"><span class="bzhm-ann-link-text">${esc(b.text)}</span></button>`;
       default:
         return '';
     }
@@ -98,23 +98,27 @@ export function showAnnouncement(opts: AnnouncementOptions): void {
   const title = opts.data.title || t('公告');
   const summary = opts.data.summary;
   setHtml(layer, `<div class="bzhm-mdl-card bzhm-ann-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <button type="button" class="bzhm-mdl-x" data-ann-close aria-label="${t('关闭')}">${iconHtml('x', 15)}</button>
-    <div class="bzhm-ann-hd">
-      <span class="bzhm-ann-logo">${brandHtml(22)}</span>
-      <div class="bzhm-ann-hd-t">
-        <div class="bzhm-ann-kicker">BZ HOME</div>
-        <h3>${esc(title)}</h3>
+    <div class="bzhm-ann">
+      <div class="bzhm-ann-head">
+        <div class="bzhm-ann-brand">
+          <span class="bzhm-ann-seal">BZ</span>
+          <span class="bzhm-ann-kicker">BZ HOME · ${t('公告')}</span>
+        </div>
+        <button type="button" class="bzhm-ann-x" data-ann-close aria-label="${t('关闭')}">×</button>
       </div>
-    </div>
-    ${summary ? `<p class="bzhm-ann-summary">${esc(summary)}</p>` : ''}
-    <div class="bzhm-ann-body bzhm-noscroll">${blocksHTML(opts.data.blocks)}</div>
-    <div class="bzhm-mdl-foot">
-      <button type="button" class="bzhm-mdl-btn bzhm-mdl-btn--primary" data-ann-close>${t('知道了')}</button>
+      <div class="bzhm-ann-scroll">
+        <h3 class="bzhm-ann-title">${esc(title)}</h3>
+        ${summary ? `<p class="bzhm-ann-summary">${esc(summary)}</p>` : ''}
+        <div class="bzhm-ann-body">${blocksHTML(opts.data.blocks)}</div>
+      </div>
+      <div class="bzhm-ann-foot">
+        <button type="button" class="bzhm-ann-ok" data-ann-close>${t('知道了')}</button>
+      </div>
     </div>
   </div>`);
   document.body.appendChild(layer);
-  for (const img of Array.from(layer.querySelectorAll<HTMLImageElement>('img'))) {
-    img.addEventListener('error', () => img.classList.add('bzhm-ann-img--broken'), { once: true });
+  for (const img of Array.from(layer.querySelectorAll<HTMLImageElement>('.bzhm-ann-img'))) {
+    img.addEventListener('error', () => img.closest('.bzhm-ann-fig')?.remove(), { once: true });
   }
   let closed = false;
   let unbindMask: (() => void) | null = null;

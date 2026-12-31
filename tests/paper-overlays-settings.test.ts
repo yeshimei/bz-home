@@ -671,16 +671,22 @@ describe('设置 · 关于', () => {
     expect(document.querySelector('[data-changelog-open]')).not.toBeNull();
 
     (document.querySelector('[data-abt-go="support"]') as HTMLElement).click();
-    expect(document.querySelector('[data-ext="sponsor"]')).not.toBeNull();
+    expect(document.querySelector('.bzhm-sup-layer')).not.toBeNull();
+    expect(document.querySelector('[data-role="supsponsor"]')).not.toBeNull();
+    (document.querySelector('[data-role="supdone"]') as HTMLElement).click();
+    expect(document.querySelector('.bzhm-sup-layer')).toBeNull();
     overlay.close();
   });
 
-  it('日志弹窗里的「支持作者」关掉弹窗并落到设置的支持作者页', () => {
+  it('日志弹窗里的「支持作者」关掉弹窗并打开支持作者弹窗', () => {
     const { overlay } = mountSettings('about');
     (document.querySelector('[data-changelog-open]') as HTMLElement).click();
     (document.querySelector('[data-chgn-support]') as HTMLElement).click();
     expect(document.querySelector('.bzhm-chgn-layer')).toBeNull();
-    expect(document.querySelector('[data-ext="sponsor"]')).not.toBeNull();
+    expect(document.querySelector('.bzhm-sup-layer')).not.toBeNull();
+    expect(document.querySelector('[data-role="supsponsor"]')).not.toBeNull();
+    (document.querySelector('[data-role="supdone"]') as HTMLElement).click();
+    expect(document.querySelector('.bzhm-sup-layer')).toBeNull();
     overlay.close();
   });
 });

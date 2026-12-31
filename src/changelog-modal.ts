@@ -90,6 +90,12 @@ class ChangelogModal {
       if (url) window.open(url, '_blank', 'noopener');
       return;
     }
+    if (target.closest('[data-stat]')) {
+      const cb = this.opts.onSupport;
+      this.close();
+      cb?.();
+      return;
+    }
     if (target.closest('[data-chgn-support]')) {
       const cb = this.opts.onSupport;
       this.close();
