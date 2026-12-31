@@ -11,6 +11,7 @@ import { ConfirmModal } from './confirm-modal';
 import { EntryDeleteDialog, EntryEditOverlay, EntryRepairDialog, EntryRowMenu } from './entry-edit-overlay';
 import { aboutPageHTML, type AboutState, type AboutView, type PageLinks } from './pages';
 import { openChangelogModal } from './changelog-modal';
+import { openSupportModal } from './support-modal';
 import { t } from './i18n';
 import { REPO_URL, RELEASES_URL, VIDEO_URL } from './data/plugin-update';
 import { isBzMainEntry, type EntryTargetKind } from './registry';
@@ -261,8 +262,13 @@ export class PaperOverlay {
     openChangelogModal({
       version: this.plugin.manifest.version,
       links: this.pageLinks(),
-      onSupport: () => this.openAbout('support'),
+      onSupport: () => this.openSupport(),
     });
+  }
+
+  /** 独立「支持作者」弹窗：关于页入口与更新日志页脚共用 */
+  private openSupport(): void {
+    openSupportModal({ links: this.pageLinks() });
   }
 
   /** 直接落到「关于」的某个二级页：更新提示 / 关于入口走这里 */
@@ -2065,7 +2071,11 @@ export class PaperOverlay {
     const go = target.closest<HTMLElement>('[data-abt-go]');
     if (go) {
       const view = (go.dataset.abtGo || 'home') as AboutView;
-      this.aboutView = view === 'support' ? view : 'home';
+      if (view === 'support') {
+        this.openSupport();
+        return;
+      }
+      this.aboutView = 'home';
       this.renderSettings();
       return;
     }

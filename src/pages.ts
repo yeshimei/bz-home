@@ -118,18 +118,34 @@ export function aboutHomeHTML(s: AboutState, links: PageLinks): string {
   </div>`;
 }
 
-/* ---------------- 更新日志（独立弹窗正文） ---------------- */
+/* ---------------- 更新日志（独立弹窗正文，与其余五插件同一套版式） ---------------- */
 
-const GROUP_META: Array<{ key: 'add' | 'imp' | 'fix'; cls: string }> = [
-  { key: 'add', cls: 'add' },
-  { key: 'imp', cls: 'imp' },
-  { key: 'fix', cls: 'fix' },
+const GROUP_META: Array<{ key: 'add' | 'imp' | 'fix'; cls: string; label: string }> = [
+  { key: 'add', cls: 'add', label: '新功能' },
+  { key: 'imp', cls: 'imp', label: '体验优化' },
+  { key: 'fix', cls: 'fix', label: '修复' },
 ];
 
-function groupLabel(key: 'add' | 'imp' | 'fix'): string {
-  if (key === 'add') return t('新增');
-  if (key === 'imp') return t('改进');
-  return t('修复');
+const STAT_HEART =
+  '<svg class="bzhm-chgn-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>';
+const STAT_STAR =
+  '<svg class="bzhm-chgn-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>';
+const STAT_SHIELD =
+  '<svg class="bzhm-chgn-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>';
+const CLOSE_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+const CLOCK_SVG =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>';
+
+function statsHTML(): string {
+  const chev = '<i class="bzhm-chgn-mini-chev" aria-hidden="true">›</i>';
+  // 六插件统一：更新日志顶栏统计走发版时更新的固定口径（打赏 7 / 高级用户 151 / 赞助人 62）
+  const patrons = 62;
+  return (
+    `<button class="bzhm-chgn-mini-stat reward" type="button" data-stat="reward">${STAT_HEART}<b>7</b><span>${t('打赏')}</span>${chev}</button>` +
+    `<button class="bzhm-chgn-mini-stat" type="button" data-stat="pro">${STAT_STAR}<b>151</b><span>${t('高级用户')}</span>${chev}</button>` +
+    `<button class="bzhm-chgn-mini-stat sponsor" type="button" data-stat="patrons">${STAT_SHIELD}<b>${patrons}</b><span>${t('赞助人')}</span>${chev}</button>`
+  );
 }
 
 function releaseBody(r: Release): string {
@@ -137,42 +153,84 @@ function releaseBody(r: Release): string {
     const notes = r[g.key] || [];
     if (!notes.length) return '';
     return `<section class="bzhm-chgn-grp">
-      <h4 class="bzhm-chgn-grp-hd"><i class="bzhm-chgn-g-${g.cls}"></i>${groupLabel(g.key)}<span class="bzhm-chgn-grp-cnt">${notes.length}</span></h4>
+      <h4 class="bzhm-chgn-grp-hd"><i class="bzhm-chgn-g-${g.cls}"></i>${t(g.label)}<span class="bzhm-chgn-grp-cnt">${notes.length}</span></h4>
       ${notes.map((n) => `<div class="bzhm-chgn-row"><span class="bzhm-chgn-k">${esc(noteText(n.k))}</span><span class="bzhm-chgn-t">${esc(noteText(n.t))}</span></div>`).join('')}
     </section>`;
   }).join('');
   return groups || `<div class="bzhm-chgn-empty">${t('这个版本没有记录。')}</div>`;
 }
 
-/** 独立更新日志弹窗内部：左版本栏 + 右正文 + 右上关闭 */
+function mobileReleaseHTML(r: Release, isNewest: boolean, version: string): string {
+  const blocks = GROUP_META.map((g) => {
+    const notes = r[g.key] || [];
+    if (!notes.length) return '';
+    return `<div class="bzhm-chgn-mblk">
+      <div class="bzhm-chgn-mblk-t"><i class="bzhm-chgn-g-${g.cls}"></i>${t(g.label)}<span class="bzhm-chgn-mcnt">${notes.length}</span></div>
+      ${notes.map((n) => `<div class="bzhm-chgn-mit"><span class="bzhm-chgn-mdom">${esc(noteText(n.k))}</span><span class="bzhm-chgn-mtxt">${esc(noteText(n.t))}</span></div>`).join('')}
+    </div>`;
+  }).join('');
+  return `<section class="bzhm-chgn-mrel">
+    <div class="bzhm-chgn-mrel-hd">
+      <span class="bzhm-chgn-mver">v${esc(r.version)}</span>
+      ${isNewest ? `<span class="bzhm-chgn-mcur">${t('当前')}</span>` : ''}
+      <span class="bzhm-chgn-mdate">${esc(formatRewardDate(r.date))}</span>
+    </div>
+    ${blocks || `<div class="bzhm-chgn-empty">${t('这个版本没有记录。')}</div>`}
+  </section>`;
+}
+
+function changelogLinksHTML(): string {
+  return (
+    `<button type="button" class="bzhm-chgn-link" data-ext="github" aria-label="${t('GitHub 仓库')}">${svg(IC.github, 15)}</button>` +
+    `<button type="button" class="bzhm-chgn-link" data-ext="video" aria-label="${t('视频教程')}">${svg(IC.video, 15)}</button>`
+  );
+}
+
+function supportButtonHTML(patronCount: number): string {
+  return `<button type="button" class="bzhm-chgn-support" data-chgn-support><span class="bzhm-sr-only">${t('支持作者')}</span>${svg(IC.heart, 14)}<span>${t('支持作者')}</span><span class="bzhm-chgn-count">${patronCount > 99 ? '99+' : patronCount || ''}</span></button>`;
+}
+
+/** 独立更新日志弹窗内部：左版本栏 + 右正文 + 右上下载与关闭 + 手机整篇文档流 */
 export function changelogHTML(s: ChangelogState, links: PageLinks): string {
   const active = Math.min(Math.max(0, s.logIndex), RELEASES.length - 1);
   const r = RELEASES[active] ?? RELEASES[0];
-  const patronCount = currentPatrons().length;
+  const patronCount = 62;
+  const linksHtml = changelogLinksHTML();
+  const support = supportButtonHTML(patronCount);
+  const meta = `${esc(formatRewardDate(r.date))}<span class="bzhm-chgn-sep"></span>${t('{n} 条', { n: releaseCount(r) })}<span class="bzhm-chgn-sep"></span>bz home`;
   return `<aside class="bzhm-chgn-rail">
-      <div class="bzhm-chgn-rail-hd"><b>bz home</b><span>CHANGELOG</span></div>
+      <div class="bzhm-chgn-rail-hd"><b>${t('版本历史')}</b><span>${t('{n} 版', { n: RELEASES.length })}</span></div>
       <div class="bzhm-chgn-vers bzhm-noscroll" data-chgn-list>
         ${RELEASES.map((rel, i) => `<button type="button" class="bzhm-chgn-v${i === active ? ' is-on' : ''}" data-chgn-index="${i}">
           <span class="v">v${esc(rel.version)}</span>
           <span class="d">${esc(formatRewardDate(rel.date))}</span>
-          <span class="n">${releaseCount(rel)}</span>
+          <span class="n">${t('{n} 条', { n: releaseCount(rel) })}</span>
         </button>`).join('')}
       </div>
-      <div class="bzhm-chgn-rail-ft">${t('bz home · {n} 个版本', { n: RELEASES.length })}</div>
     </aside>
-    <div class="bzhm-chgn-main">
-      <button type="button" class="bzhm-chgn-close" data-chgn-close aria-label="${t('关闭')}">${iconHtml('x', 16)}</button>
+    <main class="bzhm-chgn-main">
       <div class="bzhm-chgn-hd">
-        <div class="bzhm-chgn-eyebrow">RELEASE NOTES</div>
+        <div class="bzhm-chgn-eyebrow">${r.version === s.version ? t('本次更新') : t('历史版本')}</div>
         <h3 class="bzhm-chgn-ver">v${esc(r.version)}<small>${r.version === s.version ? t('当前') : esc(formatRewardDate(r.date))}</small></h3>
-        <div class="bzhm-chgn-meta"><span>${esc(formatRewardDate(r.date))}</span><i class="bzhm-chgn-sep"></i><span>${t('{n} 条', { n: releaseCount(r) })}</span><i class="bzhm-chgn-sep"></i><span>bz home</span></div>
+        <div class="bzhm-chgn-meta">${meta}</div>
       </div>
-      <div class="bzhm-chgn-body bzhm-noscroll">${releaseBody(r)}</div>
-      <div class="bzhm-chgn-ft">
-        <button type="button" class="bzhm-chgn-link" data-ext="github" aria-label="${t('GitHub 仓库')}" title="${t('GitHub 仓库')}">${svg(IC.github, 15)}</button>
-        <button type="button" class="bzhm-chgn-link" data-ext="video" aria-label="${t('视频教程')}" title="${t('视频教程')}">${svg(IC.video, 15)}</button>
-        <button type="button" class="bzhm-chgn-support" data-chgn-support>${svg(IC.heart, 14)}${t('支持作者')}<span class="bzhm-chgn-count">${patronCount > 99 ? '99+' : patronCount || ''}</span></button>
+      <div class="bzhm-chgn-topbar"><div class="bzhm-chgn-toolbar"><div class="bzhm-chgn-mini">${statsHTML()}</div></div></div>
+      <div class="bzhm-chgn-wrap">
+        <div class="bzhm-chgn-fade-top"></div>
+        <div class="bzhm-chgn-body bzhm-noscroll">${releaseBody(r)}</div>
+        <div class="bzhm-chgn-fade-bot"></div>
       </div>
+    </main>
+    <footer class="bzhm-chgn-ft">${linksHtml}${support}</footer>
+    <button type="button" class="bzhm-chgn-close" data-chgn-close aria-label="${t('关闭')}">${CLOSE_SVG}</button>
+    <div class="bzhm-chgn-m">
+      <div class="bzhm-chgn-mbar">
+        <div class="bzhm-chgn-mtitle">${CLOCK_SVG}${t('更新日志')}</div>
+        <button type="button" class="bzhm-chgn-close" data-chgn-close aria-label="${t('关闭')}">${CLOSE_SVG}</button>
+      </div>
+      <div class="bzhm-chgn-mtop"><div class="bzhm-chgn-toolbar"><div class="bzhm-chgn-mini">${statsHTML()}</div></div></div>
+      <div class="bzhm-chgn-mpage bzhm-noscroll">${RELEASES.map((rel, i) => mobileReleaseHTML(rel, i === 0, s.version)).join('')}</div>
+      <div class="bzhm-chgn-mtools">${linksHtml}${support}</div>
     </div>`;
 }
 
@@ -242,4 +300,37 @@ export function supportHTML(links: PageLinks): string {
 export function aboutPageHTML(s: AboutState, links: PageLinks): string {
   if (s.view === 'support') return supportHTML(links);
   return aboutHomeHTML(s, links);
+}
+
+/** 独立「支持作者」弹窗：与其余五插件同一套 DOM / 版式 / 动线。
+ *  设置页里的支持作者子页仍保留（主题联动），但更新日志与关于页入口统一开这个弹窗。 */
+export function supportModalHTML(): string {
+  const list = currentPatrons();
+  return `<div class="bzhm-sup-card" role="dialog" aria-modal="true" aria-label="${t('支持作者')}">
+    <button class="bzhm-sup-x" type="button" data-role="supclose"><span class="bzhm-sr-only">${t('关闭')}</span>${CLOSE_SVG}</button>
+    <header class="bzhm-sup-hd">
+      <div class="bzhm-sup-kicker">${t('支持作者')}</div>
+      <p class="bzhm-sup-lead">${t('插件、教程和维护都是一个人在做。用得顺手的话，扫码赞赏一杯咖啡；留名会出现在下面的名单里。')}</p>
+    </header>
+    <div class="bzhm-sup-code">
+      <div class="bzhm-sup-code-box"><img src="${REWARD_CODE}" alt="${t('微信赞赏码')}" draggable="false"></div>
+      <p class="bzhm-sup-ways">${t('扫码后用微信赞赏')}</p>
+      <div class="bzhm-sup-exits">
+        <button class="bzhm-sup-sponsor" type="button" data-role="supsponsor">${t('成为赞助人')}</button>
+        <span class="bzhm-sup-exit-sep" aria-hidden="true">·</span>
+        <button class="bzhm-sup-star" type="button" data-role="supstar">${t('给个 Star')}</button>
+      </div>
+    </div>
+    <div class="bzhm-sup-list">
+      <div class="bzhm-sup-list-hd">
+        <b>${t('支持者名单')}</b>
+        <span data-role="supcount">${list.length}</span>
+      </div>
+      <div class="bzhm-sup-list-body" data-role="suplistbody">${patronRows(list)}</div>
+    </div>
+    <footer class="bzhm-sup-ft">
+      <span class="bzhm-sup-note">${t('谢谢每一位留名的人')}</span>
+      <button class="bzhm-sup-done" type="button" data-role="supdone">${t('知道了')}</button>
+    </footer>
+  </div>`;
 }

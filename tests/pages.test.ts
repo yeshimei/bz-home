@@ -99,7 +99,8 @@ describe('changelogHTML / changelogModalHTML', () => {
     for (const r of RELEASES) expect(html).toContain(`v${r.version}`);
     expect(html).toContain('data-chgn-index="1"');
     expect((html.match(/\bis-on\b/g) ?? []).length).toBe(1);
-    expect(html).toContain(`bz home · ${RELEASES.length} 个版本`);
+    expect(html).toContain('版本历史');
+    expect(html).toContain(`${RELEASES.length} 版`);
   });
 
   it('logIndex 越界被夹到合法范围', () => {
