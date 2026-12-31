@@ -12223,8 +12223,8 @@ button.bzhm-wb-need-btn:hover { background: var(--wb-bg2); border-color: var(--w
 }
 
 /* ============================================================================
-   工作台设置 v6（严格按 design/workbench-settings-prototype.html）
-   方案卡墙 · 浮窗三栏预览 · 单卡行选择 · 组件胶囊
+   工作台设置 v7
+   图标徽章方案卡 · 浮窗三栏预览 · 单卡行选择 · 组件胶囊
    ========================================================================== */
 .bzhm-wb-set {
   gap: 0;
@@ -12238,74 +12238,127 @@ button.bzhm-wb-need-btn:hover { background: var(--wb-bg2); border-color: var(--w
   gap: 10px;
 }
 button.bzhm-wb-pcard {
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: flex-start;
   justify-content: flex-start;
   width: 100%;
   height: auto;
-  padding: 9px 9px 10px;
+  min-height: 132px;
+  padding: 11px 11px 10px;
   border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--card);
   box-shadow: none;
   text-align: left;
   color: var(--ink);
+  cursor: pointer;
+  overflow: hidden;
   transition: border-color var(--bzhm-dur-1), box-shadow var(--bzhm-dur-1), transform var(--bzhm-dur-1);
 }
 button.bzhm-wb-pcard:hover { border-color: var(--line-strong); transform: translateY(-1px); box-shadow: 0 12px 22px -18px rgba(35, 30, 18, .45); }
 button.bzhm-wb-pcard.is-on {
-  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
-  background: linear-gradient(180deg, var(--card) 0%, color-mix(in srgb, var(--accent) 4%, var(--card)) 100%);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent), 0 12px 24px -18px rgba(91, 69, 184, .55);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  background: linear-gradient(160deg, var(--card) 0%, color-mix(in srgb, var(--accent) 4%, var(--card)) 100%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), 0 14px 26px -20px rgba(91, 69, 184, .55);
 }
-.bzhm-wb-thumb {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-auto-rows: 3.5px;
-  grid-auto-flow: row dense;
-  gap: 1.5px;
-  align-content: start;
-  height: 66px;
-  padding: 4px;
-  border: 1px solid var(--line2);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--mini) 72%, var(--card));
-  overflow: hidden;
-}
-.bzhm-wb-thumb i {
-  display: block;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--dc) 30%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dc) 24%, transparent);
-}
-.bzhm-wb-pcard-ft {
+.bzhm-wb-ptop {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 6px;
-  margin-top: 8px;
-  padding: 0 1px;
-  min-height: 17px;
-  font-size: 11px;
-  line-height: 1.4;
+  width: 100%;
 }
-.bzhm-wb-pname { font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bzhm-wb-pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--pc);
+  background: color-mix(in srgb, var(--pc) 11%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--pc) 20%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
+}
+.bzhm-wb-pic-svg { display: block; width: 17px; height: 17px; }
+.bzhm-wb-pright { display: flex; align-items: center; min-height: 18px; }
+.bzhm-wb-pnum {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: .08em;
+  color: var(--dim);
+}
 .bzhm-wb-pcur {
   flex: none;
   display: inline-flex;
-  padding: 1px 6px;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent-2);
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1;
 }
+.bzhm-wb-pname {
+  margin-top: 8px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: .005em;
+  white-space: normal;
+}
+.bzhm-wb-pdesc {
+  margin-top: 3px;
+  font-family: var(--sans);
+  font-size: 10px;
+  line-height: 1.52;
+  color: var(--ink2);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 30px;
+}
+.bzhm-wb-pft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line2);
+}
+.bzhm-wb-ptags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.bzhm-wb-ptag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.bzhm-wb-ptag i { width: 4px; height: 4px; border-radius: 50%; background: var(--c); flex: none; }
+.bzhm-wb-ptag--more { font-family: var(--mono); font-size: 8px; }
 .bzhm-wb-pn {
   margin-left: auto;
   flex: none;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 8.5px;
   color: var(--dim);
 }
 .bzhm-wb-vstack { display: flex; flex-direction: column; gap: 10px; }
@@ -12465,7 +12518,6 @@ button.bzhm-wb-set-add:hover { border-color: var(--accent); color: var(--accent)
 
 @container (max-width: 640px) {
   .bzhm-wb-pgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bzhm-wb-thumb { height: 66px; }
   .bzhm-wb-row { flex-wrap: wrap; gap: 7px 12px; }
   .bzhm-wb-row-lbl { min-width: 0; }
   .bzhm-wb-seg { margin-left: 0; flex-wrap: wrap; }
@@ -12473,6 +12525,35 @@ button.bzhm-wb-set-add:hover { border-color: var(--accent); color: var(--accent)
 @container (max-width: 400px) {
   .bzhm-wb-pgrid { grid-template-columns: 1fr; }
   .bzhm-wb-row { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 700px) {
+  .bzhm-wb-pgrid { grid-template-columns: 1fr; gap: 8px; }
+  button.bzhm-wb-pcard {
+    display: block;
+    min-height: 0;
+    padding: 10px 12px 9px 58px;
+  }
+  .bzhm-wb-ptop { display: block; width: auto; height: 0; }
+  .bzhm-wb-pic { position: absolute; left: 12px; top: 11px; width: 36px; height: 36px; margin: 0; }
+  .bzhm-wb-pright { position: absolute; right: 12px; top: 10px; display: flex; }
+  .bzhm-wb-pname { margin-top: 0; padding-right: 44px; }
+  .bzhm-wb-pdesc {
+    margin-top: 2px;
+    min-height: 0;
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+  }
+  .bzhm-wb-pft {
+    width: auto;
+    margin-top: 4px;
+    padding: 0;
+    border-top: 0;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .bzhm-wb-ptags { flex-direction: row; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
+  .bzhm-wb-pn { margin-left: 0; }
 }
 /* ---------- src/workbench/widgets-reader.css ---------- */
 /* ============================================================

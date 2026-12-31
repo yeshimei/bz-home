@@ -56,6 +56,7 @@ import {
   visiblePages,
 } from './workbench/model';
 import type {
+  Domain,
   MultiFormKey,
   PageId,
   SingleFormKey,
@@ -152,6 +153,39 @@ const isMultiForm = (v: string | undefined): v is MultiFormKey =>
   !!v && (MULTI_FORMS as readonly string[]).includes(v);
 const isPageId = (v: string | undefined): v is PageId =>
   !!v && (PAGE_IDS as readonly string[]).includes(v);
+
+/** 方案卡只用身份图标与领域标签表达差异，不再画布局缩略图 */
+const WB_PRESET_ICON: Record<string, string> = {
+  starter: '<path d="M12 21v-8"/><path d="M12 13c0-3.4 2.3-5.8 6-6 0 3.6-2.4 6-6 6Z"/><path d="M12 15c0-2.8-2-4.9-5.2-5 0 3 2 5 5.2 5Z"/>',
+  classic: '<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/>',
+  light: '<path d="M20 4c-6.2.2-10.8 3.8-12.4 9.2L6 18l4.8-1.6C16.2 14.8 19.8 10.2 20 4Z"/><path d="M4 20 13 11"/>',
+  record: '<path d="M6 3.5h10.5A1.5 1.5 0 0 1 18 5v15H6a1.8 1.8 0 0 1-1.8-1.8V5.3A1.8 1.8 0 0 1 6 3.5Z"/><path d="M8.5 8h5.5M8.5 12h4"/>',
+  focus: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  allday: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/>',
+  exam: '<path d="M6 21V4"/><path d="M6 4.2h11.6l-2.1 4.2 2.1 4.2H6"/>',
+  ledger: '<path d="M4.5 5.5A2 2 0 0 1 6.5 3.5H19v17H6.5a2 2 0 0 1-2-2v-13Z"/><path d="M4.5 17.2h14.5"/><path d="M8.5 7.8h6M8.5 11.2h4.5"/>',
+  'bz-tools': '<rect x="3.2" y="3.2" width="7" height="7" rx="1.6"/><rect x="13.8" y="3.2" width="7" height="7" rx="1.6"/><rect x="3.2" y="13.8" width="7" height="7" rx="1.6"/><rect x="13.8" y="13.8" width="7" height="7" rx="1.6"/>',
+};
+const WB_PRESET_TONE: Record<string, string> = {
+  starter: 'var(--wb-green)',
+  classic: 'var(--wb-accent)',
+  light: 'var(--wb-c-reader)',
+  record: 'var(--wb-c-bz)',
+  focus: 'var(--wb-c-review)',
+  allday: 'var(--wb-amber)',
+  exam: 'var(--wb-c-sync)',
+  ledger: 'var(--wb-c-bill)',
+  'bz-tools': 'var(--wb-c-home)',
+};
+const WB_DOMAIN_ORDER: readonly Domain[] = ['reader', 'review', 'bill', 'sync', 'bz', 'home'];
+const WB_DOMAIN_TAG: Record<Domain, readonly [label: string, color: string]> = {
+  reader: ['阅读', 'var(--wb-c-reader)'],
+  review: ['复习', 'var(--wb-c-review)'],
+  bill: ['记账', 'var(--wb-c-bill)'],
+  sync: ['同步', 'var(--wb-c-sync)'],
+  bz: ['BZ', 'var(--wb-c-bz)'],
+  home: ['自带', 'var(--wb-c-home)'],
+};
 
 export class PaperOverlay {
   private app: App;
@@ -1581,13 +1615,26 @@ export class PaperOverlay {
     this.renderSettings(true);
   }
 
-  /** 方案卡里的微缩墙：按预设组件尺寸铺 12 列，用域色区分组件来源 */
-  private wbPresetThumbHtml(preset: (typeof LAYOUT_PRESETS)[number]): string {
-    return `<span class="bzhm-wb-thumb" aria-hidden="true">${presetItems(preset).slice(0, 14).map((it) => {
+  /** 方案卡图标：只做方案身份符号，不做布局示意 */
+  private wbPresetIconHtml(id: string): string {
+    return `<svg class="bzhm-wb-pic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WB_PRESET_ICON[id] ?? WB_PRESET_ICON.classic}</svg>`;
+  }
+
+  /** 方案卡领域标签：按预设实际用到的域去重，最多显示 4 个 */
+  private wbPresetTagsHtml(preset: (typeof LAYOUT_PRESETS)[number]): string {
+    const domains = new Set<Domain>();
+    for (const it of preset.items) {
       const def = widgetDef(it.id);
-      const dc = def ? `var(--wb-c-${def.domain})` : 'var(--wb-amber)';
-      return `<i style="grid-column:span ${Math.max(1, Math.min(12, it.w))};grid-row:span ${Math.max(1, Math.min(4, it.h))};--dc:${dc}"></i>`;
-    }).join('')}</span>`;
+      if (def) domains.add(def.domain);
+    }
+    const ordered = WB_DOMAIN_ORDER.filter((d) => domains.has(d));
+    const shown = ordered.slice(0, 4);
+    const rest = ordered.length - shown.length;
+    const tags = shown.map((d) => {
+      const [label, color] = WB_DOMAIN_TAG[d];
+      return `<span class="bzhm-wb-ptag"><i style="--c:${color}"></i>${escapeHtml(t(label))}</span>`;
+    }).join('');
+    return tags + (rest > 0 ? `<span class="bzhm-wb-ptag bzhm-wb-ptag--more">+${rest}</span>` : '');
   }
 
   private workbenchPaneHTML(): string {
@@ -1597,13 +1644,23 @@ export class PaperOverlay {
 
     const presetSig = cfg.items.map((it) => it.id).join(',');
     let curPresetName = '';
-    const presets = LAYOUT_PRESETS.map((p) => {
+    const presets = LAYOUT_PRESETS.map((p, index) => {
       const active = p.items.map((x) => x.id).join(',') === presetSig;
       if (active) curPresetName = p.name;
       const count = presetItems(p).length;
-      return `<button type="button" class="bzhm-wb-preset bzhm-wb-pcard${active ? ' is-on' : ''}" data-wb-preset="${escapeHtml(p.id)}" aria-pressed="${active}">
-        ${this.wbPresetThumbHtml(p)}
-        <span class="bzhm-wb-pcard-ft"><span class="bzhm-wb-pname">${escapeHtml(p.name)}</span>${active ? `<span class="bzhm-wb-pcur">${t('当前')}</span>` : ''}<span class="bzhm-wb-pn">${t('{n} 张', { n: count })}</span></span>
+      const num = String(index + 1).padStart(2, '0');
+      const tone = WB_PRESET_TONE[p.id] ?? 'var(--wb-accent)';
+      const meta = active
+        ? `<span class="bzhm-wb-pcur">${t('当前')}</span>`
+        : `<span class="bzhm-wb-pnum">${num}</span>`;
+      return `<button type="button" class="bzhm-wb-preset bzhm-wb-pcard${active ? ' is-on' : ''}" data-wb-preset="${escapeHtml(p.id)}" aria-pressed="${active}" style="--pc:${tone}">
+        <span class="bzhm-wb-ptop">
+          <span class="bzhm-wb-pic">${this.wbPresetIconHtml(p.id)}</span>
+          <span class="bzhm-wb-pright">${meta}</span>
+        </span>
+        <span class="bzhm-wb-pname">${escapeHtml(p.name)}</span>
+        <span class="bzhm-wb-pdesc">${escapeHtml(p.desc)}</span>
+        <span class="bzhm-wb-pft"><span class="bzhm-wb-ptags">${this.wbPresetTagsHtml(p)}</span><span class="bzhm-wb-pn">${t('{n} 张', { n: count })}</span></span>
       </button>`;
     }).join('');
 

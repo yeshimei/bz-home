@@ -784,7 +784,7 @@ describe('设置 · 工作台 · 默认布局', () => {
     overlay.close();
   });
 
-  it('9 套默认方案以缩略卡墙列出，当前匹配的那套高亮；左侧工作台计数取当前组件数', () => {
+  it('9 套默认方案以图标徽章卡列出，当前匹配的那套高亮；左侧工作台计数取当前组件数', () => {
     const { overlay } = mountWorkbench();
     expect(layer()!.querySelector('[data-set-tab="workbench"] .bzhm-set-count')?.textContent)
       .toBe(String(defaultWorkbench().items.length));
@@ -794,9 +794,15 @@ describe('设置 · 工作台 · 默认布局', () => {
     expect(pills.map((r) => r.getAttribute('data-wb-preset'))).toEqual(LAYOUT_PRESETS.map((p) => p.id));
     pills.forEach((card, i) => {
       expect(card.classList.contains('bzhm-wb-pcard')).toBe(true);
-      expect(card.querySelector('.bzhm-wb-thumb')?.children.length).toBeGreaterThan(0);
-      expect(card.textContent).toContain(LAYOUT_PRESETS[i].name);
+      expect(card.querySelector('.bzhm-wb-thumb')).toBeNull();
+      expect(card.querySelector('.bzhm-wb-pic svg')).toBeTruthy();
+      expect(card.querySelector('.bzhm-wb-pname')?.textContent).toBe(LAYOUT_PRESETS[i].name);
+      expect(card.querySelector('.bzhm-wb-pdesc')?.textContent).toBe(LAYOUT_PRESETS[i].desc);
+      expect(card.querySelectorAll('.bzhm-wb-ptag').length).toBeGreaterThan(0);
       expect(card.textContent).toContain(t('{n} 张', { n: LAYOUT_PRESETS[i].items.length }));
+      if (!card.classList.contains('is-on')) {
+        expect(card.querySelector('.bzhm-wb-pnum')?.textContent).toBe(String(i + 1).padStart(2, '0'));
+      }
     });
     const active = pills.filter((r) => r.classList.contains('is-on'));
     expect(active.length).toBe(1);
