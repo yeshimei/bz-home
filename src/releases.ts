@@ -35,8 +35,8 @@ export const RELEASES: Release[] = [
       {
         k: { zh: '深度联动', en: 'Deep integration' },
         t: {
-          zh: '工作台卡片接入五个插件的统一接口，阅读、复习、记账、首页与 bz 卡片都能读取真实数据并直接操作。',
-          en: "Workbench cards now use the five plugins' unified interfaces, so reading, review, bookkeeping, home and bz cards read real data and act on it directly.",
+          zh: '工作台卡片接入 bz 系列五个插件与 bz home 的统一接口，阅读、复习、记账、同步、首页与 bz 卡片都能读取真实数据并直接操作。',
+          en: 'Workbench cards now use the unified interfaces of the five bz plugins and bz home, so reading, review, bookkeeping, sync, home and bz cards read real data and act on it directly.',
         },
       },
       {
@@ -95,13 +95,6 @@ export const RELEASES: Release[] = [
         t: {
           zh: '卡片显示真实书封，去掉章节箭头并让标题贴左对齐。',
           en: 'Cards show real book covers, the chapter arrow is removed and titles align left.',
-        },
-      },
-      {
-        k: { zh: '内测激活', en: 'Beta activation' },
-        t: {
-          zh: '输入正确内测码后浮窗直接留在屏幕上，不再需要重新打开。',
-          en: 'After entering a valid beta code, the floating window stays on screen without needing to reopen it.',
         },
       },
       {

@@ -89,6 +89,8 @@ export class SurfaceHost {
         this.emit();
       },
       onRevoked: (providerId) => {
+        /* 撤销后重新申请要重新计时，不能沿用上次的申请时间（否则一上来就被判超时） */
+        this.consentSince.delete(providerId);
         this.announceRevoked(providerId);
         this.emit();
       },
@@ -305,11 +307,13 @@ export class SurfaceHost {
     if (entry.provider.id === 'bz-surface') {
       const target = String(entry.rawKey).replace('__consent:', '');
       if (actionId === '__allow') {
+        this.consentSince.delete(target);
         this.opts.settings.setProviderAllowed(target, true);
         this.registry.setAllowed(target, true);
         return { ok: true, message: t('已允许') };
       }
       if (actionId === '__deny') {
+        this.consentSince.delete(target);
         this.opts.settings.setProviderAllowed(target, false);
         this.registry.setAllowed(target, false);
         this.registry.dismissPending(target);

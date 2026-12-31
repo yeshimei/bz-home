@@ -24,11 +24,12 @@ export interface KnownEntry {
   order: number;
 }
 
-/** 内置三个配套插件的 id → 排位（与 bz 首页把读书/复习/记账本夹在域中间的位置一致） */
+/** 内置配套插件的 id → 排位（与 bz 首页把读书/复习/记账本夹在域中间的位置一致；同步排在记账之后） */
 export const COMPANION_ORDER: Record<string, number> = {
   'bz-reader': 40,
   'bz-review': 50,
   'bz-bill': 80,
+  'bz-sync': 85,
 };
 
 export const KNOWN_ENTRIES: Record<string, KnownEntry> = {

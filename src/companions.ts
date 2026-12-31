@@ -33,7 +33,7 @@ export interface CompanionSpec {
   giteeSlug: string;
 }
 
-/** 顺序有含义：reader → review 有真实依赖（复习的卡来自阅读的划线），bill 独立排最后 */
+/** 顺序有含义：reader → review 有真实依赖（复习的卡来自阅读的划线），bill 独立，sync 是新加入的第六个插件 */
 export const COMPANIONS: readonly CompanionSpec[] = [
   {
     id: 'bz-reader',
@@ -65,13 +65,23 @@ export const COMPANIONS: readonly CompanionSpec[] = [
     repoSlug: 'yeshimei/bz-bill',
     giteeSlug: 'ntbl/bz-bill',
   },
+  {
+    id: 'bz-sync',
+    name: 'bz sync',
+    entryName: '同步',
+    desc: '局域网与 P2P 同步 · 备份 · 冲突处理',
+    icon: 'refresh-cw',
+    command: 'bz-sync:open-center',
+    repoSlug: 'yeshimei/bz-sync',
+    giteeSlug: 'ntbl/bz-sync',
+  },
 ];
 
 export function companionOf(id: string): CompanionSpec | null {
   return COMPANIONS.find((spec) => spec.id === id) ?? null;
 }
 
-/** 三个内置入口的图标色（与 bz 首页 DOMAIN_DOT 同值） */
+/** 内置配套入口的图标色（与 bz 首页 DOMAIN_DOT 同值） */
 export const COMPANION_COLOR: Record<string, string> = {
   'bz-reader': '#8a6a3a',
   'bz-review': '#7c5cd6',

@@ -111,13 +111,14 @@ afterEach(() => {
 });
 
 describe('内置入口清单', () => {
-  it('三个入口按 reader → review → bill 排列', () => {
-    expect(COMPANIONS.map((c) => c.id)).toEqual(['bz-reader', 'bz-review', 'bz-bill']);
+  it('四个入口按 reader → review → bill → sync 排列', () => {
+    expect(COMPANIONS.map((c) => c.id)).toEqual(['bz-reader', 'bz-review', 'bz-bill', 'bz-sync']);
     expect(companionOf('bz-bill')?.entryName).toBe('记账本');
+    expect(companionOf('bz-sync')?.command).toBe('bz-sync:open-center');
     expect(companionOf('nope')).toBeNull();
   });
 
-  it('三个入口都有主色与仓库地址', () => {
+  it('四个入口都有主色与仓库地址', () => {
     for (const spec of COMPANIONS) {
       expect(COMPANION_COLOR[spec.id]).toMatch(/^#[0-9a-f]{6}$/i);
       expect(companionRepoUrl(spec)).toBe(`https://github.com/${spec.repoSlug}`);

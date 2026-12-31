@@ -42,6 +42,7 @@ import { DOMAIN_LABEL, KNOWN_WIDGET_IDS, galleryWidgets, widgetDef } from './reg
 import { widgetStatusOf } from './status';
 import { LOCK_PLUGIN_NAME, isWidgetLocked } from './entitlement';
 import type { WorkbenchService } from './service';
+import { ALL_DOMAINS } from './service';
 import { DOMAIN_CHANGE_EVENT } from './links';
 import { setHtml } from '../ui/dom';
 import { t } from '../i18n';
@@ -187,6 +188,12 @@ export class WorkbenchView {
   private data: WorkbenchData;
 
   private root: HTMLElement | null = null;
+  /** 跟随根元素所在的窗口（主窗或独立弹出窗口），全局事件不写死主窗口的 document */
+  private get doc(): Document {
+    return this.root?.ownerDocument ?? document;
+  }
+
+
   private stripEl: HTMLElement | null = null;
   private scroll: HTMLElement | null = null;
   private grid: HTMLElement | null = null;
@@ -228,7 +235,7 @@ export class WorkbenchView {
   private onDomainChangedBound = (): void => this.refreshIfIdle();
   private onWinFocusBound = (): void => this.refreshIfIdle();
   private onVisChangeBound = (): void => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'visible') this.refreshIfIdle();
+    if (typeof document !== 'undefined' && this.doc.visibilityState === 'visible') this.refreshIfIdle();
   };
 
   constructor(host: HTMLElement, bridge: WorkbenchBridge) {
@@ -270,11 +277,11 @@ export class WorkbenchView {
     root.addEventListener('drop', (e) => this.onDrop(e));
     root.addEventListener('dragend', (e) => this.onDragEnd(e));
     root.addEventListener('pointerdown', (e) => this.onResizeStart(e));
-    document.addEventListener('keydown', this.onDocKeyBound, true);
-    document.addEventListener('click', this.onGuideDocClickBound, true);
+    this.doc.addEventListener('keydown', this.onDocKeyBound, true);
+    this.doc.addEventListener('click', this.onGuideDocClickBound, true);
     if (typeof document !== 'undefined') {
-      document.addEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
-      document.addEventListener('visibilitychange', this.onVisChangeBound);
+      this.doc.addEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
+      this.doc.addEventListener('visibilitychange', this.onVisChangeBound);
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', this.onWinFocusBound);
@@ -283,8 +290,8 @@ export class WorkbenchView {
 
     this.unsub = this.bridge.service.subscribe((data, changed) => {
       this.data = data;
-      /* 只重挂数据真正变了的域；整表刷新（changed 含全部五域）才全量重挂 */
-      if (changed && changed.length > 0 && changed.length < 5) this.remountDomains(changed);
+      /* 只重挂数据真正变了的域；整表刷新（changed 含全部域）才全量重挂 */
+      if (changed && changed.length > 0 && changed.length < ALL_DOMAINS.length) this.remountDomains(changed);
       else this.remountAll();
       if (this.pickerLayer) this.renderPicker();
     });
@@ -299,7 +306,7 @@ export class WorkbenchView {
   /** 外部数据变化时的静默刷新：用户正在卡片输入框里打字就跳过，免得重建打断输入 */
   private refreshIfIdle(): void {
     if (this.disposed || !this.root) return;
-    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const active = typeof document !== 'undefined' ? this.doc.activeElement : null;
     if (active && this.root.contains(active)) {
       const tag = active.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (active as HTMLElement).isContentEditable) return;
@@ -346,11 +353,11 @@ export class WorkbenchView {
     this.ro = null;
     this.unsub?.();
     this.unsub = null;
-    document.removeEventListener('keydown', this.onDocKeyBound, true);
-    document.removeEventListener('click', this.onGuideDocClickBound, true);
+    this.doc.removeEventListener('keydown', this.onDocKeyBound, true);
+    this.doc.removeEventListener('click', this.onGuideDocClickBound, true);
     if (typeof document !== 'undefined') {
-      document.removeEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
-      document.removeEventListener('visibilitychange', this.onVisChangeBound);
+      this.doc.removeEventListener(DOMAIN_CHANGE_EVENT, this.onDomainChangedBound);
+      this.doc.removeEventListener('visibilitychange', this.onVisChangeBound);
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('focus', this.onWinFocusBound);
@@ -944,7 +951,7 @@ export class WorkbenchView {
       return `${m.sep ? '<div class="bzhm-wb-menu-sep" role="separator"></div>' : ''}`
         + `<button type="button" class="bzhm-wb-menu-item${m.danger ? ' is-danger' : ''}" role="menuitem" data-wb-menu-act="${m.act}"${disabled ? ' disabled aria-disabled="true"' : ''}>${escapeHtml(m.label)}</button>`;
     }).join(''));
-    document.body.appendChild(menu);
+    this.doc.body.appendChild(menu);
     this.menuEl = menu;
     this.menuCard = card;
     this.menuReturn = trigger;
@@ -953,8 +960,8 @@ export class WorkbenchView {
     // 定位：优先贴着 ⋯ 按钮右缘下方，右键则在指针处
     const mw = menu.offsetWidth;
     const mh = menu.offsetHeight;
-    const vw = document.documentElement.clientWidth || window.innerWidth;
-    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const vw = this.doc.documentElement.clientWidth || window.innerWidth;
+    const vh = this.doc.documentElement.clientHeight || window.innerHeight;
     let left = 0;
     let top = 0;
     if (at) {
@@ -977,8 +984,8 @@ export class WorkbenchView {
       e.stopPropagation();
       this.runMenuAct(btn.dataset.wbMenuAct as MenuAct);
     });
-    document.addEventListener('pointerdown', this.menuDocDown, true);
-    document.addEventListener('keydown', this.menuDocKey, true);
+    this.doc.addEventListener('pointerdown', this.menuDocDown, true);
+    this.doc.addEventListener('keydown', this.menuDocKey, true);
     window.addEventListener('resize', this.menuWinChange);
     window.addEventListener('blur', this.menuWinChange);
     const first = menu.querySelector<HTMLButtonElement>('.bzhm-wb-menu-item:not(:disabled)');
@@ -997,10 +1004,12 @@ export class WorkbenchView {
   private closeCardMenu(restoreFocus = true): void {
     const menu = this.menuEl;
     if (!menu) return;
+    /* 菜单挂在哪份 document 上就从哪份摘监听 */
+    const doc = menu.ownerDocument || this.doc;
     menu.remove();
     this.menuEl = null;
-    document.removeEventListener('pointerdown', this.menuDocDown, true);
-    document.removeEventListener('keydown', this.menuDocKey, true);
+    doc.removeEventListener('pointerdown', this.menuDocDown, true);
+    doc.removeEventListener('keydown', this.menuDocKey, true);
     window.removeEventListener('resize', this.menuWinChange);
     window.removeEventListener('blur', this.menuWinChange);
     const trig = this.menuReturn;
@@ -1032,7 +1041,7 @@ export class WorkbenchView {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       e.stopPropagation();
-      const active = document.activeElement as HTMLElement | null;
+      const active = this.doc.activeElement as HTMLElement | null;
       const at = active ? items.indexOf(active as HTMLButtonElement) : -1;
       const step = e.key === 'ArrowDown' ? 1 : -1;
       const next = at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
@@ -1132,9 +1141,9 @@ export class WorkbenchView {
       minH: def.minH,
     };
     card.classList.add('is-resizing');
-    document.addEventListener('pointermove', this.onResizeMove);
-    document.addEventListener('pointerup', this.onResizeUp, { once: true });
-    document.addEventListener('pointercancel', this.onResizeUp, { once: true });
+    this.doc.addEventListener('pointermove', this.onResizeMove);
+    this.doc.addEventListener('pointerup', this.onResizeUp, { once: true });
+    this.doc.addEventListener('pointercancel', this.onResizeUp, { once: true });
   }
 
   private lastResizeDx = 0;
@@ -1165,7 +1174,7 @@ export class WorkbenchView {
   private onResizeUp = (): void => {
     const st = this.resizeState;
     this.resizeState = null;
-    document.removeEventListener('pointermove', this.onResizeMove);
+    this.doc.removeEventListener('pointermove', this.onResizeMove);
     if (!st) return;
     st.card.classList.remove('is-resizing');
     const item = this.cfg.items.find((x) => x.iid === st.card.dataset.iid);
@@ -1195,7 +1204,7 @@ export class WorkbenchView {
         </div>
         <div class="bzhm-wb-expand-bd"></div>
       </div>`);
-    document.body.appendChild(layer);
+    this.doc.body.appendChild(layer);
     this.expandLayer = layer;
     this.expandItem = item;
     this.expandDef = def ?? null;
@@ -1256,7 +1265,7 @@ export class WorkbenchView {
         <nav class="bzhm-wb-pick-filters bzhm-noscroll" data-pick-nav role="tablist" aria-label="${escapeHtml('按域筛选')}"></nav>
         <div class="bzhm-wb-pick-main bzhm-wb-pick-scroll" data-pick-main><div class="bzhm-wb-pick-grid" data-pick-grid></div></div>
       </div>`);
-    document.body.appendChild(layer);
+    this.doc.body.appendChild(layer);
     this.pickerLayer = layer;
 
     layer.addEventListener('click', (e) => {
@@ -1298,7 +1307,7 @@ export class WorkbenchView {
       if (main) main.scrollTop = 0;
       this.renderPicker();
     });
-    document.addEventListener('keydown', this.onDocKeyBound, true);
+    this.doc.addEventListener('keydown', this.onDocKeyBound, true);
     this.renderPicker();
     layer.querySelector<HTMLInputElement>('[data-pick-search]')?.focus({ preventScroll: true });
   }
@@ -1475,7 +1484,7 @@ export class WorkbenchView {
           <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wset-close>${escapeHtml('完成')}</button>
         </footer>
       </div>`);
-    document.body.appendChild(layer);
+    this.doc.body.appendChild(layer);
     this.settingsLayer = layer;
     this.settingsWidgetId = def.id;
     layer.addEventListener('click', (e) => this.onSettingsClick(e));
@@ -1629,7 +1638,7 @@ export class WorkbenchView {
           <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wb-guide-go>${escapeHtml(copy.act)}</button>
         </footer>
       </div>`);
-    document.body.appendChild(layer);
+    this.doc.body.appendChild(layer);
     this.guideLayer = layer;
     layer.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
@@ -1663,7 +1672,7 @@ export class WorkbenchView {
         </header>
         <div class="bzhm-wb-presets-body"><div class="bzhm-wb-preset-grid">${this.presetCardsHtml(this.activePresetId())}</div></div>
       </div>`);
-    document.body.appendChild(layer);
+    this.doc.body.appendChild(layer);
     this.presetsLayer = layer;
     layer.addEventListener('click', (e) => {
       const t2 = e.target as HTMLElement;

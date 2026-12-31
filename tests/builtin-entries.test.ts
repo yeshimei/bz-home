@@ -12,6 +12,7 @@ const BZ_ORDER = [
   'bz-pomodoro-open',
   'bz-favorites-open',
   'bz-bill',
+  'bz-sync',
   'bz-clipbook-open',
   'bz-people-open',
   'bz-knowledge-open',
@@ -106,7 +107,7 @@ afterEach(() => {
 });
 
 describe('BZ 入口常驻', () => {
-  it('没装任何 BZ 插件时，首页仍按 BZ 首页顺序列出 19 条 BZ 功能', async () => {
+  it('没装任何 BZ 插件时，首页仍按 BZ 首页顺序列出 20 条 BZ 功能', async () => {
     const { plugin } = await boot();
     const ids = plugin.orderedEntries().filter(isBzMainEntry).map((e) => e.id);
     expect(ids).toEqual(BZ_ORDER);
@@ -231,12 +232,12 @@ describe('BZ 入口常驻', () => {
     expect(document.querySelector('.bzhm-host-ext')).toBeNull();
   });
 
-  it('设置 → 入口页列出完整 19 张 BZ 卡片，未安装的标「未安装」并走同一套安装引导', async () => {
+  it('设置 → 入口页列出完整 20 张 BZ 卡片，未安装的标「未安装」并走同一套安装引导', async () => {
     const { app, plugin } = await boot();
     await priv(plugin).refreshCompanions();
     const overlay = new PaperOverlay(app as never, plugin as never, 'main');
     overlay.openSettings('entries');
-    expect(document.querySelectorAll('.bzhm-bz-chip')).toHaveLength(19);
+    expect(document.querySelectorAll('.bzhm-bz-chip')).toHaveLength(20);
     const chip = document.querySelector('[data-bz-chip="bz-diary-open"]') as HTMLElement;
     expect(chip.classList.contains('is-missing')).toBe(true);
     expect(chip.querySelector('.bzhm-bz-st')?.textContent).toBe('未安装');
@@ -261,7 +262,7 @@ describe('BZ 入口常驻', () => {
     expect(priv(plugin).badgeAction(reader)).toBeUndefined();
   });
 
-  it('图标「链接至 bz 功能」列出全部 19 条，点到未安装的也走安装引导', async () => {
+  it('图标「链接至 bz 功能」列出全部 20 条，点到未安装的也走安装引导', async () => {
     const { plugin } = await boot();
     await priv(plugin).refreshCompanions();
     const list = plugin.bzFeatureEntries('main');

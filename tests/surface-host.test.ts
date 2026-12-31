@@ -268,6 +268,25 @@ describe('SurfaceHost 授权卡', () => {
     expect(host.entries()).toHaveLength(0);
     expect(host.pendingProviders()).toHaveLength(0);
   });
+
+  it('撤销授权后同一次会话里再次申请，授权卡会重新出现而不是被当成超时吞掉', async () => {
+    providerAllowed = false;
+    const { host } = makeHost();
+    host.install();
+    const a = api(host);
+    a.hello(PROVIDER, {});
+    a.post(cardOf('k'));
+    await host.act(host.entries()[0], '__allow');
+    expect(host.pendingProviders()).toHaveLength(0);
+    /* 用户在设置里撤销了授权 */
+    providerAllowed = false;
+    host.registry.setAllowed('plug', false);
+    /* 过了很久（远超 10 分钟申请有效期），插件又推了一张卡 */
+    vi.advanceTimersByTime(20 * 60_000);
+    a.post(cardOf('k2'));
+    expect(host.pendingProviders()).toHaveLength(1);
+    expect(host.entries().some((e) => e.rawKey === '__consent:plug')).toBe(true);
+  });
 });
 
 describe('SurfaceHost 动作与效果', () => {

@@ -41,13 +41,17 @@ class SupportModal {
     const layer = createDiv();
     layer.className = 'bzhm-mdl-layer bzhm-sup-layer';
     layer.setAttribute('data-bzhm-mdl', 'support');
+    layer.setAttribute('tabindex', '-1');
     this.layer = layer;
     setHtml(layer, supportModalHTML());
+    const activeEl = document.activeElement as HTMLElement | null;
+    this.previousFocus = activeEl && activeEl !== document.body ? activeEl : null;
     document.body.appendChild(layer);
     layer.addEventListener('click', (e) => this.handleClick(e));
     document.addEventListener('keydown', this.onKey, true);
-    const activeEl = document.activeElement as HTMLElement | null;
-    this.previousFocus = activeEl && activeEl !== document.body ? activeEl : null;
+    /* 打开就把键盘焦点收进弹窗，键盘与读屏用户不必先按 Tab 才进来 */
+    const closeBtn = layer.querySelector<HTMLElement>('[data-role="supclose"]');
+    (closeBtn ?? layer).focus({ preventScroll: true });
     this.off = onPatronsChange((list) => this.refreshList(list));
     this.refreshList(currentPatrons());
     void refreshPatrons({ force: true });

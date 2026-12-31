@@ -265,11 +265,14 @@ export const EN: Record<string, string> = {
     'Plugins, guides and maintenance are all done by one person. If this helps, scan the code to buy a coffee; leave a name and it appears below.',
   '名单正在加载…': 'Loading the list…',
   '名单还没拉到，稍后再试。': 'The list has not loaded yet. Try again later.',
+  '还没有人留名。': 'Nobody has left a name yet.',
 
   /* ---------- 内置配套插件 ---------- */
   '读书': 'Read',
   '复习': 'Review',
   '记账本': 'Ledger',
+  '局域网与 P2P 同步 · 备份 · 冲突处理': 'LAN & P2P sync · backup · conflicts',
+  '还有 {n} 个入口，点开看全部': '{n} more entries · open to see all',
   '记账': 'Ledger',
   'EPUB / PDF · 划线 · 听书': 'EPUB / PDF · highlights · audio',
   '到期卡片队列': 'Due card queue',

@@ -7,14 +7,15 @@
   "license": "GPL-3.0-only",
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "once": "node scripts/check-secrets.mjs && node esbuild.config.mjs once",
-    "build": "node scripts/check-secrets.mjs && node esbuild.config.mjs production",
+    "once": "node scripts/check-secrets.mjs && node scripts/check-i18n.mjs && node esbuild.config.mjs once",
+    "build": "node scripts/check-secrets.mjs && node scripts/check-i18n.mjs && node esbuild.config.mjs production",
     "css": "node scripts/build-css.mjs",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:bsp": "node scripts/test-bsp.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "security": "node scripts/check-secrets.mjs && node scripts/check-history.mjs",
     "hooks": "node scripts/install-git-hooks.mjs",
     "lint": "eslint src --max-warnings 0",
@@ -33,10 +34,5 @@
     "typescript": "^5.4.5",
     "typescript-eslint": "^8.75.0",
     "vitest": "^2.1.9"
-  },
-  "dependencies": {
-    "@noble/curves": "^1.9.7",
-    "@noble/hashes": "^1.8.2",
-    "tweetnacl": "^1.0.3"
   }
 }

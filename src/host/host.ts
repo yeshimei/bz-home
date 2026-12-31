@@ -968,8 +968,8 @@ export class HostManager {
     const items = this.bottomItemsEl;
     if (!dock || !items || !dock.isConnected) return;
     const entries = this.plugin.entriesFor(this.copyId);
-    /* 入口与窗口宽度都没变时，整条底栏没必要拆了重建 */
-    const sig = `${window.innerWidth}|${entries.map((e) => `${e.id}:${e.name}:${e.color || ''}`).join('|')}`;
+    /* 入口与窗口宽度都没变时，整条底栏没必要拆了重建（图标也要进签名，只换图标不换名也得刷新） */
+    const sig = `${window.innerWidth}|${entries.map((e) => `${e.id}:${e.name}:${e.color || ''}:${e.icon || ''}`).join('|')}`;
     if (sig === this.bottomSig && items.childElementCount > 0) return;
     this.bottomSig = sig;
     const count = entries.length;
@@ -990,7 +990,13 @@ export class HostManager {
     dock.style.setProperty('--bz-dock-item', `${size}px`);
 
     items.innerHTML = '';
-    const shown = entries.slice(0, Math.min(limit, fit));
+    /* 放不下时末尾还会多一个「+N」按钮，先把它的宽度留出来再算能放几个 */
+    let visible = Math.min(limit, fit);
+    if (entries.length > visible) {
+      const withMore = Math.max(1, Math.floor((maxWidth - fixed - 26 + 4) / (size + 4)));
+      visible = Math.max(1, Math.min(limit, withMore));
+    }
+    const shown = entries.slice(0, visible);
     for (const e of shown) {
       const btn = createEl('button');
       btn.type = 'button';
@@ -1012,6 +1018,23 @@ export class HostManager {
       });
       this.bindIconSort(btn, items, 'x', () => this.commitDockOrder());
       items.appendChild(btn);
+    }
+    /* 放不下的入口给一个「+N」提示，点开完整面板查看，别让人以为入口丢了 */
+    const more = entries.length - shown.length;
+    if (more > 0) {
+      const hint = createEl('button');
+      hint.type = 'button';
+      hint.className = 'bzhm-host-bottom-more';
+      hint.textContent = `+${more}`;
+      const label = t('还有 {n} 个入口，点开看全部', { n: more });
+      hint.setAttribute('aria-label', label);
+      hint.dataset.tip = label;
+      hint.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (!this.clickAllowed()) return;
+        this.togglePop('bottom');
+      });
+      items.appendChild(hint);
     }
   }
 
@@ -1326,7 +1349,7 @@ export class HostManager {
         const parent = el.parentElement;
         parent.appendChild(el);
         this.placeAtIndex(el, parent, this.hintData.headerIndex ?? -1);
-        this.bindTriggerGesture(el, { parent, axis: 'x', commit: () => this.commitHeaderOrder() });
+        this.bindTriggerGesture(el, { parent, axis: 'x', commit: () => this.commitHeaderOrder(el) });
       } else {
         this.bindTriggerGesture(el);
       }
@@ -1337,8 +1360,8 @@ export class HostManager {
     }
   }
 
-  private commitHeaderOrder(): void {
-    const el = this.headerActions[this.headerActions.length - 1];
+  /** 多窗格时每格页眉各挂一枚，必须按被拖的那一枚算位置，不能拿最后挂上去的顶替 */
+  private commitHeaderOrder(el: HTMLElement | null): void {
     const parent = el?.parentElement;
     if (!el || !parent) return;
     const index = Array.from(parent.children).indexOf(el);

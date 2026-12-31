@@ -357,6 +357,12 @@ function dayKeyOf(ts: number): string {
 
 export class Panel {
   root: HTMLElement | null = null;
+  /** 跟随根元素所在的窗口（主窗或独立弹出窗口），全局事件不写死主窗口的 document */
+  private get doc(): Document {
+    return this.root?.ownerDocument ?? document;
+  }
+
+
   private api: PanelApi;
   private hostLabel = t('浮窗');
   private hostKind = 'float';
@@ -1469,9 +1475,9 @@ export class Panel {
     this.splitCache = { padL, padR, content, left: rect.left, raf: 0, x: e.clientX };
     split.classList.add('bzhm-p-split--drag');
     body.classList.add('bzhm-p-body--splitting');
-    document.addEventListener('pointermove', this.onSplitMove);
-    document.addEventListener('pointerup', this.onSplitUp);
-    document.addEventListener('pointercancel', this.onSplitUp);
+    this.doc.addEventListener('pointermove', this.onSplitMove);
+    this.doc.addEventListener('pointerup', this.onSplitUp);
+    this.doc.addEventListener('pointercancel', this.onSplitUp);
     this.queueSplitFrame(e);
   }
 
@@ -1508,9 +1514,9 @@ export class Panel {
     if (body) body.classList.remove('bzhm-p-body--splitting');
     split?.classList.remove('bzhm-p-split--drag');
     this.splitBody = null;
-    document.removeEventListener('pointermove', this.onSplitMove);
-    document.removeEventListener('pointerup', this.onSplitUp);
-    document.removeEventListener('pointercancel', this.onSplitUp);
+    this.doc.removeEventListener('pointermove', this.onSplitMove);
+    this.doc.removeEventListener('pointerup', this.onSplitUp);
+    this.doc.removeEventListener('pointercancel', this.onSplitUp);
     this.persistSplit();
   }
 
@@ -1568,20 +1574,20 @@ export class Panel {
           + `<span class="bzhm-fmi-c">${icon('check', 12)}</span></button>`;
       }).join('')
       + '</div>');
-    document.body.appendChild(menu);
+    this.doc.body.appendChild(menu);
     this.formMenu = menu;
     this.formMenuTrigger = trigger;
     trigger.setAttribute('aria-expanded', 'true');
 
     // 菜单不开就不挂 document 监听：避免多副本时一份点击跑 N 套菜单判断
-    document.addEventListener('click', this.onDocClick);
-    document.addEventListener('keydown', this.onDocKey);
+    this.doc.addEventListener('click', this.onDocClick);
+    this.doc.addEventListener('keydown', this.onDocKey);
 
     const r = trigger.getBoundingClientRect();
     const w = menu.offsetWidth;
     const h = menu.offsetHeight;
-    const vw = document.documentElement.clientWidth;
-    const vh = document.documentElement.clientHeight;
+    const vw = this.doc.documentElement.clientWidth;
+    const vh = this.doc.documentElement.clientHeight;
     const left = Math.min(Math.max(10, r.left), vw - w - 10);
     let top = r.top - h - 8;
     if (top < 10) top = Math.min(r.bottom + 8, vh - h - 10);
@@ -1603,10 +1609,12 @@ export class Panel {
 
   private closeFormMenu(): void {
     if (!this.formMenu) return;
+    /* 菜单挂在哪份 document 上就从哪份摘监听：面板已卸下时根元素可能先没了 */
+    const doc = this.formMenu.ownerDocument || this.doc;
     this.formMenu.remove();
     this.formMenu = null;
-    document.removeEventListener('click', this.onDocClick);
-    document.removeEventListener('keydown', this.onDocKey);
+    doc.removeEventListener('click', this.onDocClick);
+    doc.removeEventListener('keydown', this.onDocKey);
     window.removeEventListener('scroll', this.closeFormMenuHandler);
     window.removeEventListener('resize', this.closeFormMenuHandler);
     if (this.formMenuTrigger) {
@@ -1651,7 +1659,7 @@ export class Panel {
     if (!this.formMenu) return;
     const items = Array.from(this.formMenu.querySelectorAll<HTMLElement>('.bzhm-fmi'));
     if (!items.length) return;
-    const active = document.activeElement as HTMLElement | null;
+    const active = this.doc.activeElement as HTMLElement | null;
     const at = active ? items.indexOf(active) : -1;
     if (e.key === 'Escape') {
       e.preventDefault();

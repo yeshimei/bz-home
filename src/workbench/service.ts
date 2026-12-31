@@ -23,6 +23,9 @@ import { emptyBzSnap, loadBz, actBz } from './provider-bz';
 import { emptyEntitlement, loadEntitlement } from './entitlement';
 import type { HomePersist } from './provider-home';
 
+/** 工作台的全部域（顺序固定）；新增域只改这一处，全量刷新与局部刷新的判断都跟着走 */
+export const ALL_DOMAINS: readonly Domain[] = ['reader', 'review', 'bill', 'sync', 'home', 'bz'];
+
 export interface ServiceOptions {
   app: unknown;
   copyText?: (text: string) => Promise<void> | void;
@@ -110,7 +113,7 @@ export class WorkbenchService implements WorkbenchServices {
       const home = await loadHome(deps, { reader, review, bill }).catch((e: unknown) => emptyHomeSnap('error', msgOf(e)));
       this.ent = ent;
       this.data = { reader, review, bill, sync, home, bz, loadedAt: this.now() };
-      this.notify(['reader', 'review', 'bill', 'sync', 'home', 'bz']);
+      this.notify([...ALL_DOMAINS]);
       return this.data;
     })();
     this.inflight = p;

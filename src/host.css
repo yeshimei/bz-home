@@ -448,8 +448,23 @@ body[data-bzhm-platform="mac"] .bzhm-host-edge-rail { backdrop-filter: blur(8px)
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
 .bzhm-host-bottom-item svg { width: calc(var(--bz-dock-item, 40px) * .5); height: calc(var(--bz-dock-item, 40px) * .5); }
-.bzhm-host-bottom-more { font-family: var(--mono); font-size: 15px; letter-spacing: .08em; color: var(--dim); }
-.bzhm-host-bottom-more:hover { color: var(--ink); }
+.bzhm-host-bottom-more {
+  min-width: 26px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: .04em;
+  color: var(--dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.bzhm-host-bottom-more:hover { color: var(--ink); background: var(--w-hover); }
 
 /* dock 悬停名签：原型 .tip--dock */
 .bzhm-host-bottom-item::after {
