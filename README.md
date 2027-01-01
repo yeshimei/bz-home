@@ -27,7 +27,7 @@
   <p><b>11 种形态 · 想停哪儿，就停哪儿</b></p>
   <p><img src="docs/images/forms-overview.png" width="720" alt="bz home 11 种形态总览：浮窗、左栏页、右栏页、标签页，以及底栏、灵动岛、左贴边、右贴边、图标区、状态栏与页眉图标"></p>
 
-  <p><b>灵动岛 · 四种场景</b></p>
+  <p><b>灵动岛</b></p>
   <p><img src="docs/images/island-scenes.png" width="720" alt="bz home 灵动岛四场景：继续阅读、今日复习、专注阅读、今日待办，含展开卡片与收起胶囊"></p>
 
   <p><b>三页浮窗 · 入口 / 时间线 / 工作台</b></p>
@@ -190,7 +190,7 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
   <p><b>11 forms · dock it wherever you want</b></p>
   <p><img src="docs/images/forms-overview-en.png" width="720" alt="bz home 11 forms overview: floating window, left sidebar, right sidebar and tab page, plus bottom bar, Dynamic Island, left/right edge, ribbon, status bar and header icon"></p>
 
-  <p><b>Dynamic Island · four scenes</b></p>
+  <p><b>Dynamic Island</b></p>
   <p><img src="docs/images/island-scenes-en.png" width="720" alt="bz home Dynamic Island scenes: continue reading, today's review, focus reading and today's to-dos, expanded card and collapsed pill"></p>
 
   <p><b>Three-page float · entries / timeline / workbench</b></p>
