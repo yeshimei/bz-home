@@ -12605,8 +12605,9 @@ button.bzhm-wb-reader-iconbtn {
 }
 
 .bzhm-wb-reader-actions .bzhm-wb-reader-btn-ghost {
-  width: 22px;
-  padding: 0;
+  width: auto;
+  min-width: 22px;
+  padding: 0 6px;
   justify-content: center;
 }
 
@@ -13207,7 +13208,7 @@ input.bzhm-wb-reader-input {
 .bzhm-wb-reader-heat-body { display: flex; gap: 4px; flex: 1; min-height: 0; }
 .bzhm-wb-reader-heat-wds { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); font-size: 9px; color: var(--wb-ink3); line-height: 1; }
 .bzhm-wb-reader-heat { flex: 1; display: grid; gap: 3px; min-height: 0; }
-.bzhm-wb-reader-cell { border: 0; border-radius: 3px; padding: 0; background: var(--wb-line2); cursor: pointer; min-width: 0; min-height: 0; }
+.bzhm-wb-reader-cell { border: 0; border-radius: 3px; padding: 0; background: var(--wb-line2); cursor: pointer; min-width: 0; min-height: 0; height: 100%; }
 .bzhm-wb-reader-cell.l1 { background: color-mix(in srgb, var(--wb-c-reader) 28%, var(--wb-line2)); }
 .bzhm-wb-reader-cell.l2 { background: color-mix(in srgb, var(--wb-c-reader) 50%, var(--wb-line2)); }
 .bzhm-wb-reader-cell.l3 { background: color-mix(in srgb, var(--wb-c-reader) 74%, var(--wb-line2)); }
@@ -14771,7 +14772,7 @@ button.bzhm-wb-bill-qa-flow {
   box-shadow: none;
   background: transparent;
   height: 24px;
-  padding: 0 10px;
+  padding: 0 7px;
   border-radius: 7px;
   font-family: var(--wb-sans);
   font-size: 12px;
@@ -14782,6 +14783,11 @@ button.bzhm-wb-bill-qa-flow {
 
 button.bzhm-wb-bill-qa-flow:hover {
   color: var(--wb-ink);
+}
+
+.bzhm-wb-bill-qa.is-en button.bzhm-wb-bill-qa-flow {
+  padding: 0 5px;
+  font-size: 11px;
 }
 
 button.bzhm-wb-bill-qa-flow.is-on {
@@ -15303,6 +15309,20 @@ button.bzhm-wb-bill-btn:disabled {
   font-size: 11.5px;
   color: var(--wb-ink);
   white-space: nowrap;
+}
+
+.bzhm-wb-bill-donut-wrap.is-en .bzhm-wb-bill-lg-row {
+  gap: 4px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+.bzhm-wb-bill-donut-wrap.is-en .bzhm-wb-bill-lg-name {
+  font-size: 10.5px;
+}
+
+.bzhm-wb-bill-donut-wrap.is-en .bzhm-wb-bill-lg-val {
+  font-size: 10px;
 }
 
 .bzhm-wb-bill-trend-root {
@@ -16754,6 +16774,10 @@ textarea.bzhm-wb-home-note-area {
 .bzhm-wb-home-count {
   justify-content: center;
   gap: 4px;
+}
+
+.bzhm-wb-home-count.is-compact .bzhm-wb-home-count-head {
+  display: none;
 }
 
 .bzhm-wb-home-count-empty {

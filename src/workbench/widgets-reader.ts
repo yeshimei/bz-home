@@ -6,6 +6,7 @@
  * 视觉对齐原型 widgets-reader.js，类名前缀 .bzhm-wb-reader-，样式在 widgets-reader.css。
  * ============================================================ */
 import { setHtml } from '../ui/dom';
+import { locale, t as tr } from '../i18n';
 import type { ReaderBook, ReaderSnap, WidgetContext, WorkbenchWidgetDef } from './types';
 
 /* ---------------- 图标（20×20，stroke currentColor，1.5 细线） ---------------- */
@@ -37,11 +38,11 @@ function snapOf(ctx: WidgetContext): ReaderSnap {
 
 function stateBox(ctx: WidgetContext, title: string, sub?: string): void {
   const box = createDiv({ cls: 'bzhm-wb-state' });
-  box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: title }));
-  if (sub) box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: sub }));
+  box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: tr(title) }));
+  if (sub) box.appendChild(createDiv({ cls: 'bzhm-wb-state-s', text: tr(sub) }));
   /* 空态带出路：书架为空时给一个去阅读器的入口 */
   if (title.includes('空') || title.includes('还没有')) {
-    const btn = box.createEl('button', { cls: 'bzhm-wb-reader-btn bzhm-wb-reader-btn-primary bzhm-wb-reader-state-cta', text: '去阅读器' });
+    const btn = box.createEl('button', { cls: 'bzhm-wb-reader-btn bzhm-wb-reader-btn-primary bzhm-wb-reader-state-cta', text: tr('去阅读器') });
     btn.addEventListener('click', () => { ctx.svc.openEntry('reader'); });
   }
   ctx.el.replaceChildren(box);
@@ -51,15 +52,15 @@ function stateBox(ctx: WidgetContext, title: string, sub?: string): void {
 function renderStatus(ctx: WidgetContext): boolean {
   const snap = snapOf(ctx);
   if (snap.status === 'missing') {
-    stateBox(ctx, 'bz Reader 未启用', '安装并启用 bz Reader 后显示书架');
+    stateBox(ctx, tr('bz Reader 未启用'), tr('安装并启用 bz Reader 后显示书架'));
     return true;
   }
   if (snap.status === 'error') {
-    stateBox(ctx, '读取失败', snap.message || '数据损坏');
+    stateBox(ctx, tr('读取失败'), snap.message || tr('数据损坏'));
     return true;
   }
   if (snap.status === 'empty') {
-    stateBox(ctx, '书架是空的', snap.message || '还没有阅读记录');
+    stateBox(ctx, tr('书架是空的'), snap.message || tr('还没有阅读记录'));
     return true;
   }
   return false;
@@ -133,10 +134,10 @@ function relTime(ts: number | undefined, nowMs: number): string {
   const now = new Date(nowMs || Date.now());
   const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   const dk = (x: Date): string => `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`;
-  if (dk(d) === dk(now)) return `今天 ${hm}`;
+  if (dk(d) === dk(now)) return locale() === 'en' ? `Today ${hm}` : `今天 ${hm}`;
   const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (dk(d) === dk(y)) return `昨天 ${hm}`;
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  if (dk(d) === dk(y)) return locale() === 'en' ? `Yesterday ${hm}` : `昨天 ${hm}`;
+  return locale() === 'en' ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
 function mountContinue(ctx: WidgetContext): void {
@@ -144,7 +145,7 @@ function mountContinue(ctx: WidgetContext): void {
   const snap = snapOf(ctx);
   const book = snap.book;
   if (!book) {
-    stateBox(ctx, '书架是空的');
+    stateBox(ctx, tr('书架是空的'));
     return;
   }
 
@@ -175,16 +176,16 @@ function mountContinue(ctx: WidgetContext): void {
       `</div>` +
       `<div class="bzhm-wb-reader-main">` +
         `<div class="bzhm-wb-reader-title">${ctx.esc(book.title)}</div>` +
-        `<div class="bzhm-wb-reader-sub">${ctx.esc([book.author || '未署名', chapter].filter(Boolean).join(' · '))}</div>` +
+        `<div class="bzhm-wb-reader-sub">${ctx.esc([book.author || tr('未署名'), chapter].filter(Boolean).join(' · '))}</div>` +
         `<div class="bzhm-wb-reader-row">` +
           `<div class="bzhm-wb-reader-bar"><i style="width:${progress}%"></i></div>` +
           `<span class="bzhm-wb-reader-num-sm">${progress}%</span>` +
         `</div>` +
-        `<div class="bzhm-wb-reader-sub bzhm-wb-reader-continue-meta">今日已读 ${today} 分钟${last ? ` · ${ctx.esc(last)} 打开` : ''}</div>` +
+        `<div class="bzhm-wb-reader-sub bzhm-wb-reader-continue-meta">${ctx.esc(tr('今日已读 {n} 分钟', { n: today }))}${last ? ` · ${ctx.esc(tr('{time} 打开', { time: last }))}` : ''}</div>` +
       `</div>` +
     `</div>` +
     `<div class="bzhm-wb-reader-row bzhm-wb-reader-actions">` +
-      `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-primary" data-action="open">接着读 <i>→</i></button>` +
+      `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-primary" data-action="open">${ctx.esc(tr('接着读'))} <i>→</i></button>` +
     `</div>`,
   );
 
@@ -225,12 +226,12 @@ function mountGoal(ctx: WidgetContext): void {
         `</svg>` +
         `<div class="bzhm-wb-reader-ring-num">` +
           `<span class="bzhm-wb-reader-num-sm">${minutes}</span>` +
-          `<span class="bzhm-wb-reader-sub">/ ${goal} 分</span>` +
+          `<span class="bzhm-wb-reader-sub">${ctx.esc(tr('/ {n} 分', { n: goal }))}</span>` +
         `</div>` +
       `</div>` +
       `<div class="bzhm-wb-reader-main">` +
-        `<div class="bzhm-wb-reader-goal-state ${done ? 'is-done' : ''}">${goal <= 0 ? '还没设每日目标' : done ? '已达标 ✓' : `还差 ${left} 分钟`}</div>` +
-        `<div class="bzhm-wb-reader-sub">${ic('flame')} 连续 <span class="bzhm-wb-reader-num-sm">${snap.streak}</span> 天</div>` +
+        `<div class="bzhm-wb-reader-goal-state ${done ? 'is-done' : ''}">${ctx.esc(goal <= 0 ? tr('还没设每日目标') : done ? tr('已达标 ✓') : tr('还差 {n} 分钟', { n: left }))}</div>` +
+        `<div class="bzhm-wb-reader-sub">${ic('flame')} ${ctx.esc(tr('连续'))} <span class="bzhm-wb-reader-num-sm">${snap.streak}</span> ${ctx.esc(tr('天'))}</div>` +
       `</div>` +
     `</div>`,
   );
@@ -243,7 +244,7 @@ function mountShelf(ctx: WidgetContext): void {
   if (renderStatus(ctx)) return;
   const snap = snapOf(ctx);
   if (!snap.shelf.length) {
-    stateBox(ctx, '书架是空的');
+    stateBox(ctx, tr('书架是空的'));
     return;
   }
 
@@ -263,7 +264,7 @@ function mountShelf(ctx: WidgetContext): void {
       (b.cover ? `<img class="bzhm-wb-reader-cover-img" src="${ctx.esc(b.cover)}" alt="" draggable="false">` : '') +
         `<span class="bzhm-wb-reader-cover-t">${ctx.esc(b.short || b.title)}</span>` +
         `<span class="bzhm-wb-reader-cover-p">${Math.round(b.progress)}%</span>` +
-        `<span class="bzhm-wb-reader-shelf-tip" role="tooltip"><b>${ctx.esc(b.title)}</b><em>${ctx.esc(b.author || '未署名')}</em><i>已读 ${Math.round(b.progress)}%${b.id === currentId ? ' · 在读' : ''}</i></span>`,
+        `<span class="bzhm-wb-reader-shelf-tip" role="tooltip"><b>${ctx.esc(b.title)}</b><em>${ctx.esc(b.author || tr('未署名'))}</em><i>${ctx.esc(tr('已读 {n}%', { n: Math.round(b.progress) }))}${b.id === currentId ? ` · ${ctx.esc(tr('在读'))}` : ''}</i></span>`,
     );
     root.appendChild(item);
   }
@@ -309,8 +310,8 @@ function mountHighlight(ctx: WidgetContext): void {
           `<span class="bzhm-wb-reader-pager" data-pager></span>` +
           `<button class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next">${ic('next')}</button>` +
         `</div>` +
-        `<button class="bzhm-wb-reader-btn" data-action="open">看原文</button>` +
-        `<button class="bzhm-wb-reader-btn" data-action="copy">${ic('copy')}复制</button>` +
+        `<button class="bzhm-wb-reader-btn" data-action="open">${tr('看原文')}</button>` +
+        `<button class="bzhm-wb-reader-btn" data-action="copy">${ic('copy')}${tr('复制')}</button>` +
       `</div>`,
   );
 
@@ -344,7 +345,7 @@ function mountHighlight(ctx: WidgetContext): void {
         if (!res.ok && res.message) ctx.svc.toast(res.message);
       });
     } else if (action === 'copy') {
-      void act(ctx, 'copy', { text: list[idx].text }).then((res) => { if (res.ok) ctx.svc.toast('已复制这条摘录'); });
+      void act(ctx, 'copy', { text: list[idx].text }).then((res) => { if (res.ok) ctx.svc.toast(tr('已复制这条摘录')); });
     }
   });
   ctx.el.replaceChildren(root);
@@ -379,21 +380,26 @@ function mountHeat(ctx: WidgetContext): void {
     const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + idx);
     const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
     const v = heat[idx] ?? 0;
-    const label = `${d.getMonth() + 1}月${d.getDate()}日 · ${v} 分钟`;
+    const label = locale() === 'en'
+      ? `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()} · ${v} min`
+      : `${d.getMonth() + 1}月${d.getDate()}日 · ${v} 分钟`;
     slots.push(`<button type="button" class="bzhm-wb-reader-cell l${level(v)}${key === todayKey ? ' is-today' : ''}" data-action="cell" data-label="${label}" title="${label}" aria-label="${label}"></button>`);
   }
   const week = heat.slice(-7).reduce((a, b) => a + b, 0);
   const sum = heat.reduce((a, b) => a + b, 0);
+  const wds = locale() === 'en'
+    ? ['<span>M</span><span></span><span>W</span><span></span><span>F</span><span></span><span>S</span>']
+    : ['<span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span>'];
 
   const root = createDiv();
   root.className = 'bzhm-wb-reader-stack bzhm-wb-reader-heat-root';
   setHtml(
     root,
     `<div class="bzhm-wb-reader-heat-body">` +
-      `<div class="bzhm-wb-reader-heat-wds"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div>` +
+      `<div class="bzhm-wb-reader-heat-wds">${wds}</div>` +
       `<div class="bzhm-wb-reader-heat" style="grid-template-columns:repeat(${cols}, minmax(0, 1fr));grid-template-rows:repeat(7, minmax(0, 1fr))">${slots.join('')}</div>` +
     `</div>` +
-    `<div class="bzhm-wb-reader-row bzhm-wb-reader-foot"><span class="bzhm-wb-reader-sub" data-detail>近 ${n} 天 ${sum} 分钟 · 点格子看当天</span><span class="bzhm-wb-reader-num-sm">本周 ${week}</span></div>`,
+    `<div class="bzhm-wb-reader-row bzhm-wb-reader-foot"><span class="bzhm-wb-reader-sub" data-detail>${ctx.esc(tr('近 {n} 天 {sum} 分钟 · 点格子看当天', { n, sum }))}</span><span class="bzhm-wb-reader-num-sm">${ctx.esc(tr('本周 {n}', { n: week }))}</span></div>`,
   );
   root.addEventListener('click', (ev) => {
     const btn = (ev.target as Element | null)?.closest<HTMLElement>('[data-action="cell"]');
@@ -413,12 +419,12 @@ function mountStats(ctx: WidgetContext): void {
   const max = Math.max(1, ...week);
   const sum = week.reduce((a, b) => a + b, 0);
   const now = new Date(ctx.data.loadedAt || Date.now());
-  const wd = ['日', '一', '二', '三', '四', '五', '六'];
+  const wd = locale() === 'en' ? ['S', 'M', 'T', 'W', 'T', 'F', 'S'] : ['日', '一', '二', '三', '四', '五', '六'];
   const bars = week
     .map((v, i) => {
       const h = Math.max(6, Math.round((v / max) * 100));
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (week.length - 1 - i));
-      const label = `周${wd[d.getDay()]} · ${v} 分钟`;
+      const label = tr('{day} · {n} min', { day: wd[d.getDay()], n: v });
       return `<div class="bzhm-wb-reader-bar-col" title="${label}"><i class="${v === 0 ? 'zero' : ''}" style="height:${h}%"></i><span class="bzhm-wb-reader-bar-lb${i === week.length - 1 ? ' is-today' : ''}">${wd[d.getDay()]}</span></div>`;
     })
     .join('');
@@ -428,9 +434,9 @@ function mountStats(ctx: WidgetContext): void {
   setHtml(
     root,
     `<div class="bzhm-wb-reader-row bzhm-wb-reader-stat-row">` +
-      `<div><div class="bzhm-wb-reader-num">${snap.wpm > 0 ? snap.wpm : '—'}</div><div class="bzhm-wb-reader-sub">字 / 分钟</div></div>` +
-      `<div><div class="bzhm-wb-reader-num">${snap.wordsToday > 0 ? snap.wordsToday.toLocaleString() : '—'}</div><div class="bzhm-wb-reader-sub">今日字数</div></div>` +
-      `<div class="bzhm-wb-reader-stat-week"><div class="bzhm-wb-reader-num">${sum}</div><div class="bzhm-wb-reader-sub">本周分钟</div></div>` +
+      `<div><div class="bzhm-wb-reader-num">${snap.wpm > 0 ? snap.wpm : '—'}</div><div class="bzhm-wb-reader-sub">${ctx.esc(tr('字 / 分钟'))}</div></div>` +
+      `<div><div class="bzhm-wb-reader-num">${snap.wordsToday > 0 ? snap.wordsToday.toLocaleString() : '—'}</div><div class="bzhm-wb-reader-sub">${ctx.esc(tr('今日字数'))}</div></div>` +
+      `<div class="bzhm-wb-reader-stat-week"><div class="bzhm-wb-reader-num">${sum}</div><div class="bzhm-wb-reader-sub">${ctx.esc(tr('本周分钟'))}</div></div>` +
     `</div>` +
     `<div class="bzhm-wb-reader-bars">${bars}</div>`,
   );
@@ -483,17 +489,17 @@ function mountTts(ctx: WidgetContext): void {
     setHtml(
       root,
       `<div class="bzhm-wb-reader-row">` +
-        `<button type="button" class="bzhm-wb-reader-iconbtn" data-action="toggle" title="播放 / 暂停">${ic(on ? 'pause' : 'play')}</button>` +
+        `<button type="button" class="bzhm-wb-reader-iconbtn" data-action="toggle" title="${tr('播放 / 暂停')}">${ic(on ? 'pause' : 'play')}</button>` +
         `<div class="bzhm-wb-reader-main">` +
           `<div class="bzhm-wb-reader-tts-title">${ic('speaker')} ${ctx.esc(book.title)}</div>` +
-          `<div class="bzhm-wb-reader-sub bzhm-wb-reader-tts-ch">${ctx.esc(chapter || (on ? '正在朗读' : '上次读到'))}${on ? ' · 正在朗读' : ''}</div>` +
+          `<div class="bzhm-wb-reader-sub bzhm-wb-reader-tts-ch">${ctx.esc(chapter || (on ? tr('正在朗读') : tr('上次读到')))}${on ? ` · ${tr('正在朗读')}` : ''}</div>` +
           `<div class="bzhm-wb-reader-wave${on ? ' is-on' : ''}"><i></i><i></i><i></i><i></i><i></i></div>` +
         `</div>` +
         `<button type="button" class="bzhm-wb-reader-btn" data-action="rate">${Number(live?.rate ?? 1).toFixed(1)}×</button>` +
       `</div>` +
       `<div class="bzhm-wb-reader-row bzhm-wb-reader-actions">` +
-        `<button type="button" class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="prev-chapter">${ic('prev')}上一章</button>` +
-        `<button type="button" class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next-chapter">下一章${ic('next')}</button>` +
+        `<button type="button" class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="prev-chapter">${ic('prev')}${tr('上一章')}</button>` +
+        `<button type="button" class="bzhm-wb-reader-btn bzhm-wb-reader-btn-ghost" data-action="next-chapter">${tr('下一章')}${ic('next')}</button>` +
       `</div>`,
     );
   };
@@ -552,7 +558,7 @@ function mountSearch(ctx: WidgetContext): void {
   setHtml(
     root,
     `<div class="bzhm-wb-reader-row">` +
-      `<div class="bzhm-wb-reader-search-box">${ic('search')}<input class="bzhm-wb-reader-input" placeholder="搜摘录 / 章节 / 书名"></div>` +
+      `<div class="bzhm-wb-reader-search-box">${ic('search')}<input class="bzhm-wb-reader-input" placeholder="${ctx.esc(tr('搜摘录 / 章节 / 书名'))}"></div>` +
       `<span class="bzhm-wb-reader-count bzhm-wb-reader-sub"></span>` +
     `</div>` +
     `<div class="bzhm-wb-reader-scroll bzhm-wb-reader-search-results"></div>`,
@@ -568,7 +574,7 @@ function mountSearch(ctx: WidgetContext): void {
     );
     setHtml(
       results,
-      list.length === 0 ? '<div class="bzhm-wb-reader-empty">没有匹配的摘录</div>' : list
+      list.length === 0 ? `<div class="bzhm-wb-reader-empty">${ctx.esc(tr('没有匹配的摘录'))}</div>` : list
         .map((it) => {
           const title = `${highlight(it.book, q, esc)} · ${highlight(it.chapter, q, esc)}`;
           return `<div class="bzhm-wb-reader-item" role="button" tabindex="0" data-id="${esc(it.id ?? '')}" data-book-id="${esc(it.bookId ?? '')}" data-book="${esc(it.book)}" data-chapter="${esc(it.chapter)}">` +
@@ -579,7 +585,7 @@ function mountSearch(ctx: WidgetContext): void {
         })
         .join(''),
     );
-    count.textContent = `${list.length} 条`;
+    count.textContent = tr('{n} 条', { n: list.length });
   };
   render();
 
@@ -643,26 +649,26 @@ function mountBookmarks(ctx: WidgetContext): void {
     row.dataset.bookId = bm.bookId ?? '';
     row.setAttribute('role', 'button');
     row.setAttribute('tabindex', '0');
-    row.title = '点一下跳到这条书签的位置';
+    row.title = tr('点一下跳到这条书签的位置');
     setHtml(
       row,
       `<div class="bzhm-wb-reader-main">` +
         `<div class="bzhm-wb-reader-item-title">${ctx.esc(bm.book || book?.title || '')}${bm.book ? ' · ' : ''}${ctx.esc(bm.chapter)}</div>` +
-        `<div class="bzhm-wb-reader-sub">${ctx.esc(bm.note || '（无备注）')}</div>` +
+        `<div class="bzhm-wb-reader-sub">${ctx.esc(bm.note || tr('（无备注）'))}</div>` +
       `</div>` +
       `<span class="bzhm-wb-reader-num-sm">${Math.round(bm.pct)}%</span>`,
     );
     listEl.appendChild(row);
   }
   root.appendChild(listEl);
-  root.appendChild(createDiv({ cls: 'bzhm-wb-reader-sub bzhm-wb-reader-bm-tip', text: '点一条书签可跳到对应位置' }));
+  root.appendChild(createDiv({ cls: 'bzhm-wb-reader-sub bzhm-wb-reader-bm-tip', text: tr('点一条书签可跳到对应位置') }));
 
   const openBookmark = (row: HTMLElement): void => {
     const idx = Array.from(listEl.querySelectorAll('.bzhm-wb-reader-bm')).indexOf(row);
     const bm = list[idx];
     if (!bm) return;
     void act(ctx, 'open-bookmark', { bookId: bm.bookId, id: bm.id }).then((res) => {
-      if (res.ok) ctx.svc.toast(`已跳到书签位置${bm.book ? ` · 《${bm.book}》` : ''}`);
+      if (res.ok) ctx.svc.toast(tr('已跳到书签位置'));
       else if (res.message) ctx.svc.toast(res.message);
     });
   };
@@ -687,19 +693,20 @@ function mountMilestone(ctx: WidgetContext): void {
   if (renderStatus(ctx)) return;
   const snap = snapOf(ctx);
   if (!snap.shelf.length) {
-    stateBox(ctx, '书架是空的');
+    stateBox(ctx, tr('书架是空的'));
     return;
   }
   const reading = Math.max(0, snap.totalBooks - snap.finishedBooks);
+  const bookUnit = locale() === 'en' ? '' : tr('本');
   const cells = [
-    { icon: 'target', value: String(snap.finishedBooks), unit: '本', label: '已读完' },
-    { icon: 'books', value: String(reading), unit: '本', label: '在读' },
-    { icon: 'flame', value: String(snap.streak), unit: '天', label: '连续' },
+    { icon: 'target', value: String(snap.finishedBooks), unit: bookUnit, label: tr('已读完') },
+    { icon: 'books', value: String(reading), unit: bookUnit, label: tr('在读') },
+    { icon: 'flame', value: String(snap.streak), unit: tr('天'), label: tr('连续') },
     {
       icon: 'clock',
       value: formatMinutes(snap.totalMinutes),
-      unit: snap.totalMinutes >= 60 ? '' : '分',
-      label: '累计阅读',
+      unit: snap.totalMinutes >= 60 ? '' : tr('分'),
+      label: tr('累计阅读'),
     },
   ];
   const root = createDiv();
@@ -707,7 +714,7 @@ function mountMilestone(ctx: WidgetContext): void {
   setHtml(
     root,
     cells.map((c) =>
-      `<button type="button" class="bzhm-wb-reader-ms-cell" data-action="open" title="去阅读器看${c.label}">` +
+      `<button type="button" class="bzhm-wb-reader-ms-cell" data-action="open" title="${ctx.esc(tr('去阅读器看{label}', { label: c.label }))}">` +
         `<span class="bzhm-wb-reader-ms-ic">${ic(c.icon)}</span>` +
         `<div class="bzhm-wb-reader-ms-main">` +
           `<div class="bzhm-wb-reader-ms-v">` +

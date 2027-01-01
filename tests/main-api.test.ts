@@ -277,7 +277,7 @@ describe('入口提示条（bz 没装 / 未启用）', () => {
     const notice = p.entryNotice()!;
     expect(notice.kind).toBe('missing');
     expect(notice.title).toBe('bz 还没装');
-    expect(notice.desc).toBe('装好 bz 后，16 个功能入口会亮起来');
+    expect(notice.desc).toBe('装好 bz 后，15 个功能入口会亮起来');
     expect(notice.action).toBe('安装 bz');
     await p.entryNoticeAction();
     await vi.waitFor(() => expect(document.querySelector('.bzhm-host-ext')).not.toBeNull());
@@ -298,7 +298,7 @@ describe('入口提示条（bz 没装 / 未启用）', () => {
     const notice = p.entryNotice()!;
     expect(notice.kind).toBe('disabled');
     expect(notice.title).toBe('bz 未启用');
-    expect(notice.desc).toBe('启用后，16 个功能入口就能用');
+    expect(notice.desc).toBe('启用后，15 个功能入口就能用');
     expect(notice.action).toBe('启用 bz');
     await p.entryNoticeAction();
     expect(app.plugins.enablePluginAndSave).toHaveBeenCalledWith('bz');

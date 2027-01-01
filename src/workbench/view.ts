@@ -139,27 +139,27 @@ function lockHtml(def: WorkbenchWidgetDef): string {
   const plugin = LOCK_PLUGIN_NAME[req];
   return `<div class="bzhm-wb-lock" data-wb-lock="${escapeHtml(req)}" role="note">
       <span class="bzhm-wb-lock-ic" aria-hidden="true">${LOCK_SVG}</span>
-      <div class="bzhm-wb-lock-t">${escapeHtml(plugin)} 高级版</div>
-      <div class="bzhm-wb-lock-s">或成为赞助人解锁</div>
+      <div class="bzhm-wb-lock-t">${escapeHtml(t('{name} 高级版', { name: plugin }))}</div>
+      <div class="bzhm-wb-lock-s">${escapeHtml(t('或成为赞助人解锁'))}</div>
     </div>`;
 }
 
 /** 缺插件 / 已装未启用：不挂假数据，直接给可点的引导状态；未发布的插件只标「即将上线」 */
 function needHtml(def: WorkbenchWidgetDef, status: Exclude<CompanionStatus, 'ok'>): string {
-  const name = domainPluginName(def.domain) || '对应插件';
+  const name = domainPluginName(def.domain) || t('对应插件');
   if (status === 'soon') {
     return `<div class="bzhm-wb-need bzhm-wb-need--soon" data-wb-need="${escapeHtml(def.domain)}" data-wb-need-state="soon" role="group">
       <span class="bzhm-wb-need-ic" aria-hidden="true">${NEED_SVG}</span>
-      <div class="bzhm-wb-need-t">${escapeHtml(name)} 即将上线</div>
-      <div class="bzhm-wb-need-s">发布后即可联动</div>
+      <div class="bzhm-wb-need-t">${escapeHtml(t('{name} 即将上线', { name }))}</div>
+      <div class="bzhm-wb-need-s">${escapeHtml(t('发布后即可联动'))}</div>
     </div>`;
   }
   const missing = status === 'missing';
   return `<div class="bzhm-wb-need" data-wb-need="${escapeHtml(def.domain)}" data-wb-need-state="${status}" role="group">
       <span class="bzhm-wb-need-ic" aria-hidden="true">${NEED_SVG}</span>
-      <div class="bzhm-wb-need-t">${escapeHtml(name)} ${missing ? '未安装' : '未启用'}</div>
-      <div class="bzhm-wb-need-s">${missing ? '安装后即可联动' : '启用后即可联动'}</div>
-      <button type="button" class="bzhm-wb-need-btn" data-wb-install="${escapeHtml(def.domain)}">${missing ? '安装' : '启用'}</button>
+      <div class="bzhm-wb-need-t">${escapeHtml(t('{name} {state}', { name, state: missing ? t('未安装') : t('未启用') }))}</div>
+      <div class="bzhm-wb-need-s">${escapeHtml(missing ? t('安装后即可联动') : t('启用后即可联动'))}</div>
+      <button type="button" class="bzhm-wb-need-btn" data-wb-install="${escapeHtml(def.domain)}">${escapeHtml(missing ? t('安装') : t('启用'))}</button>
     </div>`;
 }
 
@@ -174,21 +174,21 @@ const SEARCH_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" 
 
 /** 读取失败：插件在、数据坏了；给错误信息和一个重试 */
 function errorHtml(domain: Domain, message: string): string {
-  const name = domainPluginName(domain) || '对应插件';
-  return `<div class="bzhm-wb-need bzhm-wb-err" data-wb-err="${escapeHtml(domain)}" role="group" aria-label="${escapeHtml(`${name} 读取失败`)}">
+  const name = domainPluginName(domain) || t('对应插件');
+  return `<div class="bzhm-wb-need bzhm-wb-err" data-wb-err="${escapeHtml(domain)}" role="group" aria-label="${escapeHtml(t('{name} 读取失败', { name }))}">
       <span class="bzhm-wb-need-ic" aria-hidden="true">${ALERT_SVG}</span>
-      <div class="bzhm-wb-need-t">读取失败</div>
-      <div class="bzhm-wb-need-s">${escapeHtml(message || `${name} 数据读取失败`)}</div>
-      <button type="button" class="bzhm-wb-need-btn" data-wb-retry="${escapeHtml(domain)}">${REFRESH_SVG} 重试</button>
+      <div class="bzhm-wb-need-t">${escapeHtml(t('读取失败'))}</div>
+      <div class="bzhm-wb-need-s">${escapeHtml(message || t('{name} 数据读取失败', { name }))}</div>
+      <button type="button" class="bzhm-wb-need-btn" data-wb-retry="${escapeHtml(domain)}">${REFRESH_SVG} ${escapeHtml(t('重试'))}</button>
     </div>`;
 }
 
 /** 插件状态胶囊（首次进入状态条 / 卡片顶部汇总条 / 整块被挡清单共用） */
 function plugChipHtml(domain: Domain, status: Exclude<CompanionStatus, 'ok'>): string {
-  const name = domainPluginName(domain) || '对应插件';
+  const name = domainPluginName(domain) || t('对应插件');
   const missing = status === 'missing';
   const cls = status === 'soon' ? ' is-soon' : missing ? ' is-missing' : ' is-disabled';
-  const state = status === 'soon' ? '即将上线' : missing ? '未安装 · 去安装' : '未启用 · 去启用';
+  const state = escapeHtml(status === 'soon' ? t('即将上线') : missing ? t('未安装 · 去安装') : t('未启用 · 去启用'));
   return `<button type="button" class="bzhm-wb-plug${cls}" data-wb-plug="${escapeHtml(domain)}" data-wb-plug-state="${status}">
       <i class="bzhm-wb-pdot" aria-hidden="true"></i><span>${escapeHtml(name)}</span><em>${state}</em>
     </button>`;
@@ -420,7 +420,7 @@ export class WorkbenchView {
     }
     if (blocked.count > 0) {
       this.setStrip(`<span class="bzhm-wb-strip-ic" aria-hidden="true">${NEED_SVG}</span>`
-        + `<span class="bzhm-wb-strip-t">${blocked.count} 张卡片等插件就绪</span>`
+        + `<span class="bzhm-wb-strip-t">${escapeHtml(t('{n} 张卡片等插件就绪', { n: blocked.count }))}</span>`
         + blocked.domains.map((d) => plugChipHtml(d.domain, d.status)).join(''));
     }
     grid.classList.remove('is-placeholder');
@@ -564,7 +564,7 @@ export class WorkbenchView {
       <div class="bzhm-wb-empty-presets"><div class="bzhm-wb-pgrid">${this.presetCardsHtml()}</div></div>
       <div class="bzhm-wb-empty-ft">
         <button type="button" class="bzhm-wb-btn bzhm-wb-btn--primary" data-wb-start="starter">${escapeHtml('用「起步」方案开始')}</button>
-        <button type="button" class="bzhm-wb-btn" data-pick-open>${escapeHtml('从组件库添加')}</button>
+        <button type="button" class="bzhm-wb-btn" data-pick-open>${escapeHtml(t('从组件库添加'))}</button>
       </div>
     </div>`;
   }
@@ -573,15 +573,15 @@ export class WorkbenchView {
   private blockedHtml(count: number, domains: Array<{ domain: Domain; status: Exclude<CompanionStatus, 'ok'> }>): string {
     const pid = this.activePresetId();
     const preset = pid ? LAYOUT_PRESETS.find((p) => p.id === pid) : undefined;
-    const title = preset ? `这套「${preset.name}」还差插件` : '这套布局还差插件';
+    const title = preset ? t('这套「{name}」还差插件', { name: preset.name }) : t('这套布局还差插件');
     const rows = domains.map((d) => {
-      const name = domainPluginName(d.domain) || '对应插件';
+      const name = domainPluginName(d.domain) || t('对应插件');
       const soon = d.status === 'soon';
       const missing = d.status === 'missing';
       const dot = soon ? ' is-soon' : missing ? ' is-missing' : ' is-off';
-      const state = soon ? '即将上线' : missing ? '未安装' : '未启用';
+      const state = soon ? t('即将上线') : missing ? t('未安装') : t('未启用');
       const btn = soon ? ''
-        : `<button type="button" class="bzhm-wb-need-btn" data-wb-plug="${escapeHtml(d.domain)}" data-wb-plug-state="${d.status}">${missing ? '安装' : '启用'}</button>`;
+        : `<button type="button" class="bzhm-wb-need-btn" data-wb-plug="${escapeHtml(d.domain)}" data-wb-plug-state="${d.status}">${escapeHtml(missing ? t('安装') : t('启用'))}</button>`;
       return `<div class="bzhm-wb-blocked-row">
         <i class="bzhm-wb-pdot${dot}" aria-hidden="true"></i>
         <b>${escapeHtml(name)}</b><em>${state}</em>
@@ -591,11 +591,11 @@ export class WorkbenchView {
     return `<div class="bzhm-wb-blocked">
       <span class="bzhm-wb-need-ic" aria-hidden="true">${NEED_SVG}</span>
       <div class="bzhm-wb-blocked-t">${escapeHtml(title)}</div>
-      <div class="bzhm-wb-blocked-s">${escapeHtml(`${count} 张卡片都在等对应插件，装好后会自动出现，你调好的布局不会丢。`)}</div>
+      <div class="bzhm-wb-blocked-s">${escapeHtml(t('{n} 张卡片都在等对应插件，装好后会自动出现，你调好的布局不会丢。', { n: count }))}</div>
       <div class="bzhm-wb-blocked-list">${rows}</div>
       <div class="bzhm-wb-blocked-ft">
-        <button type="button" class="bzhm-wb-btn" data-wb-presets-open>${escapeHtml('换个方案')}</button>
-        <button type="button" class="bzhm-wb-btn" data-pick-open>${escapeHtml('从组件库添加')}</button>
+        <button type="button" class="bzhm-wb-btn" data-wb-presets-open>${escapeHtml(t('换个方案'))}</button>
+        <button type="button" class="bzhm-wb-btn" data-pick-open>${escapeHtml(t('从组件库添加'))}</button>
       </div>
     </div>`;
   }
@@ -608,11 +608,11 @@ export class WorkbenchView {
     card.style.gridRow = `span ${item.h}`;
     setHtml(card, `
       <div class="bzhm-wb-hd" data-wb-hd>
-        <span class="bzhm-wb-hd-handle" draggable="true" role="button" aria-label="${escapeHtml(`拖动 ${def.name} 排序`)}" title="${escapeHtml('拖动排序')}">${HANDLE_SVG}</span>
+        <span class="bzhm-wb-hd-handle" draggable="true" role="button" aria-label="${escapeHtml(t('拖动 {name} 排序', { name: t(def.name) }))}" title="${escapeHtml(t('拖动排序'))}">${HANDLE_SVG}</span>
         <span class="bzhm-wb-dot"></span>
-        <span class="bzhm-wb-name">${escapeHtml(def.name)}</span>
+        <span class="bzhm-wb-name">${escapeHtml(t(def.name))}</span>
         <span class="bzhm-wb-hd-status" data-wb-status></span>
-        <button type="button" class="bzhm-wb-more" data-wb-more aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${def.name} 操作`)}" title="${escapeHtml('组件操作')}">⋯</button>
+        <button type="button" class="bzhm-wb-more" data-wb-more aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(t('{name} 操作', { name: t(def.name) }))}" title="${escapeHtml(t('组件操作'))}">⋯</button>
       </div>
       <div class="bzhm-wb-bd"></div>
       <div class="bzhm-wb-rs" aria-hidden="true"></div>
@@ -973,13 +973,13 @@ export class WorkbenchView {
     const canDup = this.cfg.items.length < MAX_ITEMS;
     const menu = createDiv({ cls: 'bzhm-wb-menu' });
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', `${def?.name ?? item.id} 操作`);
+    menu.setAttribute('aria-label', t('{name} 操作', { name: def ? t(def.name) : item.id }));
     // 「设置」只在组件声明了设置项时出现：不是所有组件都需要
     const menuItems = MENU_ITEMS.filter((m) => m.act !== 'settings' || (def?.settings?.length ?? 0) > 0);
     setHtml(menu, menuItems.map((m) => {
       const disabled = (m.act === 'grow' && !canGrow) || (m.act === 'shrink' && !canShrink) || (m.act === 'duplicate' && !canDup);
       return `${m.sep ? '<div class="bzhm-wb-menu-sep" role="separator"></div>' : ''}`
-        + `<button type="button" class="bzhm-wb-menu-item${m.danger ? ' is-danger' : ''}" role="menuitem" data-wb-menu-act="${m.act}"${disabled ? ' disabled aria-disabled="true"' : ''}>${escapeHtml(m.label)}</button>`;
+        + `<button type="button" class="bzhm-wb-menu-item${m.danger ? ' is-danger' : ''}" role="menuitem" data-wb-menu-act="${m.act}"${disabled ? ' disabled aria-disabled="true"' : ''}>${escapeHtml(t(m.label))}</button>`;
     }).join(''));
     this.doc.body.appendChild(menu);
     this.menuEl = menu;
@@ -1232,7 +1232,7 @@ export class WorkbenchView {
           <span class="bzhm-wb-dot"></span>
           <span class="bzhm-wb-name">${escapeHtml(def?.name || item.id)}</span>
           <span class="bzhm-wb-hd-status" data-wb-status></span>
-          <button type="button" class="bzhm-wb-x" data-expand-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
+          <button type="button" class="bzhm-wb-x" data-expand-close aria-label="${escapeHtml(t('关闭'))}" title="${escapeHtml(t('关闭'))}">×</button>
         </div>
         <div class="bzhm-wb-expand-bd"></div>
       </div>`);
@@ -1285,16 +1285,16 @@ export class WorkbenchView {
     const layer = createDiv({ cls: 'bzhm-wb-pick-layer' });
     setHtml(layer, `
       <div class="bzhm-wb-pick-scrim" data-pick-close></div>
-      <div class="bzhm-wb-pick" role="dialog" aria-modal="true" aria-label="${escapeHtml('组件库')}">
+      <div class="bzhm-wb-pick" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('组件库'))}">
         <header class="bzhm-wb-pick-hd">
-          <b class="bzhm-wb-pick-title">${escapeHtml('组件库')}</b>
+          <b class="bzhm-wb-pick-title">${escapeHtml(t('组件库'))}</b>
           <label class="bzhm-wb-pick-searchbox">
             <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5"/><path d="M12.8 12.8l3.6 3.6"/></svg>
-            <input class="bzhm-wb-pick-search" data-pick-search type="search" placeholder="${escapeHtml('搜索组件')}" aria-label="${escapeHtml('搜索组件')}" autocomplete="off" spellcheck="false">
+            <input class="bzhm-wb-pick-search" data-pick-search type="search" placeholder="${escapeHtml(t('搜索组件'))}" aria-label="${escapeHtml(t('搜索组件'))}" autocomplete="off" spellcheck="false">
           </label>
-          <button type="button" class="bzhm-wb-pick-x" data-pick-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
+          <button type="button" class="bzhm-wb-pick-x" data-pick-close aria-label="${escapeHtml(t('关闭'))}" title="${escapeHtml(t('关闭'))}">×</button>
         </header>
-        <nav class="bzhm-wb-pick-filters bzhm-noscroll" data-pick-nav role="tablist" aria-label="${escapeHtml('按域筛选')}"></nav>
+        <nav class="bzhm-wb-pick-filters bzhm-noscroll" data-pick-nav role="tablist" aria-label="${escapeHtml(t('按域筛选'))}"></nav>
         <div class="bzhm-wb-pick-main bzhm-wb-pick-scroll" data-pick-main><div class="bzhm-wb-pick-grid" data-pick-grid></div></div>
       </div>`);
     this.doc.body.appendChild(layer);
@@ -1391,12 +1391,12 @@ export class WorkbenchView {
       if (domain === 'all' || domain === 'home') return '';
       const st = this.statusOf(domain as Domain);
       if (st === 'ok') return '';
-      const label = st === 'missing' ? (short ? '未装' : '未安装') : st === 'soon' ? '即将上线' : '未启用';
+      const label = st === 'missing' ? (short ? t('未装') : t('未安装')) : st === 'soon' ? t('即将上线') : t('未启用');
       return `<i class="bzhm-wb-pick-st is-${st}">${label}</i>`;
     };
     const tabs: Array<{ key: string; label: string; count: number }> = [
-      { key: 'all', label: '全部', count: groups.reduce((n, g) => n + g.defs.length, 0) },
-      ...groups.map((g) => ({ key: g.domain, label: DOMAIN_LABEL[g.domain], count: g.defs.length })),
+      { key: 'all', label: t('全部'), count: groups.reduce((n, g) => n + g.defs.length, 0) },
+      ...groups.map((g) => ({ key: g.domain, label: t(DOMAIN_LABEL[g.domain]), count: g.defs.length })),
     ];
     setHtml(nav, tabs.map((t) => `
       <button type="button" class="bzhm-wb-pick-tab${this.pickerDomain === t.key ? ' is-on' : ''}" role="tab" aria-selected="${this.pickerDomain === t.key}" data-pick-filter="${t.key}">
@@ -1409,7 +1409,7 @@ export class WorkbenchView {
       for (const def of g.defs) {
         if (this.pickerDomain !== 'all' && def.domain !== this.pickerDomain) continue;
         if (q) {
-          const hay = `${def.name} ${def.desc} ${DOMAIN_LABEL[def.domain]} ${def.id}`.toLowerCase();
+          const hay = `${t(def.name)} ${t(def.desc)} ${t(DOMAIN_LABEL[def.domain])} ${def.id}`.toLowerCase();
           if (!hay.includes(q)) continue;
         }
         visible.push({ def, added: addedCount.get(def.id) ?? 0 });
@@ -1422,11 +1422,11 @@ export class WorkbenchView {
       setHtml(grid, raw
         ? `<div class="bzhm-wb-pick-empty">
             <span class="bzhm-wb-pick-empty-ic" aria-hidden="true">${SEARCH_SVG}</span>
-            <b class="bzhm-wb-pick-empty-t">${escapeHtml(`没有找到「${raw}」`)}</b>
-            <span class="bzhm-wb-pick-empty-s">${escapeHtml('换个词试试，或看全部分类')}</span>
-            <button type="button" class="bzhm-wb-btn" data-pick-clear>${escapeHtml('清空搜索')}</button>
+            <b class="bzhm-wb-pick-empty-t">${escapeHtml(t('没有找到「{q}」', { q: raw }))}</b>
+            <span class="bzhm-wb-pick-empty-s">${escapeHtml(t('换个词试试，或看全部分类'))}</span>
+            <button type="button" class="bzhm-wb-btn" data-pick-clear>${escapeHtml(t('清空搜索'))}</button>
           </div>`
-        : `<div class="bzhm-wb-pick-empty"><b class="bzhm-wb-pick-empty-t">${escapeHtml('没有匹配的组件')}</b></div>`);
+        : `<div class="bzhm-wb-pick-empty"><b class="bzhm-wb-pick-empty-t">${escapeHtml(t('没有匹配的组件'))}</b></div>`);
       if (main) {
         main.classList.remove('bzhm-wb-fade');
         main.removeAttribute('data-wb-at-end');
@@ -1454,7 +1454,7 @@ export class WorkbenchView {
       setHtml(mini, `
         <div class="bzhm-wb-hd">
           <span class="bzhm-wb-dot"></span>
-          <span class="bzhm-wb-name">${escapeHtml(def.name)}</span>
+          <span class="bzhm-wb-name">${escapeHtml(t(def.name))}</span>
         </div>
         <div class="bzhm-wb-bd"></div>`);
       prev.appendChild(mini);
@@ -1462,14 +1462,14 @@ export class WorkbenchView {
 
       const foot = createDiv({ cls: 'bzhm-wb-pick-foot' });
       const badge = added > 0
-        ? `<span class="bzhm-wb-pick-added">已添加 ✓</span>`
-        : `<button type="button" class="bzhm-wb-pick-add" data-pick-add="${escapeHtml(def.id)}"${full ? ' disabled' : ''}>添加</button>`;
+        ? `<span class="bzhm-wb-pick-added">${escapeHtml(t('已添加 ✓'))}</span>`
+        : `<button type="button" class="bzhm-wb-pick-add" data-pick-add="${escapeHtml(def.id)}"${full ? ' disabled' : ''}>${escapeHtml(t('添加'))}</button>`;
       setHtml(foot, `
         <span class="bzhm-wb-dot"></span>
-        <span class="bzhm-wb-pick-name">${escapeHtml(def.name)}</span>
+        <span class="bzhm-wb-pick-name">${escapeHtml(t(def.name))}</span>
         ${stMark(def.domain, false)}
         <span class="bzhm-wb-pick-size">${def.w}×${def.h}</span>
-        ${def.settings?.length ? `<button type="button" class="bzhm-wb-pick-set" data-pick-set="${escapeHtml(def.id)}" aria-label="${escapeHtml(`${def.name} 设置`)}" title="${escapeHtml('设置')}">${GEAR_SVG}</button>` : ''}
+        ${def.settings?.length ? `<button type="button" class="bzhm-wb-pick-set" data-pick-set="${escapeHtml(def.id)}" aria-label="${escapeHtml(t('{name} 设置', { name: t(def.name) }))}" title="${escapeHtml(t('设置'))}">${GEAR_SVG}</button>` : ''}
         ${badge}`);
       tile.appendChild(foot);
       frag.appendChild(tile);
@@ -1504,11 +1504,11 @@ export class WorkbenchView {
     const layer = createDiv({ cls: 'bzhm-wb-wset-layer' });
     setHtml(layer, `
       <div class="bzhm-wb-wset-scrim" data-wset-close></div>
-      <div class="bzhm-wb-wset" role="dialog" aria-modal="true" aria-label="${escapeHtml(`${def.name} 设置`)}" data-domain="${escapeHtml(def.domain)}" data-id="${escapeHtml(def.id)}">
+      <div class="bzhm-wb-wset" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('{name} 设置', { name: t(def.name) }))}" data-domain="${escapeHtml(def.domain)}" data-id="${escapeHtml(def.id)}">
         <header class="bzhm-wb-wset-hd">
           <span class="bzhm-wb-dot"></span>
           <span class="bzhm-wb-wset-name">${escapeHtml(def.name)}</span>
-          <button type="button" class="bzhm-wb-x" data-wset-close aria-label="${escapeHtml('关闭')}" title="${escapeHtml('关闭')}">×</button>
+          <button type="button" class="bzhm-wb-x" data-wset-close aria-label="${escapeHtml(t('关闭'))}" title="${escapeHtml(t('关闭'))}">×</button>
         </header>
         <div class="bzhm-wb-wset-bd" data-wset-body></div>
         <footer class="bzhm-wb-wset-ft">
@@ -1634,7 +1634,7 @@ export class WorkbenchView {
     this.closePresets();
     this.closePicker();
     this.closeExpand();
-    const name = domainPluginName(domain) || '对应插件';
+    const name = domainPluginName(domain) || t('对应插件');
     const copy = kind === 'soon'
       ? {
         title: `${name} 即将上线`,

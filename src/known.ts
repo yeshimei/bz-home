@@ -7,7 +7,7 @@
  * src/core/domain-icons.ts 的 DOMAIN_ICONS）同源，
  * 否则同一份版式下会是一片黑图标、拼音序、和带插件前缀的行名。
  *
- * 表里的 16 条是 bz 本体的全部内容首页主入口：bz home 启动时无条件全部注册，
+ * 表里的 15 条是 bz 本体当前的内容首页主入口：bz home 启动时无条件全部注册，
  * 没装 bz 也占位显示「未安装」。表外的 BZ 命令不收入口，避免账单审核 / 视图 /
  * 分析 / AI 对话这类子命令混进入口列表。第三方插件不按命令名自动发现，只在
  * 主动注册或用户手动添加时进入口列表。
@@ -41,7 +41,6 @@ export const KNOWN_ENTRIES: Record<string, KnownEntry> = {
   'bz-clipbook-open': { name: '剪藏本', color: '#2f9e5f', icon: 'scissors', order: 90 },
   'bz-people-open': { name: '脸谱', color: '#8a8f99', icon: 'drama', order: 100 },
   'bz-knowledge-open': { name: '知识盒', color: '#c2559d', icon: 'list-video', order: 110 },
-  'bz-bookshelf-open': { name: '书库', color: '#3d7bd6', icon: 'book-open', order: 120 },
   'bz-gameshelf-open': { name: '游戏库', color: '#8a8f99', icon: 'gamepad-2', order: 130 },
   'bz-secondbrain-panel': { name: '第二大脑', color: '#a33d2a', icon: 'brain', order: 140 },
   'bz-belongings-open': { name: '归物本', color: '#45a35c', icon: 'package', order: 150 },

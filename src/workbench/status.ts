@@ -6,6 +6,7 @@
  * 组件定义里显式声明 status 时以定义为准；这里集中放缺省映射，便于统一维护。
  * ============================================================ */
 import { t } from '../i18n';
+import { billCurrencySymbol } from './currency';
 import type { SyncSnap, WidgetStatus, WidgetStatusFn, WorkbenchData } from './types';
 
 /** 同步运行态的文案与色调（卡头摘要与卡片内 chip 共用一份优先级） */
@@ -15,7 +16,7 @@ export function syncRunState(s: SyncSnap): { text: string; tone: 'ok' | 'warn' |
   return s.online ? { text: t('在线'), tone: 'ok' } : { text: t('离线'), tone: 'warn' };
 }
 
-const money = (n: number): string => `¥${Math.round(n).toLocaleString('en-US')}`;
+const money = (n: number): string => `${billCurrencySymbol()}${Math.round(n).toLocaleString('en-US')}`;
 const pct = (a: number, b: number): string => (b > 0 ? `${Math.round((a / b) * 100)}%` : '0%');
 
 const MAP: Record<string, WidgetStatusFn> = {
@@ -23,18 +24,18 @@ const MAP: Record<string, WidgetStatusFn> = {
   'reader-continue': (d): WidgetStatus | null => {
     const b = d.reader.book;
     if (!b) return null;
-    return { text: `已读 ${Math.round(b.progress)}%`, tone: 'muted' };
+    return { text: t('已读 {n}%', { n: Math.round(b.progress) }), tone: 'muted' };
   },
   'reader-goal': (d): WidgetStatus | null => {
-    if (d.reader.status === 'empty') return { text: '还没开始读', tone: 'muted' };
+    if (d.reader.status === 'empty') return { text: t('还没开始读'), tone: 'muted' };
     const left = d.reader.goalMin - d.reader.minutesToday;
-    if (left <= 0) return { text: '今日已达标 ✓', tone: 'ok' };
-    return { text: `还差 ${left} 分钟`, tone: left > d.reader.goalMin * 0.5 ? 'warn' : 'muted' };
+    if (left <= 0) return { text: t('今日已达标 ✓'), tone: 'ok' };
+    return { text: t('还差 {n} 分钟', { n: left }), tone: left > d.reader.goalMin * 0.5 ? 'warn' : 'muted' };
   },
   'reader-shelf': (d): WidgetStatus | null => {
     const n = d.reader.shelf.length;
-    if (!n) return { text: '书架是空的', tone: 'muted' };
-    return { text: `在读 ${n} 本`, tone: 'muted' };
+    if (!n) return { text: t('书架是空的'), tone: 'muted' };
+    return { text: t('在读 {n} 本', { n }), tone: 'muted' };
   },
   'reader-highlight': (d): WidgetStatus | null => {
     const n = d.reader.highlights.length;
@@ -46,7 +47,7 @@ const MAP: Record<string, WidgetStatusFn> = {
   },
   'reader-stats': (d): WidgetStatus | null => {
     const sum = d.reader.weekMinutes.reduce((a, b) => a + b, 0);
-    return { text: `本周 ${sum} 分钟`, tone: 'muted' };
+    return { text: t('本周 {n} 分钟', { n: sum }), tone: 'muted' };
   },
   'reader-tts': (d): WidgetStatus | null => {
     const live = d.reader.ttsSpeaking === true;
@@ -61,7 +62,7 @@ const MAP: Record<string, WidgetStatusFn> = {
     return n ? { text: `${n} 个书签`, tone: 'muted' } : { text: '还没有书签', tone: 'muted' };
   },
   'reader-milestone': (d): WidgetStatus | null => {
-    if (d.reader.status === 'empty') return { text: '还没开始读', tone: 'muted' };
+    if (d.reader.status === 'empty') return { text: t('还没开始读'), tone: 'muted' };
     return { text: `读完 ${d.reader.finishedBooks} 本`, tone: 'muted' };
   },
 
@@ -69,10 +70,10 @@ const MAP: Record<string, WidgetStatusFn> = {
   'review-today': (d): WidgetStatus | null => {
     const r = d.review;
     const total = r.due + r.overdue + r.todayNew;
-    if (r.status === 'empty') return { text: '还没有卡片', tone: 'muted' };
-    if (total <= 0) return { text: r.reviewedToday > 0 ? '今天已完成 ✓' : '今天没有任务', tone: 'ok' };
-    if (r.overdue > 0) return { text: `逾期 ${r.overdue} 张`, tone: 'warn' };
-    return { text: `今天还剩 ${total} 张`, tone: 'muted' };
+    if (r.status === 'empty') return { text: t('还没有卡片'), tone: 'muted' };
+    if (total <= 0) return { text: r.reviewedToday > 0 ? t('今天已完成 ✓') : t('今天没有任务'), tone: 'ok' };
+    if (r.overdue > 0) return { text: t('逾期 {n} 张', { n: r.overdue }), tone: 'warn' };
+    return { text: t('今天还剩 {n} 张', { n: total }), tone: 'muted' };
   },
   'review-plan': (d): WidgetStatus | null => {
     const r = d.review;
@@ -88,7 +89,7 @@ const MAP: Record<string, WidgetStatusFn> = {
   },
   'review-flash': (d): WidgetStatus | null => {
     const n = d.review.flash.length;
-    return n ? { text: `${n} 张可评`, tone: 'muted' } : { text: '暂无到期卡片', tone: 'muted' };
+    return n ? { text: t('{n} 张可评', { n }), tone: 'muted' } : { text: t('暂无到期卡片'), tone: 'muted' };
   },
   'review-cloze': (d): WidgetStatus | null => {
     const n = d.review.cloze.length;
@@ -100,7 +101,7 @@ const MAP: Record<string, WidgetStatusFn> = {
   },
   'review-streak': (d): WidgetStatus | null => {
     const s = d.review.streak;
-    return s > 0 ? { text: `连续 ${s} 天`, tone: 'ok' } : { text: '今天还没复习', tone: 'muted' };
+    return s > 0 ? { text: t('连续 {n} 天', { n: s }), tone: 'ok' } : { text: t('今天还没复习'), tone: 'muted' };
   },
   'review-heat': (d): WidgetStatus | null => {
     const sum = d.review.week.reduce((a, b) => a + b, 0);
@@ -131,24 +132,24 @@ const MAP: Record<string, WidgetStatusFn> = {
   },
   'bill-quick-add': (d): WidgetStatus | null => {
     const b = d.bill;
-    if (b.status === 'empty') return { text: '记下第一笔', tone: 'muted' };
-    return (b.todayCount ?? 0) > 0 ? { text: `今天已记 ${b.todayCount} 笔`, tone: 'muted' } : { text: '今天还没记', tone: 'muted' };
+    if (b.status === 'empty') return { text: t('记下第一笔'), tone: 'muted' };
+    return (b.todayCount ?? 0) > 0 ? { text: t('今天已记 {n} 笔', { n: b.todayCount ?? 0 }), tone: 'muted' } : { text: t('今天还没记'), tone: 'muted' };
   },
   'bill-donut': (d): WidgetStatus | null => {
     const c = d.bill.categories[0];
-    if (!c || d.bill.monthExpense <= 0) return { text: '本月还没有支出', tone: 'muted' };
+    if (!c || d.bill.monthExpense <= 0) return { text: t('本月还没有支出'), tone: 'muted' };
     return { text: `${c.name} ${pct(c.value, d.bill.monthExpense)}`, tone: 'muted' };
   },
   'bill-trend': (d): WidgetStatus | null => {
     if (d.bill.status === 'empty') return { text: '还没有走势', tone: 'muted' };
-    return { text: `本月 ${money(d.bill.monthExpense)}`, tone: 'muted' };
+    return { text: t('本月 {money}', { money: money(d.bill.monthExpense) }), tone: 'muted' };
   },
   'bill-budget': (d): WidgetStatus | null => {
     const b = d.bill;
     const list = b.budgets ?? [];
     if (b.budget > 0) {
       const left = b.budget - b.monthExpense;
-      return left < 0 ? { text: `超支 ${money(-left)}`, tone: 'warn' } : { text: `总预算还剩 ${money(left)}`, tone: 'muted' };
+      return left < 0 ? { text: t('超支 {money}', { money: money(-left) }), tone: 'warn' } : { text: t('总预算还剩 {money}', { money: money(left) }), tone: 'muted' };
     }
     if (!list.length) return { text: '还没设预算', tone: 'muted' };
     const over = list.filter((x) => x.spent > x.limit).length;
@@ -166,7 +167,7 @@ const MAP: Record<string, WidgetStatusFn> = {
   },
   'bill-today': (d): WidgetStatus | null => {
     const n = d.bill.todayCount ?? 0;
-    return n > 0 ? { text: `今日 ${n} 笔`, tone: 'muted' } : { text: '今天还没花', tone: 'muted' };
+    return n > 0 ? { text: t('今日 {n} 笔', { n }), tone: 'muted' } : { text: t('今天还没花'), tone: 'muted' };
   },
   'bill-top': (d): WidgetStatus | null => {
     const n = d.bill.merchants.length;
@@ -225,20 +226,20 @@ const MAP: Record<string, WidgetStatusFn> = {
   'home-pomodoro': (d): WidgetStatus | null => {
     const p = d.home.pomodoro;
     if (p.running && p.phase && p.phase !== 'idle') {
-      if (p.phase === 'focus') return { text: `专注中 · 剩 ${Math.ceil(p.left / 60)} 分钟`, tone: 'ok' };
-      return { text: '休息中', tone: 'muted' };
+      if (p.phase === 'focus') return { text: t('专注中 · 剩 {n} 分钟', { n: Math.ceil(p.left / 60) }), tone: 'ok' };
+      return { text: t('休息中'), tone: 'muted' };
     }
     const n = p.todayCount ?? p.done;
-    return n > 0 ? { text: `今日 ${n} 个番茄`, tone: 'muted' } : { text: '还没开始专注', tone: 'muted' };
+    return n > 0 ? { text: t('今日 {n} 个番茄', { n }), tone: 'muted' } : { text: t('还没开始专注'), tone: 'muted' };
   },
   'home-todo': (d): WidgetStatus | null => {
     const list = d.home.todos.filter((x) => !x.done);
     const overdue = list.filter((x) => x.overdue).length;
-    if (!list.length) return { text: d.home.todos.length ? '全部做完了 ✓' : '还没有待办', tone: 'ok' };
-    if (overdue > 0) return { text: `${list.length} 条待办 · 逾期 ${overdue}`, tone: 'warn' };
-    return { text: `${list.length} 条待办`, tone: 'muted' };
+    if (!list.length) return { text: d.home.todos.length ? t('全部做完了 ✓') : t('还没有待办'), tone: 'ok' };
+    if (overdue > 0) return { text: t('{n} 条待办 · 逾期 {o}', { n: list.length, o: overdue }), tone: 'warn' };
+    return { text: t('{n} 条待办', { n: list.length }), tone: 'muted' };
   },
-  'home-note': (): WidgetStatus => ({ text: 'Ctrl+Enter 记下', tone: 'muted' }),
+  'home-note': (): WidgetStatus => ({ text: t('Ctrl+Enter 记下'), tone: 'muted' }),
   'home-overview': (d): WidgetStatus | null => {
     const total = d.review.due + d.review.overdue + d.review.todayNew;
     if (total > 0) return { text: `待复习 ${total} 张`, tone: 'muted' };
@@ -246,9 +247,9 @@ const MAP: Record<string, WidgetStatusFn> = {
   },
   'home-countdown': (d): WidgetStatus | null => {
     const c = d.home.countdown;
-    if (!c?.date) return { text: '还没设目标', tone: 'muted' };
-    if (c.overdue || c.days < 0) return { text: `已过 ${Math.abs(c.days)} 天`, tone: 'muted' };
-    return { text: `还有 ${c.days} 天`, tone: c.days <= 7 ? 'warn' : 'muted' };
+    if (!c?.date) return { text: t('还没设目标'), tone: 'muted' };
+    if (c.overdue || c.days < 0) return { text: t('已过 {n} 天', { n: Math.abs(c.days) }), tone: 'muted' };
+    return { text: t('还有 {n} 天', { n: c.days }), tone: c.days <= 7 ? 'warn' : 'muted' };
   },
   'home-today': (d): WidgetStatus | null => {
     const n = d.home.today.length;

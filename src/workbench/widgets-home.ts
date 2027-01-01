@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { setHtml } from '../ui/dom';
 import { daysSignedBetween } from './provider-home';
+import { locale, t as tr } from '../i18n';
 
 const DOMAIN_VAR: Record<Domain, string> = {
   reader: 'var(--wb-c-reader)',
@@ -23,6 +24,10 @@ const DOMAIN_VAR: Record<Domain, string> = {
 };
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+function clockDateText(n: Date): string {
+  if (locale() === 'en') return n.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${n.getMonth() + 1}月${n.getDate()}日 ${WEEK[n.getDay()]}`;
+}
 
 /* ---------------- 设置值防御读取（model 已按类型夹紧，这里再兜一层） ---------------- */
 
@@ -39,12 +44,12 @@ function bzLinkBox(ctx: WidgetContext, title: string, tail: string): void {
   box.appendChild(createDiv({ cls: 'bzhm-wb-state-t', text: title }));
   box.appendChild(createDiv({
     cls: 'bzhm-wb-state-s',
-    text: (st === 'missing' ? '安装 bz 后' : '启用新版 bz 后') + tail,
+    text: (st === 'missing' ? tr('安装 bz 后') : tr('启用新版 bz 后')) + tr(tail),
   }));
   if (st !== 'ok') {
     const btn = createEl('button', {
       cls: 'bzhm-wb-need-btn bzhm-wb-state-btn',
-      text: st === 'missing' ? '安装 bz' : '启用 bz',
+      text: st === 'missing' ? tr('安装 bz') : tr('启用 bz'),
     });
     btn.type = 'button';
     btn.dataset.wbPlug = 'bz';
@@ -99,7 +104,7 @@ function mountClock(ctx: WidgetContext): void {
     hEl.textContent = pad2(h24 ? rawHour : (rawHour % 12 || 12));
     mEl.textContent = pad2(n.getMinutes());
     if (showSec) secEl.textContent = pad2(n.getSeconds());
-    if (showDate) dateEl.textContent = `${n.getMonth() + 1}月${n.getDate()}日 ${WEEK[n.getDay()]}`;
+    if (showDate) dateEl.textContent = clockDateText(n);
     const breathe = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin((n.getSeconds() / 59) * Math.PI * 2));
     colonEl.style.opacity = breathe.toFixed(2);
   };
@@ -130,7 +135,7 @@ function mountPomodoro(ctx: WidgetContext): void {
   };
   let live = liveNow() ?? fromData();
   if (!live) {
-    bzLinkBox(ctx, '番茄钟未接入', '与番茄钟联动');
+    bzLinkBox(ctx, tr('番茄钟未接入'), '与番茄钟联动');
     return;
   }
 
@@ -148,7 +153,7 @@ function mountPomodoro(ctx: WidgetContext): void {
       '<div class="bzhm-wb-home-pomo-task"></div>' +
       '<div class="bzhm-wb-home-pomo-btns">' +
         '<button class="bzhm-wb-home-pomo-btn is-primary" data-op="toggle"></button>' +
-        '<button class="bzhm-wb-home-pomo-btn" data-op="stop">停止</button>' +
+        `<button class="bzhm-wb-home-pomo-btn" data-op="stop">${tr('停止')}</button>` +
       '</div>' +
       '<div class="bzhm-wb-home-pomo-done"></div>' +
     '</div>');
@@ -165,15 +170,15 @@ function mountPomodoro(ctx: WidgetContext): void {
 
   type View = NonNullable<ReturnType<typeof liveNow>>;
   const phaseLabel = (v: View): string => {
-    if (v.phase === 'short-break') return v.paused ? '短休暂停' : '短休中';
-    if (v.phase === 'long-break') return v.paused ? '长休暂停' : '长休中';
-    if (v.phase === 'focus') return v.paused ? '已暂停' : '专注中';
-    return '准备开始';
+    if (v.phase === 'short-break') return v.paused ? tr('短休暂停') : tr('短休中');
+    if (v.phase === 'long-break') return v.paused ? tr('长休暂停') : tr('长休中');
+    if (v.phase === 'focus') return v.paused ? tr('已暂停') : tr('专注中');
+    return tr('准备开始');
   };
   const primaryOf = (v: View): { label: string; op: string } => {
-    if (v.phase === 'idle') return { label: '开始专注', op: 'toggle' };
-    if (v.phase === 'focus') return { label: v.paused ? '继续' : '暂停', op: 'pause' };
-    return { label: '跳过休息', op: 'skip' };
+    if (v.phase === 'idle') return { label: tr('开始专注'), op: 'toggle' };
+    if (v.phase === 'focus') return { label: v.paused ? tr('继续') : tr('暂停'), op: 'pause' };
+    return { label: tr('跳过休息'), op: 'skip' };
   };
 
   const paint = (v: View): void => {
@@ -184,16 +189,16 @@ function mountPomodoro(ctx: WidgetContext): void {
     statusEl.textContent = phaseLabel(v);
     const task = (v.task || '').trim();
     if (v.phase === 'focus' || v.phase === 'idle') {
-      taskEl.textContent = task || '未命名任务';
+      taskEl.textContent = task || tr('未命名任务');
       taskEl.className = 'bzhm-wb-home-pomo-task' + (task ? '' : ' is-empty');
     } else {
-      taskEl.textContent = task ? `下一段专注：${task}` : '休息一下，下一段专注等你开始';
+      taskEl.textContent = task ? tr('下一段专注：{task}', { task }) : tr('休息一下，下一段专注等你开始');
       taskEl.className = 'bzhm-wb-home-pomo-task is-break';
     }
     const primary = primaryOf(v);
     primaryBtn.textContent = primary.label;
     stopBtn.style.display = v.phase === 'focus' ? '' : 'none';
-    doneEl.textContent = `今日已完成 ${v.todayCount} 段`;
+    doneEl.textContent = tr('今日已完成 {n} 段', { n: v.todayCount });
   };
   paint(live);
 
@@ -221,20 +226,20 @@ let undoSlot: { text: string; due?: string; at: number } | null = null;
 
 function mountTodo(ctx: WidgetContext): void {
   if (ctx.data.home.memoLinked === false) {
-    bzLinkBox(ctx, '待办未接入', '与备忘录联动');
+    bzLinkBox(ctx, tr('待办未接入'), '与备忘录联动');
     return;
   }
   const root = makeRoot(ctx, 'bzhm-wb-home-todo');
-  setHtml(root,
-    '<div class="bzhm-wb-home-todo-list"></div>' +
-    '<div class="bzhm-wb-home-todo-inputrow">' +
-      '<input class="bzhm-wb-home-todo-input" type="text" maxlength="60" placeholder="添加待办，存进 bz 备忘录…">' +
-      '<input class="bzhm-wb-home-todo-due" type="date" title="到期日（可选）" aria-label="到期日（可选）">' +
-      '<button class="bzhm-wb-home-todo-add" data-act="add" title="添加待办">' +
-        '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 5v10M5 10h10"/></svg>' +
-      '</button>' +
-    '</div>' +
-    '<div class="bzhm-wb-home-todo-foot"><span class="bzhm-wb-home-todo-count"></span><button type="button" class="bzhm-wb-home-todo-undo" data-act="undo" hidden></button></div>');
+  setHtml(root, `
+    <div class="bzhm-wb-home-todo-list"></div>
+    <div class="bzhm-wb-home-todo-inputrow">
+      <input class="bzhm-wb-home-todo-input" type="text" maxlength="60" placeholder="${ctx.esc(tr('添加待办，存进 bz 备忘录…'))}">
+      <input class="bzhm-wb-home-todo-due" type="date" title="${ctx.esc(tr('到期日（可选）'))}" aria-label="${ctx.esc(tr('到期日（可选）'))}">
+      <button class="bzhm-wb-home-todo-add" data-act="add" title="${ctx.esc(tr('添加待办'))}">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 5v10M5 10h10"/></svg>
+      </button>
+    </div>
+    <div class="bzhm-wb-home-todo-foot"><span class="bzhm-wb-home-todo-count"></span><button type="button" class="bzhm-wb-home-todo-undo" data-act="undo" hidden></button></div>`);
 
   const listEl = root.querySelector('.bzhm-wb-home-todo-list') as HTMLElement;
   const inputEl = root.querySelector('.bzhm-wb-home-todo-input') as HTMLInputElement;
@@ -245,9 +250,10 @@ function mountTodo(ctx: WidgetContext): void {
   const dueLabel = (t: { due?: string; overdue?: boolean }): string => {
     if (!t.due) return '';
     const diff = daysSignedBetween(t.due, ctx.data.loadedAt || Date.now());
-    if (diff < 0) return `逾期 ${Math.abs(diff)} 天`;
-    if (diff === 0) return '今天到期';
-    return `${diff} 天后`;
+    if (diff < 0) return tr('逾期 {n} 天', { n: Math.abs(diff) });
+    if (diff === 0) return tr('今天到期');
+    if (diff === 1 && locale() === 'en') return tr('明天到期');
+    return tr('{n} 天后', { n: diff });
   };
 
   const paintUndo = (): void => {
@@ -258,13 +264,13 @@ function mountTodo(ctx: WidgetContext): void {
       return;
     }
     undoEl.hidden = false;
-    undoEl.textContent = `已删除「${live.text.slice(0, 10)}」 · 撤销`;
+    undoEl.textContent = tr('已删除「{name}」 · 撤销', { name: live.text.slice(0, 10) });
   };
   const paintCount = (): void => {
     const todos = ctx.data.home.todos;
     const overdue = todos.filter((t) => t.overdue).length;
     countEl.textContent = todos.length
-      ? `待办 ${todos.length} 项${overdue ? ` · 逾期 ${overdue}` : ''}`
+      ? `${tr('待办 {n} 项', { n: todos.length })}${overdue ? ` · ${tr('逾期 {n}', { n: overdue })}` : ''}`
       : '';
     paintUndo();
   };
@@ -275,17 +281,17 @@ function mountTodo(ctx: WidgetContext): void {
       ? todos.map((t) => {
         const dl = dueLabel(t);
         return `<div class="bzhm-wb-home-todo-item${t.done ? ' is-done' : ''}${t.overdue ? ' is-overdue' : ''}" data-id="${ctx.esc(t.id)}" data-due="${ctx.esc(t.due || '')}">` +
-          '<button class="bzhm-wb-home-todo-check" data-act="toggle" title="完成">' +
+          `<button class="bzhm-wb-home-todo-check" data-act="toggle" title="${ctx.esc(tr('完成'))}">` +
             '<svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5 8.5 14 15 6.5"/></svg>' +
           '</button>' +
           '<span class="bzhm-wb-home-todo-text">' + ctx.esc(t.text) + '</span>' +
           (dl ? `<span class="bzhm-wb-home-todo-duetag${t.overdue ? ' is-overdue' : ''}">${ctx.esc(dl)}</span>` : '') +
-          '<button class="bzhm-wb-home-todo-del" data-act="del" title="删除（可撤销）">' +
+          `<button class="bzhm-wb-home-todo-del" data-act="del" title="${ctx.esc(tr('删除（可撤销）'))}">` +
             '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>' +
           '</button>' +
         '</div>';
       }).join('')
-      : '<div class="bzhm-wb-home-todo-empty">还没有待办，添加一条会记进 bz 备忘录</div>');
+      : `<div class="bzhm-wb-home-todo-empty">${ctx.esc(tr('还没有待办，添加一条会记进 bz 备忘录'))}</div>`);
     paintCount();
   };
   render();
@@ -319,7 +325,7 @@ function mountTodo(ctx: WidgetContext): void {
       if (!live) return;
       undoSlot = null;
       void ctx.svc.act('home', 'add-todo', { text: live.text, ...(live.due ? { due: live.due } : {}) }).then((res) => {
-        if (res.ok) ctx.svc.toast('已恢复待办');
+        if (res.ok) ctx.svc.toast(tr('已恢复待办'));
         ctx.rerender();
       });
       return;
@@ -366,17 +372,17 @@ function writeDraft(key: string, value: string): void {
 
 function mountNote(ctx: WidgetContext): void {
   if (ctx.data.home.memoLinked === false) {
-    bzLinkBox(ctx, '速记未接入', '记进备忘录');
+    bzLinkBox(ctx, tr('速记未接入'), '记进备忘录');
     return;
   }
   const root = makeRoot(ctx, 'bzhm-wb-home-note');
   setHtml(root,
-    '<textarea class="bzhm-wb-home-note-area" placeholder="记一条，存进 bz 备忘录…（⌘/Ctrl + Enter 保存）"></textarea>' +
+    `<textarea class="bzhm-wb-home-note-area" placeholder="${ctx.esc(tr('记一条，存进 bz 备忘录…（⌘/Ctrl + Enter 保存）'))}"></textarea>` +
     '<div class="bzhm-wb-home-note-foot">' +
       '<span class="bzhm-wb-home-note-status"></span>' +
       '<span class="bzhm-wb-home-note-side">' +
         '<span class="bzhm-wb-home-note-words"></span>' +
-        '<button type="button" class="bzhm-wb-home-note-save">记入备忘录</button>' +
+        `<button type="button" class="bzhm-wb-home-note-save">${ctx.esc(tr('记入备忘录'))}</button>` +
       '</span>' +
     '</div>');
 
@@ -386,7 +392,7 @@ function mountNote(ctx: WidgetContext): void {
   const saveBtn = root.querySelector('.bzhm-wb-home-note-save') as HTMLButtonElement;
 
   const refreshWords = (): void => {
-    wordsEl.textContent = area.value ? `${area.value.length} 字` : '';
+    wordsEl.textContent = area.value ? tr('{n} 字', { n: area.value.length }) : '';
   };
   const save = (): void => {
     const text = area.value.trim();
@@ -395,13 +401,13 @@ function mountNote(ctx: WidgetContext): void {
     void ctx.svc.act('home', 'add-memo', { text }).then((res) => {
       saveBtn.disabled = false;
       if (!res.ok) {
-        statusEl.textContent = res.message || '未保存';
+        statusEl.textContent = res.message || tr('未保存');
         return;
       }
       area.value = '';
       writeDraft(NOTE_DRAFT_KEY, '');
       refreshWords();
-      setHtml(statusEl, '<span class="bzhm-wb-home-note-done">已记入</span><button type="button" class="bzhm-wb-home-note-view" data-act="view">查看</button>');
+      setHtml(statusEl, `<span class="bzhm-wb-home-note-done">${ctx.esc(tr('已记入'))}</span><button type="button" class="bzhm-wb-home-note-view" data-act="view">${ctx.esc(tr('查看'))}</button>`);
       area.focus();
     });
   };
@@ -468,11 +474,13 @@ function mountCountdown(ctx: WidgetContext): void {
   const c = ctx.data.home.countdown;
   const targets = (c.targets && c.targets.length
     ? c.targets
-    : (c.date ? [{ label: c.label || '目标', date: c.date, days: c.days, overdue: !!c.overdue }] : []))
+    : (c.date ? [{ label: c.label || tr('目标'), date: c.date, days: c.days, overdue: !!c.overdue }] : []))
     .slice()
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   const root = makeRoot(ctx, 'bzhm-wb-home-count');
+  const countCard = root.closest('.bzhm-wb-card') as HTMLElement | null;
+  if (countCard && /\bspan\s+2\b/.test(countCard.style.gridArea || '')) root.classList.add('is-compact');
   const defaultLabel = String(ctx.settings.label ?? '').trim().slice(0, 20);
   const defaultDateRaw = String(ctx.settings.date ?? '').trim();
   const defaultDate = /^\d{4}-\d{2}-\d{2}$/.test(defaultDateRaw) ? defaultDateRaw : '';
@@ -482,24 +490,24 @@ function mountCountdown(ctx: WidgetContext): void {
       setHtml(root,
         '<div class="bzhm-wb-home-count-empty">' +
           '<div class="bzhm-wb-home-count-form">' +
-            `<input class="bzhm-wb-home-count-lab" type="text" maxlength="12" placeholder="目标名称（如：考试）" value="${ctx.esc(defaultLabel)}">` +
+            `<input class="bzhm-wb-home-count-lab" type="text" maxlength="12" placeholder="${ctx.esc(tr('目标名称（如：考试）'))}" value="${ctx.esc(defaultLabel)}">` +
             `<input class="bzhm-wb-home-count-date" type="date" value="${ctx.esc(defaultDate)}">` +
-            '<button type="button" class="bzhm-wb-home-count-add" data-act="add">添加目标</button>' +
+            `<button type="button" class="bzhm-wb-home-count-add" data-act="add">${ctx.esc(tr('添加目标'))}</button>` +
           '</div>' +
-          (targets.length ? '<button type="button" class="bzhm-wb-home-count-cancel" data-act="cancel">取消</button>' : '<div class="bzhm-wb-home-count-hint">选一个日期，开始倒计时</div>') +
+          (targets.length ? `<button type="button" class="bzhm-wb-home-count-cancel" data-act="cancel">${ctx.esc(tr('取消'))}</button>` : `<div class="bzhm-wb-home-count-hint">${ctx.esc(tr('选一个日期，开始倒计时'))}</div>`) +
         '</div>');
       return;
     }
     const picked = targets.find((t) => t.date === cdViewDate) ?? targets[0];
     const diff = daysSignedBetween(picked.date, ctx.data.loadedAt || Date.now());
     const val = Math.abs(diff);
-    const head = diff < 0 ? `${picked.label} 已过` : diff === 0 ? `${picked.label} 就是今天` : `距 ${picked.label}`;
+    const head = diff < 0 ? tr('{name} 已过', { name: picked.label }) : diff === 0 ? tr('{name} 就是今天', { name: picked.label }) : tr('距 {name}', { name: picked.label });
     const valHtml = diff === 0
-      ? '<span class="bzhm-wb-home-count-num">今天</span>'
-      : `<span class="bzhm-wb-home-count-num">${val}</span><span class="bzhm-wb-home-count-unit">天</span>`;
+      ? `<span class="bzhm-wb-home-count-num">${ctx.esc(tr('今天'))}</span>`
+      : `<span class="bzhm-wb-home-count-num">${val}</span><span class="bzhm-wb-home-count-unit">${ctx.esc(tr('天'))}</span>`;
     const others = targets.map((t) => {
       const dd = daysSignedBetween(t.date, ctx.data.loadedAt || Date.now());
-      const txt = dd < 0 ? `已过 ${Math.abs(dd)} 天` : dd === 0 ? '今天' : `${dd} 天`;
+      const txt = dd < 0 ? tr('已过 {n} 天', { n: Math.abs(dd) }) : dd === 0 ? tr('今天') : tr('{n} 天', { n: dd });
       const on = t.date === picked.date;
       return `<button type="button" class="bzhm-wb-home-count-chip${on ? ' is-on' : ''}" data-pick="${ctx.esc(t.date)}" title="${ctx.esc(t.date)}">` +
         `<span class="bzhm-wb-home-count-chip-l">${ctx.esc(t.label)}</span><span class="bzhm-wb-home-count-chip-d${dd < 0 ? ' is-overdue' : ''}">${txt}</span></button>`;
@@ -508,8 +516,8 @@ function mountCountdown(ctx: WidgetContext): void {
       '<div class="bzhm-wb-home-count-head">' +
         `<span class="bzhm-wb-home-count-label">${ctx.esc(head)}</span>` +
         '<span class="bzhm-wb-home-count-ops">' +
-          '<button type="button" class="bzhm-wb-home-count-more" data-act="open-form" title="新增目标">＋</button>' +
-          '<button type="button" class="bzhm-wb-home-count-rm" data-act="remove" data-date="' + ctx.esc(picked.date) + '" title="移除这个目标">×</button>' +
+          `<button type="button" class="bzhm-wb-home-count-more" data-act="open-form" title="${ctx.esc(tr('新增目标'))}">＋</button>` +
+          `<button type="button" class="bzhm-wb-home-count-rm" data-act="remove" data-date="${ctx.esc(picked.date)}" title="${ctx.esc(tr('移除这个目标'))}">×</button>` +
         '</span>' +
       '</div>' +
       `<div class="bzhm-wb-home-count-val${diff < 0 ? ' is-overdue' : ''}">${valHtml}</div>` +
@@ -536,12 +544,12 @@ function mountCountdown(ctx: WidgetContext): void {
         const lab = root.querySelector<HTMLInputElement>('.bzhm-wb-home-count-lab')?.value.trim() || '';
         const date = root.querySelector<HTMLInputElement>('.bzhm-wb-home-count-date')?.value || '';
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-          ctx.svc.toast('先选一个目标日期');
+          ctx.svc.toast(tr('先选一个目标日期'));
           return;
         }
         cdFormOpen = false;
         cdViewDate = date;
-        void ctx.svc.act('home', 'set-countdown', { label: lab || '目标', date }).then(() => ctx.rerender());
+        void ctx.svc.act('home', 'set-countdown', { label: lab || tr('目标'), date }).then(() => ctx.rerender());
         return;
       }
       if (action === 'remove') {

@@ -7,6 +7,7 @@
  * ============================================================ */
 import type { ReviewSnap, WidgetContext, WorkbenchWidgetDef } from './types';
 import { setHtml } from '../ui/dom';
+import { locale, t as tr } from '../i18n';
 
 /* ---------------- 本地状态（按卡片元素隔离，卸载即回收） ---------------- */
 
@@ -34,15 +35,15 @@ function renderState(ctx: WidgetContext, snap: ReviewSnap): boolean {
   const box = createDiv({ cls: 'bzhm-wb-state' });
   const t = createDiv({ cls: 'bzhm-wb-state-t' });
   t.textContent = snap.status === 'missing'
-    ? 'bz Review 未启用'
+    ? tr('bz Review 未启用')
     : snap.status === 'error'
-      ? '读取失败'
-      : '还没有卡片';
+      ? tr('读取失败')
+      : tr('还没有卡片');
   const s = createDiv({ cls: 'bzhm-wb-state-s' });
   s.textContent = snap.message ?? '';
   box.append(t, s);
   if (snap.status === 'empty') {
-    const btn = box.createEl('button', { cls: 'bzhm-wb-review-btn bzhm-wb-review-btn--primary', text: '去制卡' });
+    const btn = box.createEl('button', { cls: 'bzhm-wb-review-btn bzhm-wb-review-btn--primary', text: tr('去制卡') });
     btn.dataset.act = 'flow';
     btn.addEventListener('click', () => {
       void ctx.svc.act('review', 'open-flow', {}).then((res) => { if (!res.ok) hint(ctx, res.message); });
@@ -56,10 +57,10 @@ function renderState(ctx: WidgetContext, snap: ReviewSnap): boolean {
 function renderEmpty(ctx: WidgetContext, text: string, cta?: { label: string; action: string; payload?: Record<string, unknown> }): void {
   const box = createDiv({ cls: 'bzhm-wb-review-empty' });
   const t = createDiv({ cls: 'bzhm-wb-empty-t' });
-  t.textContent = text;
+  t.textContent = tr(text);
   box.append(t);
   if (cta) {
-    const btn = box.createEl('button', { cls: 'bzhm-wb-review-btn bzhm-wb-review-btn--primary', text: cta.label });
+    const btn = box.createEl('button', { cls: 'bzhm-wb-review-btn bzhm-wb-review-btn--primary', text: tr(cta.label) });
     btn.addEventListener('click', () => {
       void ctx.svc.act('review', cta.action, cta.payload ?? {}).then((res) => {
         if (res.ok && res.message) ctx.svc.toast(res.message);
@@ -109,6 +110,8 @@ const pad2 = (n: number): string => String(n).padStart(2, '0');
 const dayKeyOf = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const MON_INDEX = (d: Date): number => (d.getDay() + 6) % 7; /* 周一 = 0 */
 const WEEK_CN = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEK_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+function weekLabels(): string[] { return locale() === 'en' ? WEEK_EN : WEEK_CN; }
 
 /* ---------------- 1. 复习计划（逾期 / 今天 / 未来，点了直接按范围开始） ---------------- */
 
@@ -126,13 +129,13 @@ const reviewPlan: WorkbenchWidgetDef = {
     if (renderState(ctx, r)) return;
     const total = r.due + r.overdue + r.todayNew;
     const cols = [
-      { key: 'overdue', label: '已逾期', val: r.overdue },
-      { key: 'today', label: '今天要复习', val: r.due + r.todayNew },
-      { key: 'future', label: '未来', val: r.future },
+      { key: 'overdue', label: tr('已逾期'), val: r.overdue },
+      { key: 'today', label: tr('今天'), val: r.due + r.todayNew },
+      { key: 'future', label: tr('未来'), val: r.future },
     ];
     const chips = r.decks
       .slice(0, 3)
-      .map((d) => `<button type="button" class="bzhm-wb-review-chip" data-act="plan" data-scope="deck" data-deck="${ctx.esc(d.name)}" title="开始复习「${ctx.esc(d.name)}」">${ctx.esc(d.name)} · ${d.due}</button>`)
+      .map((d) => `<button type="button" class="bzhm-wb-review-chip" data-act="plan" data-scope="deck" data-deck="${ctx.esc(d.name)}" title="${ctx.esc(tr('开始复习「{name}」', { name: d.name }))}">${ctx.esc(d.name)} · ${d.due}</button>`)
       .join('');
     setHtml(ctx.el, `
       <div class="bzhm-wb-review-plan">
@@ -142,7 +145,7 @@ const reviewPlan: WorkbenchWidgetDef = {
             <span class="bzhm-wb-review-plan-num">${ctx.esc(c.val)}</span>
           </button>`).join('')}</div>
         <div class="bzhm-wb-review-plan-foot">
-          ${chips ? `<div class="bzhm-wb-review-plan-decks">${chips}</div>` : `<span class="bzhm-wb-review-plan-tip">${total > 0 ? `共 ${total} 张待复习` : '今天没有要复习的卡片'}</span>`}
+          ${chips ? `<div class="bzhm-wb-review-plan-decks">${chips}</div>` : `<span class="bzhm-wb-review-plan-tip">${total > 0 ? ctx.esc(tr('共 {n} 张待复习', { n: total })) : ctx.esc(tr('今天没有要复习的卡片'))}</span>`}
         </div>
       </div>`);
     bind(ctx, (btn) => {
@@ -195,10 +198,10 @@ const reviewDecks: WorkbenchWidgetDef = {
     setHtml(ctx.el, `<div class="bzhm-wb-review-decks">${decks.map((d) => {
       const pct = Math.round((d.retention ?? 0) * 100);
       const hasRet = typeof d.retention === 'number';
-      return `<button type="button" class="bzhm-wb-review-deck" data-act="deck" data-id="${ctx.esc(d.id)}" data-name="${ctx.esc(d.name)}" title="开始复习「${ctx.esc(d.name)}」">
+      return `<button type="button" class="bzhm-wb-review-deck" data-act="deck" data-id="${ctx.esc(d.id)}" data-name="${ctx.esc(d.name)}" title="${ctx.esc(tr('开始复习「{name}」', { name: d.name }))}">
         <span class="bzhm-wb-review-dot"></span>
         <span class="bzhm-wb-review-deck-name">${ctx.esc(d.name)}</span>
-        <span class="bzhm-wb-review-deck-due${d.due > 0 ? ' has' : ''}">到期 ${ctx.esc(d.due)}${hasRet ? ` · 留存 ${pct}%` : ''}</span>
+        <span class="bzhm-wb-review-deck-due${d.due > 0 ? ' has' : ''}">${ctx.esc(hasRet ? tr('到期 {n} · 留存 {pct}%', { n: d.due, pct }) : tr('到期 {n}', { n: d.due }))}</span>
         <span class="bzhm-wb-review-minibar" aria-hidden="true"><i style="width:${hasRet ? pct : 0}%"></i></span>
       </button>`;
     }).join('')}</div>`);
@@ -228,17 +231,17 @@ const reviewFlash: WorkbenchWidgetDef = {
     if (renderState(ctx, r)) return;
     const flash = r.flash.filter((c) => c.due !== false);
     if (!flash.length) {
-      renderEmpty(ctx, '今天没有到期的闪卡', { label: '打开复习面板', action: 'open' });
+      renderEmpty(ctx, tr('今天没有到期的闪卡'), { label: tr('打开复习面板'), action: 'open' });
       return;
     }
     const st: FlashState = flashStates.get(ctx.el) ?? { idx: 0, revealed: false, msg: '' };
     flashStates.set(ctx.el, st);
     st.idx = Math.min(st.idx, flash.length - 1);
     const rates = [
-      { key: 'again', label: '忘了', k: '1' },
-      { key: 'hard', label: '困难', k: '2' },
-      { key: 'good', label: '一般', k: '3' },
-      { key: 'easy', label: '简单', k: '4' },
+      { key: 'again', label: tr('忘了'), k: '1' },
+      { key: 'hard', label: tr('困难'), k: '2' },
+      { key: 'good', label: tr('一般'), k: '3' },
+      { key: 'easy', label: tr('简单'), k: '4' },
     ];
 
     const submitRate = (key: string): void => {
@@ -251,7 +254,7 @@ const reviewFlash: WorkbenchWidgetDef = {
         }
         st.idx = (st.idx + 1) % flash.length;
         st.revealed = false;
-        st.msg = res.message || '已评分 · 下次复习已排期';
+        st.msg = res.message || tr('已评分 · 下次复习已排期');
         render();
       });
     };
@@ -262,7 +265,7 @@ const reviewFlash: WorkbenchWidgetDef = {
         <div class="bzhm-wb-review-flash${st.revealed ? ' is-revealed' : ''}" tabindex="0">
           <div class="bzhm-wb-review-flash-meta">
             <span>${st.idx + 1} / ${flash.length}</span>
-            <span>${st.msg ? ctx.esc(st.msg) : `今日已评 ${ctx.esc(r.reviewedToday)}`}</span>
+            <span>${st.msg ? ctx.esc(st.msg) : ctx.esc(tr('今日已评 {n}', { n: r.reviewedToday }))}</span>
           </div>
           <div class="bzhm-wb-review-flash-card">
             <div class="bzhm-wb-review-flash-scroll">
@@ -274,7 +277,7 @@ const reviewFlash: WorkbenchWidgetDef = {
               <div class="bzhm-wb-review-rate">
                 ${rates.map((x) => `<button type="button" data-act="rate" data-key="${x.key}" data-label="${ctx.esc(x.label)}"><kbd>${x.k}</kbd>${x.label}</button>`).join('')}
               </div>`
-            : `<div class="bzhm-wb-review-center"><button type="button" class="bzhm-wb-review-btn bzhm-wb-review-btn-ghost" data-act="reveal">显示答案 <kbd>空格</kbd></button></div>`}
+            : `<div class="bzhm-wb-review-center"><button type="button" class="bzhm-wb-review-btn bzhm-wb-review-btn-ghost" data-act="reveal">${ctx.esc(tr('显示答案'))} <kbd>${ctx.esc(tr('空格'))}</kbd></button></div>`}
           </div>
         </div>`);
       syncFlashFade(ctx.el);
@@ -453,10 +456,10 @@ const reviewQuiz: WorkbenchWidgetDef = {
     if (list.length === 0) {
       setHtml(ctx.el, `
         <div class="bzhm-wb-review-quiz">
-          <div class="bzhm-wb-review-quiz-meta"><span>做题练习</span><span>题库 0 题</span></div>
-          <div class="bzhm-wb-review-quiz-q">题库还是空的，去复习插件里生成题目</div>
+          <div class="bzhm-wb-review-quiz-meta"><span>${ctx.esc(tr('做题练习'))}</span><span>${ctx.esc(tr('题库 {n} 题', { n: 0 }))}</span></div>
+          <div class="bzhm-wb-review-quiz-q">${ctx.esc(tr('题库还是空的，去复习插件里生成题目'))}</div>
           <div class="bzhm-wb-review-row">
-            <button type="button" class="bzhm-wb-review-btn bzhm-wb-review-btn--primary" data-act="open-quiz">去做题练习</button>
+            <button type="button" class="bzhm-wb-review-btn bzhm-wb-review-btn--primary" data-act="open-quiz">${ctx.esc(tr('去做题练习'))}</button>
           </div>
         </div>`);
       bind(ctx, (btn) => {
@@ -575,17 +578,17 @@ const reviewStreak: WorkbenchWidgetDef = {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (week.length - 1 - i));
       const wd = MON_INDEX(d);
       const cls = 'bzhm-wb-review-dot7' + (v > 0 ? ' is-on' : '') + (today ? ' is-today' : '');
-      return `<span class="bzhm-wb-review-daycol" title="${WEEK_CN[wd]} · ${dayKeyOf(d)} · ${v} 张">
+      return `<span class="bzhm-wb-review-daycol" title="${weekLabels()[wd]} · ${dayKeyOf(d)} · ${ctx.esc(tr('{n} 张', { n: v }))}">
         <span class="${cls}"></span>
-        <span class="bzhm-wb-review-wd${today ? ' is-today' : ''}">${WEEK_CN[wd]}</span>
+        <span class="bzhm-wb-review-wd${today ? ' is-today' : ''}">${weekLabels()[wd]}</span>
       </span>`;
     }).join('');
     setHtml(ctx.el, `
       <div class="bzhm-wb-review-streak" data-act="open">
         <div class="bzhm-wb-review-streak-top">
           <span class="bzhm-wb-review-streak-num">${ctx.esc(r.streak)}</span>
-          <span class="bzhm-wb-review-streak-unit">天连续打卡</span>
-          <span class="bzhm-wb-review-streak-week">本周 ${weekSum} 张</span>
+          <span class="bzhm-wb-review-streak-unit">${ctx.esc(tr('天连续打卡'))}</span>
+          <span class="bzhm-wb-review-streak-week">${ctx.esc(tr('本周 {n} 张', { n: weekSum }))}</span>
         </div>
         <div class="bzhm-wb-review-week">${dots}</div>
       </div>`);
@@ -853,14 +856,14 @@ const reviewToday: WorkbenchWidgetDef = {
       <div class="bzhm-wb-review-today">
         <div class="bzhm-wb-review-today-main">
           <span class="bzhm-wb-review-today-big">${ctx.esc(total)}</span>
-          <span class="bzhm-wb-review-today-unit">张待复习</span>
+          <span class="bzhm-wb-review-today-unit">${ctx.esc(tr('张待复习'))}</span>
         </div>
         <div class="bzhm-wb-review-today-sub">
-          <span class="${r.overdue > 0 ? 'is-warn' : ''}">逾期 ${ctx.esc(r.overdue)}</span>
-          <span>新卡 ${ctx.esc(r.todayNew)}</span>
-          <span>已复习 ${ctx.esc(r.reviewedToday)}</span>
+          <span class="${r.overdue > 0 ? 'is-warn' : ''}">${ctx.esc(tr('逾期 {n}', { n: r.overdue }))}</span>
+          <span>${ctx.esc(tr('新卡 {n}', { n: r.todayNew }))}</span>
+          <span>${ctx.esc(tr('已复习 {n}', { n: r.reviewedToday }))}</span>
         </div>
-        <button type="button" class="bzhm-wb-review-btn bzhm-wb-review-btn--primary" data-act="start">${total > 0 ? '开始本轮' : '打开复习面板'}</button>
+        <button type="button" class="bzhm-wb-review-btn bzhm-wb-review-btn--primary" data-act="start">${ctx.esc(total > 0 ? tr('开始本轮') : tr('打开复习面板'))}</button>
       </div>`);
     bind(ctx, (btn) => {
       if (btn.dataset.act !== 'start') return;
@@ -879,10 +882,10 @@ const reviewToday: WorkbenchWidgetDef = {
 /* ---------------- 11. 评分分布（标明历史累计口径） ---------------- */
 
 const RATING_META = [
-  { key: 'again', label: '忘了', cls: 'is-again' },
-  { key: 'hard', label: '困难', cls: 'is-hard' },
-  { key: 'good', label: '一般', cls: 'is-good' },
-  { key: 'easy', label: '简单', cls: 'is-easy' },
+  { key: 'again', label: tr('忘了'), cls: 'is-again' },
+  { key: 'hard', label: tr('困难'), cls: 'is-hard' },
+  { key: 'good', label: tr('一般'), cls: 'is-good' },
+  { key: 'easy', label: tr('简单'), cls: 'is-easy' },
 ] as const;
 
 const reviewRatings: WorkbenchWidgetDef = {

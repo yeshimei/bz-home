@@ -13,6 +13,8 @@ import type {
 } from './types';
 import { setHtml } from '../ui/dom';
 import { createWidgetDef, listenCard as listen, runWidgetAction } from './widget-def';
+import { locale, t as tr } from '../i18n';
+import { billCurrencySymbol } from './currency';
 
 /* ---------------- 小工具 ---------------- */
 
@@ -21,13 +23,13 @@ function money(n: number): string {
   const neg = v < 0;
   const parts = Math.abs(v).toFixed(2).split('.');
   parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return (neg ? '-' : '') + '¥' + parts[0] + '.' + parts[1];
+  return (neg ? '-' : '') + billCurrencySymbol() + parts[0] + '.' + parts[1];
 }
 
 function moneyInt(n: number): string {
   const v = Math.round(Number(n) || 0);
   const neg = v < 0;
-  return (neg ? '-' : '') + '¥' + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (neg ? '-' : '') + billCurrencySymbol() + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 /** 读数字设置项：脏值回落 default，夹到 [min, max] */
@@ -38,9 +40,9 @@ function settingNum(ctx: WidgetContext, key: string, fallback: number, min: numb
 }
 
 function mountState(ctx: WidgetContext, snap: BillSnap): void {
-  const title = snap.status === 'missing' ? 'bz Bill 未启用'
-    : snap.status === 'error' ? '读取失败'
-      : '还没有账本';
+  const title = snap.status === 'missing' ? tr('bz Bill 未启用')
+    : snap.status === 'error' ? tr('读取失败')
+      : tr('还没有账本');
   const sub = snap.message ?? (
     snap.status === 'missing' ? '安装并启用 bz-bill 后显示记账概览'
       : snap.status === 'error' ? '账本数据解析出错'
@@ -51,7 +53,7 @@ function mountState(ctx: WidgetContext, snap: BillSnap): void {
   box.createDiv('bzhm-wb-state-t').setText(title);
   box.createDiv('bzhm-wb-state-s').setText(sub);
   if (snap.status === 'empty') {
-    const btn = box.createEl('button', { cls: 'bzhm-wb-bill-mini-btn bzhm-wb-state-cta', text: '记第一笔' });
+    const btn = box.createEl('button', { cls: 'bzhm-wb-bill-mini-btn bzhm-wb-state-cta', text: tr('记第一笔') });
     btn.addEventListener('click', () => act(ctx, 'open-entry'));
   }
 }
@@ -146,7 +148,7 @@ const QA_STATE = new WeakMap<HTMLElement, QaState>();
 let qaListSeq = 0;
 
 function flowLabel(f: QaFlow): string {
-  return QA_FLOWS.find((x) => x.id === f)?.label ?? '支出';
+  return tr(QA_FLOWS.find((x) => x.id === f)?.label ?? '支出');
 }
 
 function kindOfFlow(f: QaFlow): string {
@@ -179,7 +181,7 @@ function qaChipsHtml(ctx: WidgetContext, b: BillSnap, st: QaState): string {
     </button>`).join('');
   const hasMore = catOptsOf(b).some((o) => o.kind === kindOfFlow(st.flow));
   const moreBtn = hasMore
-    ? `<button type="button" class="bzhm-wb-bill-chip bzhm-wb-bill-qa-morechip${st.moreOpen ? ' is-on' : ''}" data-more>${st.moreOpen ? '收起' : '更多…'}</button>`
+    ? `<button type="button" class="bzhm-wb-bill-chip bzhm-wb-bill-qa-morechip${st.moreOpen ? ' is-on' : ''}" data-more>${st.moreOpen ? tr('收起') : tr('更多…')}</button>`
     : '';
   return chips + moreBtn;
 }
@@ -190,7 +192,7 @@ function qaCatSelectHtml(ctx: WidgetContext, b: BillSnap, flow: QaFlow): string 
   const roots = opts.filter((o) => !o.parentId);
   const rootIds = new Set(roots.map((r) => r.id));
   const opt = (o: BillCatOption): string => `<option value="${ctx.esc(o.id)}">${ctx.esc(o.name)}</option>`;
-  let html = '<option value="">自动归类</option>';
+  let html = `<option value="">${tr('自动归类')}</option>`;
   for (const r of roots) {
     const kids = opts.filter((o) => o.parentId === r.id);
     if (kids.length === 0) html += opt(r);
@@ -205,7 +207,7 @@ function qaCatSelectHtml(ctx: WidgetContext, b: BillSnap, flow: QaFlow): string 
 function qaPaySelectHtml(ctx: WidgetContext, b: BillSnap): string {
   const list = Array.isArray(b.payMethods) ? b.payMethods : [];
   const opts = list.filter(Boolean).map((m) => `<option value="${ctx.esc(m)}">${ctx.esc(m)}</option>`).join('');
-  return `<option value="">不指定</option>${opts}`;
+  return `<option value="">${tr('不指定')}</option>${opts}`;
 }
 
 function focusQa(ctx: WidgetContext, sel: string): void {
@@ -275,13 +277,13 @@ function renderQa(ctx: WidgetContext, st: QaState): void {
   });
   el.querySelectorAll<HTMLButtonElement>('[data-save]').forEach((saveBtn) => {
     saveBtn.disabled = st.busy;
-    saveBtn.textContent = st.busy ? '记着…' : '记一笔';
+    saveBtn.textContent = st.busy ? tr('记着…') : tr('记一笔');
   });
 
   if (st.done) {
     const t = q('.bzhm-wb-bill-qa-done-t');
     const s = q('.bzhm-wb-bill-qa-done-s');
-    if (t) t.textContent = `已记一笔 · ${money(st.done.amount)}`;
+    if (t) t.textContent = tr('已记一笔 · {amount}', { amount: money(st.done.amount) });
     if (s) s.textContent = st.done.label;
   }
 }
@@ -291,13 +293,13 @@ function qaSubmit(ctx: WidgetContext, st: QaState): void {
   const raw = st.amount.trim();
   const amt = Number(raw);
   if (!raw) {
-    st.error = '先填金额';
+    st.error = tr('先填金额');
     renderQa(ctx, st);
     focusQa(ctx, '.bzhm-wb-bill-qa-amount');
     return;
   }
   if (!Number.isFinite(amt) || amt <= 0) {
-    st.error = '金额要大于 0';
+    st.error = tr('金额要大于 0');
     renderQa(ctx, st);
     focusQa(ctx, '.bzhm-wb-bill-qa-amount');
     return;
@@ -327,7 +329,7 @@ function qaSubmit(ctx: WidgetContext, st: QaState): void {
   void ctx.svc.act('bill', 'add-txn', payload).then((res) => {
     st.busy = false;
     if (res.ok) {
-      st.done = { amount: amt, label: `${flowLabel(st.flow)} · ${catName || '未分类'}` };
+      st.done = { amount: amt, label: `${flowLabel(st.flow)} · ${catName || tr('未分类')}` };
       st.moreOpen = false;
       st.amount = '';
       st.merchant = '';
@@ -336,12 +338,12 @@ function qaSubmit(ctx: WidgetContext, st: QaState): void {
       st.time = '';
       ctx.svc.log('bill', `记了一笔 · ${catName || flowLabel(st.flow)} · ${money(amt)}`);
     } else {
-      st.error = res.message || '没记上，再试一次';
+      st.error = res.message || tr('没记上，再试一次');
     }
     renderQa(ctx, st);
   }).catch((err: unknown) => {
     st.busy = false;
-    st.error = err instanceof Error ? err.message : '没记上，再试一次';
+    st.error = err instanceof Error ? err.message : tr('没记上，再试一次');
     renderQa(ctx, st);
   });
 }
@@ -379,41 +381,41 @@ function mountQuickAdd(ctx: WidgetContext): void {
     QA_STATE.set(el, st);
     /* 一次性建好整张卡的 DOM，之后只改状态：不再在点分类时整卡重绘把已填金额/商户冲掉 */
     setHtml(el, `
-      <div class="bzhm-wb-bill-root bzhm-wb-bill-qa">
+      <div class="bzhm-wb-bill-root bzhm-wb-bill-qa${locale() === 'en' ? ' is-en' : ''}">
         <div class="bzhm-wb-bill-qa-pane" data-pane="form">
           <div class="bzhm-wb-bill-qa-flows">
-            ${QA_FLOWS.map((f) => `<button type="button" class="bzhm-wb-bill-qa-flow" data-flow="${f.id}">${f.label}</button>`).join('')}
+            ${QA_FLOWS.map((f) => `<button type="button" class="bzhm-wb-bill-qa-flow" data-flow="${f.id}">${tr(f.label)}</button>`).join('')}
           </div>
           <div class="bzhm-wb-bill-qa-main">
             <label class="bzhm-wb-bill-qa-amt">
-              <span class="bzhm-wb-bill-qa-cny">¥</span>
+              <span class="bzhm-wb-bill-qa-cny">${billCurrencySymbol()}</span>
               <input class="bzhm-wb-bill-qa-amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0.00">
             </label>
-            <input class="bzhm-wb-bill-qa-merchant bzhm-wb-bill-input" type="text" placeholder="商户（可不填）" maxlength="24" autocomplete="off" list="${st.listId}">
+            <input class="bzhm-wb-bill-qa-merchant bzhm-wb-bill-input" type="text" placeholder="${ctx.esc(tr('商户（可不填）'))}" maxlength="24" autocomplete="off" list="${st.listId}">
             <datalist class="bzhm-wb-bill-qa-mlist" id="${st.listId}"></datalist>
           </div>
           <div class="bzhm-wb-bill-qa-chipsrow"><div class="bzhm-wb-bill-qa-chips bzhm-wb-bill-chips"></div></div>
           <div class="bzhm-wb-bill-qa-foot">
             <span class="bzhm-wb-bill-qa-err" hidden></span>
-            <button type="button" class="bzhm-wb-bill-mini-btn bzhm-wb-bill-qa-open" data-open-entry>完整记账</button>
-            <button type="button" class="bzhm-wb-bill-btn" data-save>记一笔</button>
+            <button type="button" class="bzhm-wb-bill-mini-btn bzhm-wb-bill-qa-open" data-open-entry>${ctx.esc(tr('完整记账'))}</button>
+            <button type="button" class="bzhm-wb-bill-btn" data-save>${ctx.esc(tr('记一笔'))}</button>
           </div>
         </div>
         <div class="bzhm-wb-bill-qa-more" hidden>
           <div class="bzhm-wb-bill-qa-more-head">
-            <span>更多记账信息</span>
+            <span>${ctx.esc(tr('更多记账信息'))}</span>
             <span class="bzhm-wb-bill-qa-err" hidden></span>
-            <button type="button" class="bzhm-wb-bill-mini-btn" data-more>收起</button>
-            <button type="button" class="bzhm-wb-bill-btn" data-save>记一笔</button>
+            <button type="button" class="bzhm-wb-bill-mini-btn" data-more>${ctx.esc(tr('收起'))}</button>
+            <button type="button" class="bzhm-wb-bill-btn" data-save>${ctx.esc(tr('记一笔'))}</button>
           </div>
           <div class="bzhm-wb-bill-qa-row">
-            <label class="bzhm-wb-bill-qa-cell"><span>分类</span><select class="bzhm-wb-bill-qa-cat"></select></label>
-            <label class="bzhm-wb-bill-qa-cell"><span>付款方式</span><select class="bzhm-wb-bill-qa-pay"></select></label>
+            <label class="bzhm-wb-bill-qa-cell"><span>${ctx.esc(tr('分类'))}</span><select class="bzhm-wb-bill-qa-cat"></select></label>
+            <label class="bzhm-wb-bill-qa-cell"><span>${ctx.esc(tr('付款方式'))}</span><select class="bzhm-wb-bill-qa-pay"></select></label>
           </div>
           <div class="bzhm-wb-bill-qa-row">
-            <label class="bzhm-wb-bill-qa-cell"><span>日期</span><input class="bzhm-wb-bill-qa-date" type="date" title="不填 = 今天"></label>
-            <label class="bzhm-wb-bill-qa-cell"><span>时间</span><input class="bzhm-wb-bill-qa-time" type="time" title="不填 = 现在"></label>
-            <label class="bzhm-wb-bill-qa-cell is-grow"><span>备注</span><input class="bzhm-wb-bill-qa-note" type="text" maxlength="40" placeholder="可不填"></label>
+            <label class="bzhm-wb-bill-qa-cell"><span>${ctx.esc(tr('日期'))}</span><input class="bzhm-wb-bill-qa-date" type="date" title="${ctx.esc(tr('不填 = 今天'))}"></label>
+            <label class="bzhm-wb-bill-qa-cell"><span>${ctx.esc(tr('时间'))}</span><input class="bzhm-wb-bill-qa-time" type="time" title="${ctx.esc(tr('不填 = 现在'))}"></label>
+            <label class="bzhm-wb-bill-qa-cell is-grow"><span>${ctx.esc(tr('备注'))}</span><input class="bzhm-wb-bill-qa-note" type="text" maxlength="40" placeholder="${ctx.esc(tr('可不填'))}"></label>
           </div>
         </div>
         <div class="bzhm-wb-bill-qa-pane bzhm-wb-bill-qa-done" data-pane="done" hidden>
@@ -425,8 +427,8 @@ function mountQuickAdd(ctx: WidgetContext): void {
             <div class="bzhm-wb-bill-qa-done-s"></div>
           </div>
           <div class="bzhm-wb-bill-qa-done-acts">
-            <button type="button" class="bzhm-wb-bill-btn" data-again>再记一笔</button>
-            <button type="button" class="bzhm-wb-bill-mini-btn" data-open-entry>完整记账</button>
+            <button type="button" class="bzhm-wb-bill-btn" data-again>${ctx.esc(tr('再记一笔'))}</button>
+            <button type="button" class="bzhm-wb-bill-mini-btn" data-open-entry>${ctx.esc(tr('完整记账'))}</button>
           </div>
         </div>
       </div>`);
@@ -586,8 +588,15 @@ function mountDonut(ctx: WidgetContext): void {
   });
 
   /* DOM 只建一次：hover / 选中只改属性，不重绘整卡（旧版每次 mouseover 都 setHtml 会闪） */
+  const isEn = locale() === 'en';
+  const legendName = (name: string): string => {
+    if (!isEn) return name;
+    if (name === 'Food & drink') return 'Food';
+    if (name === 'Entertainment') return 'Leisure';
+    return name;
+  };
   setHtml(ctx.el, `
-    <div class="bzhm-wb-bill-donut-wrap">
+    <div class="bzhm-wb-bill-donut-wrap${isEn ? ' is-en' : ''}">
       <div class="bzhm-wb-bill-donut-svgbox">
         <svg class="bzhm-wb-bill-donut-svg" viewBox="0 0 120 120">
           ${segs.map((s, i) => `
@@ -596,7 +605,7 @@ function mountDonut(ctx: WidgetContext): void {
               transform="rotate(-90 60 60)"></circle>`).join('')}
         </svg>
         <div class="bzhm-wb-bill-donut-center">
-          <div class="bzhm-wb-bill-donut-cname" data-cname>本月支出</div>
+          <div class="bzhm-wb-bill-donut-cname" data-cname>${ctx.esc(tr('本月支出'))}</div>
           <div class="bzhm-wb-bill-donut-cval" data-cval>${money(b.monthExpense)}</div>
           <div class="bzhm-wb-bill-donut-cpct" data-cpct></div>
         </div>
@@ -605,8 +614,8 @@ function mountDonut(ctx: WidgetContext): void {
         ${segs.map((s, i) => `
           <div class="bzhm-wb-bill-lg-row" data-i="${i}" role="button" tabindex="0">
             <span class="bzhm-wb-bill-dot" style="background:${s.color}"></span>
-            <span class="bzhm-wb-bill-lg-name">${ctx.esc(s.name)}</span>
-            <span class="bzhm-wb-bill-lg-val">${moneyInt(s.value)} · ${s.pct}%</span>
+            <span class="bzhm-wb-bill-lg-name">${ctx.esc(legendName(s.name))}</span>
+            <span class="bzhm-wb-bill-lg-val">${moneyInt(s.value)}${isEn ? '·' : ' · '}${s.pct}%</span>
           </div>`).join('')}
       </div>
     </div>`);
@@ -630,14 +639,14 @@ function mountDonut(ctx: WidgetContext): void {
     });
     if (cname && cval && cpct) {
       if (active === -1) {
-        cname.textContent = '本月支出';
+        cname.textContent = tr('本月支出');
         cval.textContent = money(b.monthExpense);
-        cpct.textContent = `${b.categories.length} 类支出`;
+        cpct.textContent = tr('{n} 类支出', { n: b.categories.length });
       } else {
         const s = segs[active];
         cname.textContent = s.name;
         cval.textContent = money(s.value);
-        cpct.textContent = `占 ${s.pct}% · 再点看流水`;
+        cpct.textContent = tr('占 {pct}% · 再点看流水', { pct: s.pct });
       }
     }
   };
@@ -720,8 +729,8 @@ function mountTrend(ctx: WidgetContext): void {
         <div class="bzhm-wb-bill-trend-tip" hidden></div>
       </div>
       <div class="bzhm-wb-bill-trend-foot">
-        ${monthAvg30 > 0 ? `<span>本月日均×30 <b>${moneyInt(monthAvg30)}</b></span>` : ''}
-        <span class="bzhm-wb-bill-trend-detail" data-detail>${rawMax > 0 ? `峰值 ${ctx.esc(data[maxIdx]?.m ?? '')} ${moneyInt(rawMax)}` : '点柱子看当月金额与笔数'}</span>
+        ${monthAvg30 > 0 ? `<span>${ctx.esc(tr('本月日均×30'))} <b>${moneyInt(monthAvg30)}</b></span>` : ''}
+        <span class="bzhm-wb-bill-trend-detail" data-detail>${rawMax > 0 ? tr('峰值 {m} {v}', { m: ctx.esc(data[maxIdx]?.m ?? ''), v: moneyInt(rawMax) }) : ctx.esc(tr('点柱子看当月金额与笔数'))}</span>
       </div>
     </div>`);
 
@@ -734,7 +743,7 @@ function mountTrend(ctx: WidgetContext): void {
     if (!t || !tip || !box) return;
     const rect = ctx.el.querySelector<SVGRectElement>(`rect[data-i="${i}"]`);
     if (!rect) return;
-    tip.textContent = `${t.m} · ${money(t.v)} · ${t.count ?? 0} 笔`;
+    tip.textContent = tr('{m} · {money} · {n} 笔', { m: t.m, money: money(t.v), n: t.count ?? 0 });
     tip.hidden = false;
     const bw = box.clientWidth || W;
     const bh = box.clientHeight || H;
@@ -744,14 +753,14 @@ function mountTrend(ctx: WidgetContext): void {
     const py = Math.max(14, (cy / H) * bh - 8);
     tip.style.left = `${px}px`;
     tip.style.top = `${py}px`;
-    if (detail) detail.textContent = `${t.m} · ${money(t.v)} · ${t.count ?? 0} 笔`;
+    if (detail) detail.textContent = tr('{m} · {money} · {n} 笔', { m: t.m, money: money(t.v), n: t.count ?? 0 });
   };
   const hide = (): void => {
     if (tip) tip.hidden = true;
     if (detail) {
       detail.textContent = pinned >= 0
-        ? `${data[pinned]?.m ?? ''} · ${money(data[pinned]?.v ?? 0)} · ${data[pinned]?.count ?? 0} 笔`
-        : (rawMax > 0 ? `峰值 ${ctx.esc(data[maxIdx]?.m ?? '')} ${moneyInt(rawMax)}` : '点柱子看当月金额与笔数');
+        ? tr('{m} · {money} · {n} 笔', { m: data[pinned]?.m ?? '', money: money(data[pinned]?.v ?? 0), n: data[pinned]?.count ?? 0 })
+        : (rawMax > 0 ? tr('峰值 {m} {v}', { m: ctx.esc(data[maxIdx]?.m ?? ''), v: moneyInt(rawMax) }) : tr('点柱子看当月金额与笔数'));
     }
   };
   listen(ctx, 'mouseover', (e: Event) => {
@@ -787,13 +796,13 @@ function mountBudget(ctx: WidgetContext): void {
     setHtml(ctx.el, `
       <div class="bzhm-wb-bill-root bzhm-wb-bill-budget">
         <div class="bzhm-wb-bill-budget-row">
-          <span class="bzhm-wb-bill-budget-left ${cls}">${left >= 0 ? `剩余 ${money(left)}` : `超支 ${money(-left)}`}</span>
+          <span class="bzhm-wb-bill-budget-left ${cls}">${left >= 0 ? ctx.esc(tr('剩余 {v}', { v: money(left) })) : ctx.esc(tr('超支 {v}', { v: money(-left) }))}</span>
           <span class="bzhm-wb-bill-budget-pct">${Math.round(pct)}%</span>
         </div>
         <div class="bzhm-wb-bill-budget-bar">
           <div class="bzhm-wb-bill-budget-fill ${cls}" style="width:${Math.min(Math.max(pct, 0), 100)}%"></div>
         </div>
-        <div class="bzhm-wb-bill-budget-foot">已花 ${money(expense)} / 预算 ${money(b.budget)}</div>
+        <div class="bzhm-wb-bill-budget-foot">${ctx.esc(tr('已花 {a} / 预算 {b}', { a: money(expense), b: money(b.budget) }))}</div>
       </div>`);
     return;
   }
@@ -1030,15 +1039,15 @@ function mountToday(ctx: WidgetContext): void {
   const top = b.todayTop;
 
   setHtml(ctx.el, `
-    <div class="bzhm-wb-bill-root bzhm-wb-bill-today bzhm-wb-bill-click" data-action="bills" role="button" tabindex="0" title="点击查看今天的流水">
+    <div class="bzhm-wb-bill-root bzhm-wb-bill-today bzhm-wb-bill-click" data-action="bills" role="button" tabindex="0" title="${ctx.esc(tr('点击查看今天的流水'))}">
       <div class="bzhm-wb-bill-today-top">
         <div class="bzhm-wb-bill-big">${money(b.todaySpent)}</div>
-        <span class="bzhm-wb-bill-today-cnt">${b.todayCount ?? 0} 笔</span>
+        <span class="bzhm-wb-bill-today-cnt">${ctx.esc(tr('{n} 笔', { n: b.todayCount ?? 0 }))}</span>
       </div>
       <div class="bzhm-wb-bill-today-sub">
-        <span>${hasY ? `较昨天 ${delta >= 0 ? '+' : '-'}${moneyInt(Math.abs(delta))}` : '昨天没有支出'}</span>
+        <span>${ctx.esc(hasY ? tr('较昨天 {sign}{v}', { sign: delta >= 0 ? '+' : '-', v: moneyInt(Math.abs(delta)) }) : tr('昨天没有支出'))}</span>
       </div>
-      <div class="bzhm-wb-bill-today-top1">${top ? `最大一笔：${ctx.esc(top.merchant)} ${moneyInt(top.amount)}` : '今天还没有支出'}</div>
+      <div class="bzhm-wb-bill-today-top1">${top ? tr('最大一笔：{m} {v}', { m: ctx.esc(top.merchant), v: moneyInt(top.amount) }) : ctx.esc(tr('今天还没有支出'))}</div>
     </div>`);
   listen(ctx, 'click', (e: Event) => {
     if ((e.target as HTMLElement).closest('[data-action="bills"]')) act(ctx, 'open-bills');

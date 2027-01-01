@@ -560,6 +560,10 @@ textarea.bzhm-wb-home-note-area {
   gap: 4px;
 }
 
+.bzhm-wb-home-count.is-compact .bzhm-wb-home-count-head {
+  display: none;
+}
+
 .bzhm-wb-home-count-empty {
   display: flex;
   flex-direction: column;

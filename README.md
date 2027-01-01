@@ -24,9 +24,10 @@
 
   <p><img src="docs/images/intro.gif" width="720" alt="bz home 片头：拖动面板换 11 种形态，收进灵动岛，点开小组件"></p>
 
-  <p><sub>bz Reader 上岛</sub></p>
-
-  <p><img src="docs/images/reader-island.jpg" width="720" alt="bz Reader 上岛：今日目标、本周阅读、多书在岛、阅读封面、听书遥控、整本预生成、扫描识别、读完一本、选词 AI、金句、久读提醒、今晚读什么"></p>
+  <p><img src="docs/images/forms-overview.png" width="720" alt="bz home 11 种形态总览：浮窗、左栏页、右栏页、标签页，以及底栏、灵动岛、左贴边、右贴边、图标区、状态栏与页眉图标"></p>
+  <p><img src="docs/images/island-scenes.png" width="720" alt="bz home 灵动岛四场景：继续阅读、今日复习、专注阅读、今日待办，含展开卡片与收起胶囊"></p>
+  <p><img src="docs/images/float-three-pages.png" width="720" alt="bz home 浮窗三页：左侧入口、中间时间线、右侧工作台，展示继续阅读、闪卡快测、时钟、今日复习、倒计时、连续打卡、番茄钟、待办、速记、记一笔、分类占比、今日阅读、预算与支出走势等小组件"></p>
+  <p><img src="docs/images/widget-library.png" width="720" alt="bz home 组件库：51 个小组件按读书、复习、记账、同步、首页与 BZ 工具分类"></p>
 </div>
 
 ## 它做什么
@@ -179,9 +180,10 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
 
   <p><img src="docs/images/intro-en.gif" width="720" alt="bz home intro: drag the panel through the 11 forms, dock it as the Dynamic Island, click it to open the widgets"></p>
 
-  <p><sub>bz Reader on the island</sub></p>
-
-  <p><img src="docs/images/reader-island-en.jpg" width="720" alt="bz Reader on the island: today's goal, this week, three books open, reading cover, listen from the island, whole-book audio, scan and OCR, a book finished, select to ask, quote, long-read nudge, tonight's picks"></p>
+  <p><img src="docs/images/forms-overview-en.png" width="720" alt="bz home 11 forms overview: floating window, left sidebar, right sidebar and tab page, plus bottom bar, Dynamic Island, left/right edge, ribbon, status bar and header icon"></p>
+  <p><img src="docs/images/island-scenes-en.png" width="720" alt="bz home Dynamic Island scenes: continue reading, today's review, focus reading and today's to-dos, expanded card and collapsed pill"></p>
+  <p><img src="docs/images/float-three-pages-en.png" width="720" alt="bz home float window with three pages: entries on the left, timeline in the middle, and the workbench on the right with continue reading, flashcards, clock, today's review, countdown, streak, pomodoro, to-do, quick note, quick add, category share, reading goal, budget and spending trend widgets"></p>
+  <p><img src="docs/images/widget-library-en.png" width="720" alt="bz home widget library: 51 widgets grouped into reading, review, ledger, sync, home and BZ tools"></p>
 </div>
 
 bz home is a dockable home panel for Obsidian. It renders no domain content of its own: it

@@ -16,6 +16,7 @@
  * ============================================================
  */
 import { billLink, invokeDomainApi, type DomainApiSurface } from './links';
+import { setBillCurrency } from './currency';
 import type {
   ActionResult,
   BillBudgetProgress,
@@ -262,10 +263,11 @@ async function loadSettings(app: AppInternals, adapter: BillAdapter, cfgDir: str
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
-/** 外币且没给汇率的账不进本位币汇总（与 core/ledger/currency.ts 同口径） */
+/** 外币且没给汇率的账不进本位币汇总（与 core/ledger/currency.ts 同口径）；本位币取自 bz-bill 的 currency 设置 */
+let baseCurrency = 'CNY';
 function baseCents(e: RawEntry): number | null {
   const cents = num(e.amountCents);
-  if (e.currency && e.currency !== '' && e.currency !== 'CNY') {
+  if (e.currency && e.currency !== '' && e.currency.toUpperCase() !== baseCurrency) {
     const rate = num(e.fxRate);
     if (!(rate > 0)) return null;
     return Math.round((cents * rate) / 1_000_000);
@@ -365,6 +367,8 @@ async function buildSnap(
   now: number,
   extra: SnapExtra = {},
 ): Promise<BillSnap> {
+  baseCurrency = String(extra.settings?.currency || 'CNY').toUpperCase();
+  setBillCurrency(baseCurrency);
   const cur = new Date(now);
   const curKey = `${cur.getFullYear()}-${pad2(cur.getMonth() + 1)}`;
   const prev = new Date(cur.getFullYear(), cur.getMonth() - 1, 1);
@@ -535,10 +539,10 @@ async function buildSnap(
       if (month === prevKey && (flow === 'expense' || flow === 'refund') && dDay >= 1 && dDay <= dayNum) {
         prevSamePeriod += flow === 'expense' ? yuan : -yuan;
       }
+      if (dKey === yesterdayKey && (flow === 'expense' || flow === 'refund')) {
+        yesterdaySpent += flow === 'expense' ? yuan : -yuan;
+      }
       if (month === curKey) {
-        if (dKey === yesterdayKey && (flow === 'expense' || flow === 'refund')) {
-          yesterdaySpent += flow === 'expense' ? yuan : -yuan;
-        }
         if (flow === 'income') {
           const leaf = str(e.subCategoryId) || str(e.categoryId) || 'cat_other';
           const root = parentOf.get(leaf) ?? leaf;
