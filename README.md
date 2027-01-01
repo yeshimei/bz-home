@@ -16,7 +16,7 @@
     <a href="https://github.com/yeshimei/bz-reader"><img src="https://img.shields.io/badge/BZ%20READER-%E9%AB%98%E9%A2%9C%E5%80%BC%E9%98%85%E8%AF%BB%E5%99%A8-8a6a3a?style=flat-square&labelColor=1f1f1e" alt="BZ Reader：高颜值阅读器"></a>
     <a href="https://github.com/yeshimei/bz-review"><img src="https://img.shields.io/badge/BZ%20REVIEW-AI%20%E5%88%B6%E5%8D%A1%E5%A4%8D%E4%B9%A0-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Review：AI 制卡复习"></a>
     <a href="https://github.com/yeshimei/bz-bill"><img src="https://img.shields.io/badge/BZ%20BILL-AI%E8%AE%B0%E8%B4%A6-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Bill：AI记账"></a>
-    <a href="https://github.com/yeshimei/bz-sync"><img src="https://img.shields.io/badge/BZ%20SYNC-%E6%97%A0%E6%84%9F%E5%90%8C%E6%AD%A5-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Sync：无感同步"></a>
+    <a href="https://github.com/yeshimei/bz-sync"><img src="https://img.shields.io/badge/BZ%20SYNC-%E5%A4%9A%E7%AB%AF%E5%90%8C%E6%AD%A5-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Sync：多端同步"></a>
   </p>
 
   <p><sub><a href="https://www.bilibili.com/video/BV1wkC4zrE7Z">视频教程</a> · QQ 群 1130883117 · <a href="#support">支持作者</a></sub></p>
@@ -180,7 +180,7 @@ BZ_HOME_VAULT_DIR="$PWD" node esbuild.config.mjs production
     <a href="https://github.com/yeshimei/bz-reader"><img src="https://img.shields.io/badge/BZ%20READER-BEAUTIFUL%20READER-8a6a3a?style=flat-square&labelColor=1f1f1e" alt="BZ Reader: a beautiful reader"></a>
     <a href="https://github.com/yeshimei/bz-review"><img src="https://img.shields.io/badge/BZ%20REVIEW-AI%20FLASHCARDS-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Review: AI flashcards"></a>
     <a href="https://github.com/yeshimei/bz-bill"><img src="https://img.shields.io/badge/BZ%20BILL-AI%20LEDGER-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Bill: AI ledger"></a>
-    <a href="https://github.com/yeshimei/bz-sync"><img src="https://img.shields.io/badge/BZ%20SYNC-SEAMLESS%20SYNC-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Sync: seamless sync"></a>
+    <a href="https://github.com/yeshimei/bz-sync"><img src="https://img.shields.io/badge/BZ%20SYNC-MULTI-DEVICE%20SYNC-5f7f57?style=flat-square&labelColor=1f1f1e" alt="BZ Sync: multi-device sync"></a>
   </p>
 
   <p><sub><a href="https://www.youtube.com/playlist?list=PLfoJPz0NhL0w">Video guide</a> · QQ group 1130883117 · <a href="#support">Support the author</a></sub></p>
